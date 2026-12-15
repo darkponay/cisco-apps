@@ -1,0 +1,632 @@
+#!/usr/bin/env bash
+# Install or update cisco-apps on Debian 13: the host's foundation and its root page. As root:
+#
+#   bash deploy/install.sh [--dry-run] [--host svc.example.net] [--publisher cucm-pub.example.net] [--repo URL]
+#
+# cisco-apps comes first, before any application (Cisco PDM, Cisco UMB, Cisco PRC, each optional): it
+# installs every Debian package the applications need (git, curl, sudo...: their installers install
+# none), sets up their prerequisites (Apache, its modules, the host's two sites and their .d folders,
+# Python, CUCM's images), and the root page that lists them. Each application's installer checks it
+# (cisco-apps-update --require), and adds only its own Apache snippets (in the folders
+# cisco-apps-update --site names) and its product file.
+#
+# It asks for the host's name (--host) and for the CUCM publisher whose images the pages show
+# (--publisher; --publisher "" for none). When this system's authorities do not trust the publisher's
+# certificate, it shows its SHA-256 fingerprint and asks whether to accept it.
+#
+# Run it from a clone of the repository in /opt/cisco-apps/src (README.md, "Install on Debian 13"): the
+# code is used where it is (to upgrade: git -C /opt/cisco-apps/src pull --ff-only, then this script).
+# From a copy elsewhere (path/to/cisco-apps), it copies that copy to /opt/cisco-apps/src; alone (not
+# in a copy of the repository), it clones --repo (default: the public GitHub repository) into
+# /opt/cisco-apps/src, or updates that clone. Each time:
+#   - it warns when two snippets of a site proxy to the same backend host through different sockets
+#     (one application would answer for the other), and stops before any change while an
+#     application's snippet sets its HTTPS marker header and its snippets do not remove the one
+#     clients send (README.md, "For applications");
+#   - the product files of /etc/cisco-apps.d/ (the installed applications') are left as they are;
+#   - an Apache file that differs from cisco-apps' is shown, and replaced (kept as .bak) only if you
+#     say so; without a terminal, it is kept;
+#   - apache2 is restarted (the applications behind it are unreachable for a moment), CUCM's images
+#     are fetched again and the page is rebuilt (cisco-apps-update --images).
+#
+# --dry-run: says what each step would do, changes nothing (it may be run as any user).
+
+set -euo pipefail
+
+REPO_URL="https://github.com/darkponay/cisco-apps.git"
+PREFIX=/opt/cisco-apps
+SRC=$PREFIX/src
+APPS=/etc/cisco-apps.d
+PAGE=/var/www/cisco-apps
+COMMAND=/usr/local/sbin/cisco-apps-update
+ETC=/etc/cisco-apps
+SETTINGS=$ETC/cisco-apps.toml
+APACHE=/etc/apache2
+SITE=""                                  # the host's sites: $SITE (80) and $SITE-ssl (443), named after
+                                         # its first label (svc.example.net: svc); set by find_host
+EXAMPLE_HOST_RE='svc\.example\.net'      # the host name written in deploy/apache/*.conf
+EXAMPLE_SITE_RE='\bsvc\b'                # and its sites' name, there too (svc.d/, svc-ssl.conf...)
+# The applications' Debian packages (README.md, "For applications": level 3), all of them, however
+# this script is run: the applications' installers install none. ssl-cert: Debian's self-signed
+# certificate for this host's name, until a real one. git: every application (cisco-apps too) is
+# installed and upgraded by cloning its public GitHub repository. ca-certificates: HTTPS to GitHub,
+# PyPI, and CUCM / Unity Connection / Stalwart when no CA is pasted. curl: the health and redirect
+# checks the READMEs give. sudo: the "sudo -u <app> <app> ..." commands the applications print and
+# document (their command line names the actor from SUDO_USER); Debian's sudo lets the members of
+# group sudo become root, and this script adds nobody to it.
+PACKAGES=(python3 python3-venv apache2 ssl-cert git ca-certificates curl sudo)
+# setenvif: on by default in Debian; the applications' snippets mark requests with it
+# (SetEnvIf ... no_query_log).
+MODULES=(alias headers proxy proxy_http setenvif ssl)
+
+DRY_RUN=0
+HOST=""
+PUBLISHER=""
+PUBLISHER_GIVEN=0
+PIN=""                                   # the publisher's certificate, accepted by its SHA-256
+
+say() { printf '\n==> %s\n' "$*"; }
+note() { printf '    %s\n' "$*"; }
+warn() { printf 'WARNING: %s\n' "$*" >&2; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    sed -n '2,/^$/s/^# \{0,1\}//p' "$0"   # the comment above, up to its first blank line
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dry-run) DRY_RUN=1 ;;
+        --host) [ $# -ge 2 ] || die "--host needs a host name"; HOST=$2; shift ;;
+        --host=*) HOST=${1#--host=} ;;
+        --publisher) [ $# -ge 2 ] || die "--publisher needs a host name (or \"\")"; PUBLISHER=$2; PUBLISHER_GIVEN=1; shift ;;
+        --publisher=*) PUBLISHER=${1#--publisher=}; PUBLISHER_GIVEN=1 ;;
+        --repo) [ $# -ge 2 ] || die "--repo needs a URL"; REPO_URL=$2; shift ;;
+        --repo=*) REPO_URL=${1#--repo=} ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "unknown option: $1 (see --help)" ;;
+    esac
+    shift
+done
+
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+# A command that changes the system: with --dry-run, only printed.
+run() {
+    if [ "$DRY_RUN" = 1 ]; then
+        printf '    would run:'
+        printf ' %q' "$@"
+        printf '\n'
+    else
+        "$@"
+    fi
+}
+
+# ask QUESTION DEFAULT (y or n): true for yes. Without a terminal, or with --dry-run: the default.
+ask() {
+    local question=$1 default=$2 answer hint=y/N
+    [ "$default" = y ] && hint=Y/n
+    if [ "$DRY_RUN" = 1 ] || [ ! -t 0 ]; then
+        note "$question [$hint] -> $default (the default: no terminal, or --dry-run)"
+        [ "$default" = y ]
+        return
+    fi
+    read -r -p "$question [$hint] " answer || answer=""
+    case "${answer:-$default}" in
+        [yYoO]*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+valid_host() {  # an ASCII host name with at least one dot (the names phones and browsers use)
+    [[ $1 =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ ]]
+}
+
+valid_publisher() {  # a host name (one label or more) or an IPv4 address
+    [[ $1 =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ ]]
+}
+
+valid_sha256() {  # AB:CD:... (32 bytes), as cisco-apps-update --probe prints it
+    [[ $1 =~ ^([0-9A-F]{2}:){31}[0-9A-F]{2}$ ]]
+}
+
+# setting KEY: its value in the settings file of an earlier install ("" if none).
+setting() {
+    [ -r "$SETTINGS" ] || return 0
+    sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$SETTINGS" | head -n 1 || true
+}
+
+# ----- 1. the system and the host's name ------------------------------------------
+
+check_system() {
+    say "Checking the system"
+    if [ "$DRY_RUN" = 1 ]; then
+        note "dry run: nothing is changed; each step says what it would do"
+    elif [ "$(id -u)" != 0 ]; then
+        # Not "sudo $0": on a new Debian, sudo may not be there yet (this script installs it).
+        die "run as root (su - or sudo -i first), or with --dry-run to see the steps"
+    fi
+    local id="" version=""
+    if [ -r /etc/os-release ]; then
+        id=$(. /etc/os-release && printf '%s' "${ID:-}")
+        version=$(. /etc/os-release && printf '%s' "${VERSION_ID:-}")
+    fi
+    if [ "$id" = debian ] && [ "$version" = 13 ]; then
+        note "Debian 13"
+    else
+        warn "this script is written for Debian 13, not ${id:-an unknown system} ${version}"
+        if [ "$DRY_RUN" = 0 ]; then
+            ask "Continue anyway?" n || die "stopped: nothing was changed"
+        fi
+    fi
+}
+
+ask_host() {
+    local default answer
+    default=$HOST
+    if [ -z "$default" ]; then
+        default=$(hostname -f 2>/dev/null || hostname 2>/dev/null || true)
+    fi
+    default=$(lower "$default")
+    if [ -z "$HOST" ] && [ "$DRY_RUN" = 0 ] && [ -t 0 ]; then
+        read -r -p "Host name of the services host (its root page, its applications) [$default]: " answer || answer=""
+        HOST=${answer:-$default}
+    else
+        HOST=$default
+    fi
+}
+
+# The host's name: the one an earlier install saved (another one is refused), else --host or asked.
+# Checked before anything is changed: place() writes it into Apache's files.
+find_host() {
+    say "The host's name"
+    local saved
+    saved=$(setting host)
+    HOST=$(lower "$HOST")
+    if [ -n "$saved" ]; then
+        if [ -n "$HOST" ] && [ "$HOST" != "$saved" ]; then
+            die "cisco-apps is installed for $saved ($SETTINGS): this script does not move it to another name ($HOST)"
+        fi
+        HOST=$saved
+        note "$HOST (saved in $SETTINGS)"
+    else
+        ask_host
+        HOST=$(lower "$HOST")
+    fi
+    valid_host "$HOST" || die "not a full host name: '$HOST' (give one with --host, e.g. --host svc.example.net)"
+    SITE=${HOST%%.*}
+    note "$HOST: its Apache sites are $SITE (port 80) and $SITE-ssl (port 443), named after its first label"
+}
+
+# The applications' backends. Each application's snippets proxy to its service's Unix socket,
+# "unix:/run/<application>/http.sock|http://<application>/...". Apache names a socket's connections
+# by the URL after "|" only, and finds them by the longest prefix of a request's URL: two snippets
+# of one site whose URLs have the same scheme and host (http://localhost/ and http://localhost/ui/,
+# say) with different sockets share the socket of one of them, and one application answers for
+# both. Hence each application's own host name in that URL (README.md, "For applications"). Each site is read on its
+# own (its workers are its own); a warning only, before anything is changed: the snippets are the
+# applications' to fix.
+backends() {
+    say "The applications' backends"
+    local dir f files pairs first second url shared=0
+    for dir in "$APACHE/$SITE.d" "$APACHE/$SITE-ssl.d"; do
+        files=()
+        for f in "$dir"/*.conf; do
+            if [ -f "$f" ]; then files+=("$f"); fi
+        done
+        [ ${#files[@]} -gt 0 ] || continue
+        # The scheme and host of each URL after "unix:...|" (in lower case, as Apache compares them),
+        # and the first file that gives them: "first-file|file|host" for each other file that gives
+        # them with another socket.
+        pairs=$(awk '
+            { sub(/\r$/, "") }
+            tolower($1) == "proxypass" || tolower($1) == "proxypassmatch" {
+                for (i = 2; i <= NF; i++) {
+                    f = $i
+                    gsub(/["\047]/, "", f)
+                    bar = index(f, "|")
+                    if (tolower(substr(f, 1, 5)) != "unix:" || bar == 0) continue
+                    sock = substr(f, 6, bar - 6)
+                    url = substr(f, bar + 1)
+                    s = index(url, "://")
+                    if (s) {
+                        rest = substr(url, s + 3)
+                        e = index(rest, "/")
+                        if (e == 0) e = length(rest) + 1
+                        url = substr(url, 1, s + 2) substr(rest, 1, e - 1)
+                    }
+                    url = tolower(url)
+                    if (!(url in socket)) {
+                        socket[url] = sock
+                        file[url] = FILENAME
+                    } else if (sock != socket[url] && !((url, FILENAME) in said)) {
+                        said[url, FILENAME] = 1
+                        print file[url] "|" FILENAME "|" url
+                    }
+                }
+            }' "${files[@]}" || true)
+        while IFS='|' read -r first second url; do
+            [ -n "$url" ] || continue
+            warn "$first and $second proxy to the same backend host, $url, through different sockets: one application would answer for the other"
+            shared=1
+        done <<< "$pairs"
+    done
+    if [ "$shared" = 0 ]; then
+        note "no two snippets of a site proxy to the same backend host through different sockets"
+        return 0
+    fi
+    note "Apache would use one socket for both, the one of the snippet it reads first: update the"
+    note "application whose backend URL does not have its own host name (http://<application>/..., not"
+    note "http://localhost/...); this install goes on"
+}
+
+# The applications' HTTPS markers. An application tells its service that a request came over HTTPS
+# with a request header of its own (Cisco PDM: X-Cisco-Pdm-Https), set in its snippet of $SITE-ssl.d.
+# The host's sites do not remove that header from clients' requests: each application's snippets do,
+# at their top, in both folders (README.md, "For applications"). Without that, a client could say its
+# plain HTTP request came over HTTPS: checked before anything is changed.
+markers() {
+    say "The applications' HTTPS markers"
+    local plain=$APACHE/$SITE.d ssl=$APACHE/$SITE-ssl.d names name dir missing=0
+    names=$(grep -hiE '^[[:space:]]*RequestHeader[[:space:]]+(set|setifempty|append|add|merge|edit\*?)[[:space:]]+"?X-[A-Za-z0-9-]+-Https"?[[:space:]]' \
+                "$ssl"/*.conf 2>/dev/null | awk '{ h = tolower($3); gsub(/"/, "", h); print h }' | sort -u || true)
+    if [ -z "$names" ]; then
+        note "no snippet of $ssl/ sets one"
+        return 0
+    fi
+    for name in $names; do   # [a-z0-9-] only (the pattern above): safe in the pattern below
+        for dir in "$plain" "$ssl"; do
+            if grep -qiE "^[[:space:]]*RequestHeader[[:space:]]+unset[[:space:]]+\"?$name\"?[[:space:]]+early[[:space:]]*\$" \
+                    "$dir"/*.conf 2>/dev/null; then
+                note "$name: removed from clients' requests by a snippet of $dir/"
+            else
+                warn "$name is set in $ssl/, but no snippet of $dir/ removes it from clients' requests"
+                missing=1
+            fi
+        done
+    done
+    [ "$missing" = 1 ] || return 0
+    note "the host's sites do not remove it: update that application first (its snippets start with"
+    note "\"RequestHeader unset <its header> early\", in both folders)"
+    if [ "$DRY_RUN" = 1 ]; then
+        note "without --dry-run: it stops here"
+    else
+        die "stopped: nothing was changed"
+    fi
+}
+
+# ----- 2. where the code comes from -------------------------------------------
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+CHECKOUT=$(cd "$HERE/.." && pwd)
+# copy: from the repository this script is in (the clone in $SRC itself, the usual way, or a copy
+# elsewhere); clone: git clone/pull --repo into $SRC.
+FROM=clone
+CODE=$SRC       # where the files below are read from (bin/, share/, deploy/...)
+
+find_code() {
+    if [ -f "$CHECKOUT/bin/cisco-apps-update" ] && [ -f "$CHECKOUT/share/index.html" ]; then
+        FROM=copy
+        CODE=$CHECKOUT
+    elif [ -z "$REPO_URL" ] && [ ! -d "$SRC/.git" ]; then
+        die "run this script from a clone of the cisco-apps repository, or give --repo URL"
+    fi
+}
+
+# Every Debian package of the level, whichever way the code comes: the applications' installers
+# install none, and clone with git.
+packages() {
+    say "Debian packages"
+    local missing=() p
+    for p in "${PACKAGES[@]}"; do
+        dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep 'install ok installed' >/dev/null || missing+=("$p")
+    done
+    if [ ${#missing[@]} -eq 0 ]; then
+        note "already installed: ${PACKAGES[*]}"
+    else
+        note "to install: ${missing[*]}"
+        run apt-get update
+        run env DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"
+    fi
+    if [ "$DRY_RUN" = 0 ]; then
+        python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
+            die "cisco-apps and the applications need Python 3.11 or later"
+    fi
+    if [ ! -d /run/systemd/system ]; then
+        [ "$DRY_RUN" = 1 ] || die "systemd is not running here: the applications run as systemd services"
+        warn "systemd is not running here"
+    fi
+}
+
+# git clone and git pull keep root's umask (027 or 077 on a hardened system): the files they write,
+# and the folders git makes on the way (/opt/cisco-apps, for the README's clone), would be root's
+# alone. cisco-apps-update must stay readable by any user (--check: its docstring), and share/ next
+# to it: after each of them, the code is made readable by all, as a copy is. X: the folders, and the
+# files git made executable (git status stays clean).
+copy_code() {
+    say "The code: $SRC"
+    if [ "$FROM" = clone ]; then
+        if [ -d "$SRC/.git" ]; then
+            run git -C "$SRC" pull --ff-only
+            run install -d -m 755 "$PREFIX"
+            run chmod -R u=rwX,go=rX "$SRC"
+        elif [ -e "$SRC" ]; then
+            [ "$DRY_RUN" = 1 ] ||
+                die "$SRC is there but is not a git clone: move it aside and clone (README.md, \"Upgrade\"), or run $SRC/deploy/install.sh"
+            warn "$SRC is there but is not a git clone: without --dry-run, it stops here"
+            note "move it aside and clone (README.md, \"Upgrade\"), or run $SRC/deploy/install.sh"
+        else
+            run install -d -m 755 "$PREFIX"
+            run git clone "$REPO_URL" "$SRC"
+            run chmod -R u=rwX,go=rX "$SRC"
+        fi
+        return
+    fi
+    # -ef: the same folder however its path is written (/opt/cisco-apps/./src, a link to it...).
+    # Copied onto itself, the clone would become a copy (no .git): no more git pull.
+    if [ "$CHECKOUT" -ef "$SRC" ]; then
+        note "running from $SRC: the code is already there"
+        if [ -d "$SRC/.git" ]; then
+            note "to upgrade it: git -C $SRC pull --ff-only, then this script again"
+        else
+            note "$SRC is a copy, not a git clone: to upgrade from GitHub, move it aside and clone"
+            note "(README.md, \"Upgrade\")"
+        fi
+        # The README's clone: made by hand, with root's umask, and $PREFIX with it (see above).
+        run install -d -m 755 "$PREFIX"
+        run chmod -R u=rwX,go=rX "$SRC"
+        return
+    fi
+    if [ -d "$SRC/.git" ]; then
+        warn "$SRC is a git clone (an earlier install)"
+        if [ "$DRY_RUN" = 1 ]; then
+            note "without --dry-run: asks whether to replace it with a copy of $CHECKOUT (no: it stops here)"
+        else
+            ask "Replace it with a copy of $CHECKOUT?" n ||
+                die "stopped: update that clone (git -C $SRC pull --ff-only) and run $SRC/deploy/install.sh"
+        fi
+    fi
+    note "copied from $CHECKOUT (without .git and test files), owned by root"
+    run install -d -m 755 "$PREFIX"
+    run rm -rf "$SRC.new"
+    run install -d -m 755 "$SRC.new"
+    if [ "$DRY_RUN" = 1 ]; then
+        note "would copy $CHECKOUT to $SRC.new with tar"
+    else
+        tar -C "$CHECKOUT" --exclude=.git --exclude=.venv --exclude=__pycache__ --exclude=.pytest_cache \
+            -cf - . | tar -C "$SRC.new" --no-same-owner -xf -
+    fi
+    run chmod -R u=rwX,go=rX "$SRC.new"
+    run chmod 755 "$SRC.new/bin/cisco-apps-update"
+    if [ -e "$SRC" ]; then
+        run rm -rf "$SRC.old"
+        run mv "$SRC" "$SRC.old"
+    fi
+    run mv "$SRC.new" "$SRC"
+    run rm -rf "$SRC.old"
+}
+
+# ----- 3. the command, its folders and its settings -------------------------------
+
+command_link() {
+    say "The command: $COMMAND"
+    run ln -sfn "$SRC/bin/cisco-apps-update" "$COMMAND"
+    note "each application's installer runs it after writing its product file in $APPS"
+}
+
+folders() {
+    say "The product files: $APPS; the page: $PAGE; CUCM's images: $PAGE/cucm"
+    run install -d -m 755 "$APPS" "$PAGE" "$PAGE/cucm"
+    local files
+    files=$(find "$APPS" -maxdepth 1 -name '*.toml' -printf '%f ' 2>/dev/null || true)
+    note "product files there now: ${files:-none}"
+}
+
+# The CUCM publisher whose public images the pages show, and how its certificate is trusted: by this
+# system's authorities, else by the SHA-256 fingerprint the admin compares with CUCM's and accepts.
+publisher() {
+    say "CUCM's images (Cisco logo, header and toolbar images, icons, favicon), from the CUCM publisher"
+    note "its public files, the ones any browser loads on CUCM's login page; they are never part of cisco-apps"
+    local saved saved_pin answer result fp
+    saved=$(setting publisher)
+    saved_pin=$(setting publisher_sha256)
+    if [ "$PUBLISHER_GIVEN" = 0 ]; then
+        if [ "$DRY_RUN" = 0 ] && [ -t 0 ]; then
+            read -r -p "Host name of the CUCM publisher (--publisher \"\": no CUCM images) [$saved]: " answer || answer=""
+            PUBLISHER=${answer:-$saved}
+        else
+            PUBLISHER=$saved
+        fi
+    fi
+    PUBLISHER=$(lower "$PUBLISHER")
+    if [ -z "$PUBLISHER" ]; then
+        PIN=""
+        note "no publisher: the pages show no Cisco image (run this script again with --publisher to add them)"
+        return
+    fi
+    valid_publisher "$PUBLISHER" || die "not a host name or IPv4 address: '$PUBLISHER' (--publisher)"
+    [ "$PUBLISHER" = "$saved" ] && PIN=$saved_pin
+    if ! command -v python3 >/dev/null 2>&1; then
+        note "its certificate: not checked here (no python3 yet; without --dry-run, it is installed first)"
+        return
+    fi
+    if [ ! -f "$CODE/bin/cisco-apps-update" ]; then   # a dry run that would clone the code
+        note "its certificate: not checked here (without --dry-run, the code is cloned first)"
+        return
+    fi
+    # Reads the certificate only: nothing is changed, also with --dry-run.
+    if ! result=$(python3 "$CODE/bin/cisco-apps-update" --probe "$PUBLISHER"); then
+        warn "$PUBLISHER cannot be reached on port 8443 (above): CUCM's images are not fetched now"
+        note "cisco-apps-update fetches the missing ones later (each application's installer runs it)"
+        return
+    fi
+    fp=${result#* }
+    valid_sha256 "$fp" || die "unexpected answer from cisco-apps-update --probe: $result"
+    case $result in
+        trusted\ *)
+            PIN=""
+            note "its certificate is trusted by this system's authorities (SHA-256 $fp)"
+            ;;
+        untrusted\ *)
+            if [ "$fp" = "$PIN" ]; then
+                note "its certificate is the one accepted at an earlier install (SHA-256 $fp)"
+                return
+            fi
+            [ -z "$PIN" ] || warn "$PUBLISHER presents another certificate than the one accepted earlier ($PIN)"
+            PIN=""
+            warn "this system's authorities do not trust the certificate $PUBLISHER presents on port 8443"
+            note "its SHA-256 fingerprint: $fp"
+            note "compare it with the one Cisco Unified OS Administration > Security > Certificate Management"
+            note "shows (\"tomcat\" certificate of $PUBLISHER): if they are identical, the certificate is CUCM's"
+            if ask "Accept this certificate (for CUCM's images only)?" n; then
+                PIN=$fp
+            else
+                note "not accepted: no CUCM image is fetched (run this script again to accept it)"
+            fi
+            ;;
+        *) die "unexpected answer from cisco-apps-update --probe: $result" ;;
+    esac
+}
+
+settings_file() {
+    say "The settings: $SETTINGS"
+    {
+        printf '# cisco-apps'"'"' settings, written by deploy/install.sh: run it again to change them.\n'
+        printf '# The host'"'"'s name (its Apache sites are named after its first label).\n'
+        printf 'host = "%s"\n' "$HOST"
+        printf '# The CUCM publisher whose public images the pages show (empty: none).\n'
+        printf 'publisher = "%s"\n' "$PUBLISHER"
+        if [ -n "$PIN" ]; then
+            printf '# Its certificate, accepted by its SHA-256 fingerprint: the only one trusted for its images.\n'
+            printf 'publisher_sha256 = "%s"\n' "$PIN"
+        fi
+    } > "$TMP/cisco-apps.toml"   # $HOST, $PUBLISHER, $PIN: checked above, safe in quotes
+    run install -d -m 755 "$ETC"
+    if [ -f "$SETTINGS" ] && cmp -s "$TMP/cisco-apps.toml" "$SETTINGS"; then
+        note "unchanged"
+    else
+        run install -m 644 "$TMP/cisco-apps.toml" "$SETTINGS"
+    fi
+}
+
+# ----- 4. Apache ----------------------------------------------------------------
+
+# place FILE DEST: deploy/apache/FILE for $HOST and $SITE at DEST; a different DEST is replaced only if the admin says so.
+place() {
+    local file=$CODE/deploy/apache/$1 dest=$2 new
+    new=$TMP/$(basename "$dest")
+    if [ ! -f "$file" ]; then
+        note "would write $dest (not there yet: the code is cloned first)"
+        return
+    fi
+    # $HOST and $SITE: checked by valid_host, safe here. The host is held as a newline (no line has
+    # one) while the sites' name is written: the example host holds that name.
+    sed -e "s/$EXAMPLE_HOST_RE/\n/g" -e "s/$EXAMPLE_SITE_RE/$SITE/g" -e "s/\n/$HOST/g" "$file" > "$new"
+    if [ ! -e "$dest" ]; then
+        note "$dest: written"
+        run install -m 644 "$new" "$dest"
+    elif cmp -s "$new" "$dest"; then
+        note "$dest: unchanged"
+    else
+        note "$dest differs from cisco-apps' version:"
+        diff -u "$dest" "$new" | sed 's/^/      /' | head -n 80 || true
+        if ask "Replace $dest (kept as $dest.bak)?" n; then
+            run cp -p "$dest" "$dest.bak"
+            run install -m 644 "$new" "$dest"
+        else
+            note "$dest: kept as it is"
+        fi
+    fi
+}
+
+apache() {
+    say "Apache: the host's sites, https://$HOST/ (the root page; http://$HOST/ sends browsers there)"
+    run a2enmod -q "${MODULES[@]}"
+    run install -d -m 755 "$APACHE/$SITE.d" "$APACHE/$SITE-ssl.d"
+    note "each application adds its own snippets to $APACHE/$SITE.d/ and $APACHE/$SITE-ssl.d/"
+    place svc.conf "$APACHE/sites-available/$SITE.conf"
+    place cisco-apps.conf "$APACHE/$SITE.d/cisco-apps.conf"
+    place svc-ssl.conf "$APACHE/sites-available/$SITE-ssl.conf"
+    place cisco-apps-ssl.conf "$APACHE/$SITE-ssl.d/cisco-apps-ssl.conf"
+
+    local others enable=1 host_re
+    host_re=$(printf '%s' "$HOST" | sed 's/\./\\./g')
+    others=$(grep -lisE "^[[:space:]]*Server(Name|Alias)[[:space:]]+(.*[[:space:]])?$host_re([[:space:]:]|\$)" \
+             "$APACHE"/sites-enabled/* 2>/dev/null | grep -vE "/$SITE(-ssl)?\\.conf\$" || true)
+    if [ -n "$others" ]; then
+        warn "another enabled site already answers for $HOST: ${others//$'\n'/ }"
+        note "add the RequestHeader and IncludeOptional lines of $SITE.conf and $SITE-ssl.conf to it instead"
+        ask "Enable the sites $SITE and $SITE-ssl all the same?" n || enable=0
+    fi
+    if [ -e "$APACHE/sites-enabled/000-default.conf" ] &&
+        [ "$HOST" = "$(hostname -f 2>/dev/null | tr '[:upper:]' '[:lower:]')" ]; then
+        warn "Debian's 000-default site answers first for this machine's own name ($HOST): browsers would get its page"
+        if ask "Disable 000-default (if nothing else uses it)?" n; then
+            run a2dissite -q 000-default
+        fi
+    fi
+    if [ "$enable" = 1 ]; then
+        run a2ensite -q "$SITE" "$SITE-ssl"
+    fi
+    run apache2ctl configtest
+    run systemctl restart apache2   # a restart, not a reload: modules may be new
+    certificate
+}
+
+certificate() {
+    local site=$APACHE/sites-available/$SITE-ssl.conf cert
+    [ -f "$site" ] || return 0
+    cert=$(sed -n 's/^[[:space:]]*SSLCertificateFile[[:space:]]\{1,\}//p' "$site" | head -n 1 || true)
+    [ -n "$cert" ] || return 0
+    if [ "$cert" = /etc/ssl/certs/ssl-cert-snakeoil.pem ]; then
+        warn "the host's HTTPS site uses Debian's self-signed certificate: browsers warn (accept it for the setup), then"
+        note "replace SSLCertificateFile and SSLCertificateKeyFile in $site with a certificate for $HOST signed by"
+        note "a CA the admins' browsers trust"
+    fi
+    if [ -r "$cert" ] && command -v openssl >/dev/null 2>&1; then
+        openssl x509 -in "$cert" -noout -subject -enddate 2>/dev/null | sed 's/^/    certificate: /' || true
+        openssl x509 -in "$cert" -noout -checkhost "$HOST" 2>/dev/null | sed 's/^/    /' || true
+    fi
+}
+
+# ----- 5. CUCM's images and the page --------------------------------------------------
+
+page() {
+    say "CUCM's images ($PAGE/cucm) and the page ($PAGE/index.html)"
+    if [ "$DRY_RUN" = 1 ]; then
+        if command -v python3 >/dev/null 2>&1 && [ -f "$CODE/bin/cisco-apps-update" ]; then
+            python3 "$CODE/bin/cisco-apps-update" --check --apps "$APPS" --page "$PAGE" --settings "$SETTINGS" || true
+        fi
+        note "would run: $COMMAND --images"
+    elif ! "$COMMAND" --images; then
+        warn "CUCM's images are not all there (above): the pages show the ones that are"
+        note "$COMMAND --images fetches them all again; each application's installer fetches the missing ones"
+    fi
+}
+
+main() {
+    check_system
+    find_code
+    find_host
+    backends
+    markers
+    packages
+    copy_code
+    CODE=$SRC
+    [ "$DRY_RUN" = 1 ] && [ "$FROM" = copy ] && CODE=$CHECKOUT   # not copied: read from the checkout
+    command_link
+    folders
+    publisher
+    settings_file
+    apache
+    page
+    say "Done"
+    note "https://$HOST/ lists each application that wrote a product file in $APPS (README.md, \"Product files\")"
+    note "Next: install the applications you want (Cisco PDM, Cisco UMB, Cisco PRC, each optional) with their own"
+    note "deploy/install.sh (each one's README.md): this host now has every Debian package they need"
+}
+
+main

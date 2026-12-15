@@ -1,0 +1,6 @@
+# Cisco PRC on the host's root page: its entry while /etc/cisco-apps.d/cisco-prc.toml exists (Cisco PRC's
+# installer writes that file; a key set there wins over this one).
+name = "Cisco Phone Remote Control"
+url = "/prc/about"
+order = 30
+notice = "Cisco PRC shows the screens of this CUCM cluster's Cisco IP phones and presses their keys from the web, through the phones' own XML API. It is not a Cisco product."

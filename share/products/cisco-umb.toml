@@ -1,0 +1,6 @@
+# Cisco UMB on the host's root page: its entry while /etc/cisco-apps.d/cisco-umb.toml exists (Cisco UMB's
+# installer writes that file; a key set there wins over this one).
+name = "Cisco Unified Messaging Bridge"
+url = "/umb/about"
+order = 20
+notice = "Cisco UMB delivers the voice messages of Cisco Unity Connection to the users' Stalwart mailboxes (Single Inbox), and sends the WAV files they email to voicemail as voice messages. It is not a Cisco product."

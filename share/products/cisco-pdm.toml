@@ -1,0 +1,6 @@
+# Cisco PDM on the host's root page: its entry while /etc/cisco-apps.d/cisco-pdm.toml exists (Cisco PDM's
+# installer writes that file; a key set there wins over this one).
+name = "Cisco Phone Directories Manager"
+url = "/pdm/about"
+order = 10
+notice = "Cisco PDM gives the Cisco IP phones of this CUCM cluster their directories: a directory for each line, and additional directories. It is not a Cisco product."

@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- The host's root page, written by cisco-apps-update from /etc/cisco-apps.d/*.toml: do not edit it,
+     run cisco-apps-update instead. A copy of CUCM's own root page, https://<publisher>/ (its markup,
+     and its styles in root.css): no <title>, no header, menus, script or session, the same page for
+     everyone. Its logo and favicon are CUCM's own (/cisco-apps/cucm/), its first box lists the
+     installed applications, the second their notices. No viewport meta, as CUCM's page. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/cisco-apps/root.css">
+${favicon}</head>
+<body class="root">
+<div class="root-logo">${logo}</div>
+<div class="root-content">
+  <div class="root-content-header">Installed Applications</div>
+  <p></p>
+  <ul>
+${applications}  </ul>
+  <p></p>
+</div>
+<div class="root-content">
+  <div class="root-content-header">Notice</div>
+${notices}</div>
+</body>
+</html>
