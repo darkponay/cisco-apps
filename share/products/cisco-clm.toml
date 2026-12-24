@@ -1,0 +1,6 @@
+# Cisco CLM on the host's root page: its entry while /etc/cisco-apps.d/cisco-clm.toml exists (Cisco CLM's
+# installer writes that file; a key set there wins over this one).
+name = "Cisco Certificate Lifecycle Manager"
+url = "/clm/about"
+order = 40
+notice = "Cisco CLM keeps the certificates of this collaboration environment's Cisco servers valid: it renews them with Let's Encrypt or an internal certificate authority, installs them, and puts them in service. It is not a Cisco product."

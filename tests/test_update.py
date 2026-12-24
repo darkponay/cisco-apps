@@ -41,6 +41,9 @@ UMB_NOTICE = ("Cisco UMB delivers the voice messages of Cisco Unity Connection t
               "product.")
 PRC_NOTICE = ("Cisco PRC shows the screens of this CUCM cluster's Cisco IP phones and presses their keys from the web, "
               "through the phones' own XML API. It is not a Cisco product.")
+CLM_NOTICE = ("Cisco CLM keeps the certificates of this collaboration environment's Cisco servers valid: it renews them with "
+              "Let's Encrypt or an internal certificate authority, installs them, and puts them in service. It is not a "
+              "Cisco product.")
 # What the applications' installers write: a comment, the entry is cisco-apps' preset.
 PDM = "# Cisco PDM on the host's root page (cisco-apps' preset). Written by Cisco PDM's deploy/install.sh.\n"
 UMB = "# Cisco UMB on the host's root page (cisco-apps' preset). Written by Cisco UMB's deploy/install.sh.\n"
@@ -128,15 +131,17 @@ def test_one_application_is_listed_from_its_preset(dirs):
     assert out == ["the page lists 1 application(s): Cisco Phone Directories Manager", f"written: {page / 'index.html'}"]
 
 
-def test_the_presets_are_cisco_pdms_cisco_umbs_and_cisco_prcs():
+def test_the_presets_are_the_four_applications():
     presets = {p.name: p for p in (SHARE / "products").iterdir()}
-    assert sorted(presets) == ["cisco-pdm.toml", "cisco-prc.toml", "cisco-umb.toml"]
+    assert sorted(presets) == ["cisco-clm.toml", "cisco-pdm.toml", "cisco-prc.toml", "cisco-umb.toml"]
     pdm, _ = cau.read_product(presets["cisco-pdm.toml"])
     umb, _ = cau.read_product(presets["cisco-umb.toml"])
-    prc, warnings = cau.read_product(presets["cisco-prc.toml"])
+    prc, _ = cau.read_product(presets["cisco-prc.toml"])
+    clm, warnings = cau.read_product(presets["cisco-clm.toml"])
     assert pdm == cau.Product("cisco-pdm", "Cisco Phone Directories Manager", "/pdm/about", 10, PDM_NOTICE)
     assert umb == cau.Product("cisco-umb", "Cisco Unified Messaging Bridge", "/umb/about", 20, UMB_NOTICE)
     assert prc == cau.Product("cisco-prc", "Cisco Phone Remote Control", "/prc/about", 30, PRC_NOTICE)
+    assert clm == cau.Product("cisco-clm", "Cisco Certificate Lifecycle Manager", "/clm/about", 40, CLM_NOTICE)
     assert warnings == []
 
 
@@ -155,6 +160,17 @@ def test_cisco_prcs_product_file_needs_no_key(dirs):
                      '<li><a href="/umb/about">Cisco Unified Messaging Bridge</a></li>',
                      '<li><a href="/prc/about">Cisco Phone Remote Control</a></li>']
     assert f"<p>{html.escape(PRC_NOTICE)}</p>" in body
+
+
+def test_cisco_clms_product_file_needs_no_key(dirs):
+    """Cisco CLM's installer writes a comment only (level 4), as Cisco PRC's."""
+    apps, page = dirs
+    (apps / "cisco-clm.toml").write_text("# Cisco CLM on the host's root page (cisco-apps' preset). Written by "
+                                         "Cisco CLM's deploy/install.sh.\n", encoding="utf-8")
+    code, _, warnings = run(apps, page)
+    assert code == 0 and warnings == []
+    assert '<li><a href="/clm/about">Cisco Certificate Lifecycle Manager</a></li>' in body_of(page)
+    assert f"<p>{html.escape(CLM_NOTICE)}</p>" in body_of(page)
 
 
 def test_a_key_of_the_product_file_wins_over_the_preset(dirs):
@@ -547,12 +563,12 @@ def test_version(capsys):
 
 def test_require_level(capsys):
     """Applications' installers stop unless cisco-apps gives the level they need."""
-    assert (cau.VERSION, cau.LEVEL) == ("0.3.0", 3)  # Cisco PDM, Cisco UMB and Cisco PRC require 3
-    for level in ("0", "1", "2", "3"):
+    assert (cau.VERSION, cau.LEVEL) == ("0.4.0", 4)  # Cisco PDM, Cisco UMB and Cisco PRC require 3, Cisco CLM 4
+    for level in ("0", "1", "2", "3", "4"):
         assert cau.main(["--require", level]) == 0, level
     assert capsys.readouterr().err == ""
-    assert cau.main(["--require", "4"]) == 1
-    assert "this cisco-apps gives level 3, level 4 is needed: update cisco-apps" in capsys.readouterr().err
+    assert cau.main(["--require", "5"]) == 1
+    assert "this cisco-apps gives level 4, level 5 is needed: update cisco-apps" in capsys.readouterr().err
 
 
 def test_the_readme_gives_this_version_and_level():
@@ -560,7 +576,7 @@ def test_the_readme_gives_this_version_and_level():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert f"cisco-apps-update --version     # cisco-apps {cau.VERSION} (level {cau.LEVEL})\n" in readme
     assert f"**Level {cau.LEVEL}** (cisco-apps {cau.VERSION}): level {cau.LEVEL - 1}," in readme
-    assert f"> Status: in use. Cisco PDM, Cisco UMB and Cisco PRC require level {cau.LEVEL}.\n" in readme
+    assert "> Status: in use. Cisco PDM, Cisco UMB and Cisco PRC require level 3, Cisco CLM level 4.\n" in readme
     assert "git clone https://github.com/darkponay/cisco-apps.git /opt/cisco-apps/src\n" in readme
     assert "git -C /opt/cisco-apps/src pull --ff-only\n" in readme
 

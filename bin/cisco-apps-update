@@ -59,7 +59,7 @@ try:
 except ImportError:  # not on Linux (tests on another system): no lock, a single writer anyway
     fcntl = None
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 # What an application may rely on, raised when that changes (README.md, "For applications"). Level 1:
 # Apache with proxy, proxy_http, headers, setenvif, ssl and alias; the host's sites with their .d
 # folders, named by --site; python3 (3.11 or later) and python3-venv; CUCM's images in
@@ -69,7 +69,8 @@ VERSION = "0.3.0"
 # Level 3: level 2, and the Debian packages git, ca-certificates, curl and sudo, which deploy/install.sh
 # always installs: the applications' installers install no package at all (they are cloned from
 # GitHub with git; their documented commands use curl and "sudo -u <application>").
-LEVEL = 3
+# Level 4: level 3, and Cisco CLM's preset (share/products/cisco-clm.toml).
+LEVEL = 4
 
 APPS_DIR = Path("/etc/cisco-apps.d")
 PAGE_DIR = Path("/var/www/cisco-apps")

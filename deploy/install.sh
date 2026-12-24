@@ -3,7 +3,7 @@
 #
 #   bash deploy/install.sh [--dry-run] [--host svc.example.net] [--publisher cucm-pub.example.net] [--repo URL]
 #
-# cisco-apps comes first, before any application (Cisco PDM, Cisco UMB, Cisco PRC, each optional): it
+# cisco-apps comes first, before any application (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, each optional): it
 # installs every Debian package the applications need (git, curl, sudo...: their installers install
 # none), sets up their prerequisites (Apache, its modules, the host's two sites and their .d folders,
 # Python, CUCM's images), and the root page that lists them. Each application's installer checks it
@@ -625,7 +625,7 @@ main() {
     page
     say "Done"
     note "https://$HOST/ lists each application that wrote a product file in $APPS (README.md, \"Product files\")"
-    note "Next: install the applications you want (Cisco PDM, Cisco UMB, Cisco PRC, each optional) with their own"
+    note "Next: install the applications you want (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, each optional) with their own"
     note "deploy/install.sh (each one's README.md): this host now has every Debian package they need"
 }
 

@@ -269,7 +269,7 @@ def test_the_packages_are_level_3s():
     """The applications' installers install no package: cisco-apps installs every one of level 3."""
     script = INSTALL.read_text(encoding="utf-8")
     assert f"\nPACKAGES=({' '.join(LEVEL_3)})\n" in script
-    assert cau.LEVEL == 3
+    assert cau.LEVEL >= 3
 
 
 @needs_bash
@@ -531,6 +531,7 @@ OWN_NAMES = {
     "svc-ssl.d/cisco-pdm-ssl.conf": "ProxyPass /pdm/static/cucm/ !\n" + proxy("/pdm/", "cisco-pdm", "http://cisco-pdm/ui/"),
     "svc-ssl.d/cisco-umb-ssl.conf": proxy("/umb/", "cisco-umb", "http://cisco-umb/ui/"),
     "svc-ssl.d/cisco-prc-ssl.conf": "ProxyPass /prc/static/cucm/ !\n" + proxy("/prc/", "cisco-prc", "http://cisco-prc/ui/"),
+    "svc-ssl.d/cisco-clm-ssl.conf": "ProxyPass /clm/static/cucm/ !\n" + proxy("/clm/", "cisco-clm", "http://cisco-clm/ui/"),
 }
 
 
@@ -540,7 +541,7 @@ OWN_NAMES = {
     [
         # No application yet.
         {},
-        # Cisco PDM, Cisco UMB and Cisco PRC as shipped.
+        # The four applications as shipped.
         OWN_NAMES,
         # One application giving the same URL twice, with its one socket.
         {"svc-ssl.d/cisco-pdm-ssl.conf": proxy("/pdm/", "cisco-pdm", "http://cisco-pdm/ui/")
