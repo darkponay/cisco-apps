@@ -11,6 +11,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -189,7 +190,7 @@ def probe_answer(answer: str, code: int = 0) -> str:
         # The system's authorities trust it: no fingerprint kept.
         ("", "--publisher Cucm-Pub.example.net", f"trusted {OTHER}", "cucm-pub.example.net|", "trusted by this system"),
         # Not trusted, no terminal: not accepted (ask's default), nothing fetched.
-        ("", "--publisher cucm-pub", f"untrusted {OTHER}", "cucm-pub|", "not accepted: no CUCM image is fetched"),
+        ("", "--publisher cucm-pub", f"untrusted {OTHER}", "cucm-pub|", "no CUCM image is fetched"),
         # The one accepted earlier: kept without asking.
         (f'publisher = "cucm-pub"\npublisher_sha256 = "{SHA}"\n', "", f"untrusted {SHA}", f"cucm-pub|{SHA}",
          "the one accepted at an earlier install"),
@@ -328,16 +329,16 @@ def test_alone_it_clones_the_public_repository(tmp_path):
 
 
 @needs_bash
-def test_alone_over_an_earlier_copy_it_says_to_move_it_aside(tmp_path):
+def test_alone_over_an_earlier_copy_it_stops(tmp_path):
     src = tmp_path / "opt" / "src"
     (src / "bin").mkdir(parents=True)
     result = bash(tmp_path, f'DRY_RUN=1; FROM=clone; SRC="{posix(src)}"; copy_code; echo went-on')
     assert result.returncode == 0 and result.stdout.splitlines()[-1] == "went-on"
     assert "is there but is not a git clone: without --dry-run, it stops here" in result.stderr
-    assert 'move it aside and clone (README.md, "Upgrade")' in result.stdout
+    assert f'see README.md, "Upgrade", or run {posix(src)}/deploy/install.sh' in result.stdout
     result = bash(tmp_path, f'DRY_RUN=0; FROM=clone; SRC="{posix(src)}"; copy_code; echo went-on')
     assert result.returncode == 1 and "went-on" not in result.stdout
-    assert 'is not a git clone: move it aside and clone (README.md, "Upgrade")' in result.stderr
+    assert 'is not a git clone: see README.md, "Upgrade"' in result.stderr
     assert sorted(p.name for p in src.parent.iterdir()) == ["src"]
 
 
@@ -366,19 +367,18 @@ def test_run_from_the_clone_itself_it_uses_the_code_where_it_is(tmp_path, spelle
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines()[-1] == "copy went-on" and not result.stderr
     assert f"running from {posix(src)}: the code is already there" in result.stdout
-    assert f"to upgrade it: git -C {posix(src)} pull --ff-only, then this script again" in result.stdout
     assert "copied from" not in result.stdout
     after = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*") if p.name != "install-lib.sh")
     assert after == [p for p in before if p.name != "install-lib.sh"]  # no src.new, no src.old, .git kept
 
 
 @needs_bash
-def test_run_from_an_earlier_copy_in_place_it_says_how_to_clone(tmp_path):
+def test_run_from_an_earlier_copy_in_place_it_uses_it_where_it_is(tmp_path):
     src = clone(tmp_path, git=False)
     result = bash(tmp_path, f'DRY_RUN=0; FROM=copy; CHECKOUT="{posix(src)}"; SRC="{posix(src)}"; '
                             f'PREFIX="{posix(src.parent)}"; copy_code; echo went-on')
     assert result.returncode == 0 and result.stdout.splitlines()[-1] == "went-on"
-    assert "is a copy, not a git clone: to upgrade from GitHub, move it aside and clone" in result.stdout
+    assert "the code is already there" in result.stdout and '(to upgrade it: README.md, "Upgrade")' in result.stdout
     assert not (src.parent / "src.new").exists() and not (src.parent / "src.old").exists()
 
 
@@ -508,7 +508,7 @@ def test_a_marker_no_snippet_removes_stops_the_install(tmp_path, files, missing)
     apache = snippets(tmp_path, files)
     result = bash(tmp_path, f'APACHE="{posix(apache)}"; SITE=svc; markers; echo went-on')
     assert result.returncode == 1 and "went-on" not in result.stdout
-    assert "stopped: nothing was changed" in result.stderr
+    assert "error: an application's Apache snippets do not remove its HTTPS header" in result.stderr
     for folder in ("svc.d/", "svc-ssl.d/"):
         warned = f"no snippet of {posix(apache)}/{folder} removes it from clients' requests"
         assert (warned in result.stderr) == (folder in missing), folder
@@ -655,7 +655,7 @@ def test_the_unit_runs_the_command_where_the_installer_puts_it():
         assert f"\n{line}\n" in UNIT, line
     steps = script.split("\nmain() {\n", 1)[1]
     order = [re.search(rf"^    {step}\b", steps, re.M).start()
-             for step in ("system_user", "python_env", "state_dir", "page", "service", "apache", "setup_code")]
+             for step in ("system_user", "python_env", "state_dir", "page", "service", "apache", "installer", "setup_code")]
     assert order == sorted(order)
 
 
@@ -692,3 +692,195 @@ def test_without_a_terminal_only_cisco_apps_own_snippets_are_replaced(tmp_path):
     script = INSTALL.read_text(encoding="utf-8")
     assert re.findall(r"^    place (\S+) .* y$", script, re.M) == ["cisco-apps.conf", "cisco-apps-ssl.conf"]
     assert (tmp_path / "there.conf.bak").read_bytes() == b"# an earlier version\n"
+
+
+# ----- Apache refuses the configuration ------------------------------------------------------------
+
+
+def refused(tmp_path: Path, there: dict[str, str], snippet: str) -> tuple[subprocess.CompletedProcess, dict[str, str]]:
+    """apache() on a host where Apache has these files and refuses the ones that hold "Broken"; `snippet`: this version's
+    cisco-apps-ssl.conf. Its answer, and Apache's files after it."""
+    code, apache = tmp_path / "code", tmp_path / "apache2"
+    (code / "deploy" / "apache").mkdir(parents=True)
+    for name in APACHE_FILES:
+        text = snippet if name == "cisco-apps-ssl.conf" else "# svc.example.net\n"
+        (code / "deploy" / "apache" / name).write_bytes(text.encode())
+    for folder in ("sites-available", "sites-enabled", "svc.d", "svc-ssl.d"):
+        (apache / folder).mkdir(parents=True)
+    for path, text in there.items():
+        (apache / path).write_bytes(text.encode())
+    fakes = r"""
+        a2enmod() { :; }
+        a2ensite() {
+            shift
+            for s in "$@"; do echo "a2ensite $s"; cp "$APACHE/sites-available/$s.conf" "$APACHE/sites-enabled"; done
+        }
+        a2dissite() { echo "a2dissite $2"; rm "$APACHE/sites-enabled/$2.conf"; }
+        apache2ctl() { ! grep -rh --include=*.conf Broken "$APACHE/sites-enabled" "$APACHE/svc.d" "$APACHE/svc-ssl.d"; }
+        systemctl() { echo "systemctl $*"; }
+        id() { echo cisco-apps; }; hostname() { echo svc.example.net; }; ask() { :; }
+        HOST=svc.example.net; SITE=svc"""
+    result = bash(tmp_path, f'{fakes}\nCODE="{posix(code)}"; APACHE="{posix(apache)}"; apache')
+    files = [path for path in apache.rglob("*") if path.is_file()]
+    return result, {path.relative_to(apache).as_posix(): path.read_text(encoding="utf-8") for path in files}
+
+
+NOW = {"sites-available/svc.conf": "# svc.example.net\n", "sites-available/svc-ssl.conf": "# svc.example.net\n",
+       "sites-enabled/svc.conf": "# svc.example.net\n", "sites-enabled/svc-ssl.conf": "# svc.example.net\n",
+       "svc.d/cisco-apps.conf": "# svc.example.net\n", "svc-ssl.d/cisco-apps-ssl.conf": "# the earlier version\n",
+       "svc-ssl.d/cisco-pdm-ssl.conf": "# Cisco PDM's\n"}
+
+
+@needs_bash
+@pytest.mark.parametrize("there", [
+    # A new host: no file of cisco-apps, and Debian's own site, which the installer disabled (ask answers yes).
+    {"sites-available/000-default.conf": "# Debian's\n", "sites-enabled/000-default.conf": "# Debian's\n"},
+    # An upgrade: only the snippet is new.
+    NOW,
+], ids=["first", "upgrade"])
+def test_files_apache_refuses_are_taken_back(tmp_path, there):
+    """Else Apache would not start at the next reboot, and every application stops with it."""
+    result, after = refused(tmp_path, there, "Broken\n")
+    assert result.returncode == 1 and after == there  # as before, no .bak left either
+    assert result.stderr.splitlines()[-1] == ("error: Apache refused cisco-apps' files (above): they were taken back, "
+                                              "apache2 was not restarted")
+    assert "systemctl" not in result.stdout and "cisco-apps-ssl.conf: taken back\n" in result.stdout
+    if there is not NOW:  # a site is disabled before its file goes, and Debian's comes back
+        done = [line for line in result.stdout.splitlines() if line.startswith("a2")]
+        assert done == ["a2dissite 000-default", "a2ensite svc", "a2ensite svc-ssl",
+                        "a2dissite svc-ssl", "a2dissite svc", "a2ensite 000-default"]
+
+
+@needs_bash
+def test_what_apache_refuses_is_not_always_cisco_apps(tmp_path):
+    there = {**NOW, "svc-ssl.d/cisco-pdm-ssl.conf": "Broken\n"}
+    result, after = refused(tmp_path, there, NOW["svc-ssl.d/cisco-apps-ssl.conf"])
+    assert result.returncode == 1 and after == there and "systemctl" not in result.stdout
+    assert "error: Apache refuses its configuration (above; not cisco-apps' files: unchanged)" in result.stderr
+
+
+@needs_bash
+def test_what_the_pages_show_under_the_result_ends_as_cisco_apps_install_reads_it(tmp_path):
+    """Without a terminal nobody sees the questions: the lines that end with "kept as it is" or "not accepted" say them."""
+    dest = tmp_path / "there.conf"
+    dest.write_bytes(b"# the administrator's\n")
+    result = bash(tmp_path, f'CODE="{posix(ROOT)}"; HOST=svc.example.net; SITE=svc; place svc-ssl.conf "{posix(dest)}"; '
+                            f'{probe_answer(f"untrusted {OTHER}")}; SETTINGS=none; PUBLISHER=cucm-pub; '
+                            "PUBLISHER_GIVEN=1; publisher")
+    assert result.returncode == 0, result.stderr
+    lines = [line.strip() for line in result.stdout.splitlines() if line.endswith(("kept as it is", "not accepted"))]
+    assert lines == [f"{posix(dest)}: kept as it is",
+                     "no CUCM image is fetched (to accept it, on the server: bash /opt/cisco-apps/src/deploy/install.sh): "
+                     "the certificate of cucm-pub is not accepted"]
+
+
+# ----- what installs the applications (cisco-apps-install) -------------------------------------------
+
+
+def unit_lines(name: str) -> list[str]:
+    """A unit's lines without its comments."""
+    lines = (ROOT / "deploy" / "systemd" / name).read_text(encoding="utf-8").splitlines()
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def test_only_cisco_apps_reaches_the_installers_socket():
+    lines = unit_lines("cisco-apps-install.socket")
+    # 0600: www-data is in cisco-apps' group. Not in /run/cisco-apps, which systemd removes when cisco-apps stops.
+    assert lines[2:] == ["[Socket]", "ListenStream=/run/cisco-apps-install.sock", "SocketUser=cisco-apps", "SocketMode=0600",
+                         "Accept=yes", "MaxConnections=8", "[Install]", "WantedBy=sockets.target"]
+
+
+def test_an_installation_outlives_cisco_apps_own_restart():
+    lines = unit_lines("cisco-apps-install@.service")
+    assert "ExecStart=/usr/bin/python3 -I /usr/local/sbin/cisco-apps-install --socket" in lines
+    for line in ("StandardInput=socket", "StandardOutput=journal", "StandardError=journal", "UMask=0022", "PrivateTmp=yes",
+                 "Nice=10", "OOMPolicy=continue", "OOMScoreAdjust=500"):
+        assert line in lines, line
+    for name in ("cisco-apps-install.socket", "cisco-apps-install@.service"):  # no link of any kind to cisco-apps.service
+        assert not any("cisco-apps.service" in line or line.startswith(("Requires", "BindsTo", "PartOf", "After", "Wants="))
+                       for line in unit_lines(name)), name
+    script = INSTALL.read_text(encoding="utf-8")
+    assert "\nINSTALLER=/usr/local/sbin/cisco-apps-install " in script and "\nSYSTEMD=/etc/systemd/system\n" in script
+
+
+def test_the_installer_the_command_and_the_pages_name_the_same_places():
+    script, command = INSTALL.read_text(encoding="utf-8"), (ROOT / "bin" / "cisco-apps-install").read_text(encoding="utf-8")
+    for line, path in (("OWNERS=$ETC/install.toml ", "/etc/cisco-apps/install.toml"),
+                       ("INSTALLS=/var/lib/cisco-apps-install ", "/var/lib/cisco-apps-install"),
+                       ("BACKUPS=/var/backups/cisco-apps ", "/var/backups/cisco-apps")):
+        assert f"\n{line}" in script and f'"{path}"' in command, path
+    pages = (ROOT / "src" / "ciscoapps" / "web" / "software.py").read_text(encoding="utf-8")
+    assert '"/run/cisco-apps-install.sock"' in pages and '"/usr/local/sbin/cisco-apps-install"' in pages
+
+
+def step(tmp_path: Path, enabled: bool = True, dry_run: int = 0) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """installer() in a folder of its own (tmp_path / "host"), without root: its answer, and what it asked systemctl."""
+    host, code = tmp_path / "host", tmp_path / "code"
+    for folder in (host / "sbin", host / "systemd", host / "etc", code / "bin", code / "deploy" / "systemd"):
+        folder.mkdir(parents=True, exist_ok=True)
+    (code / "bin" / "cisco-apps-install").write_bytes(b"#!/usr/bin/env python3\n")
+    for name in ("cisco-apps-install.socket", "cisco-apps-install@.service"):
+        if not (code / "deploy" / "systemd" / name).exists():
+            shutil.copy(ROOT / "deploy" / "systemd" / name, code / "deploy" / "systemd")
+    fakes = f"""
+        install() {{ echo "install $*"; if [ "$1" = -d ]; then mkdir -p "${{!#}}"; else command install "$@"; fi; }}
+        systemctl() {{ if [ "$1" = is-enabled ]; then return {0 if enabled else 1}; fi; echo "systemctl $*"; }}"""
+    where = "; ".join(f'{name}="{posix(host / path)}"' for name, path in (
+        ("INSTALLER", "sbin/cisco-apps-install"), ("SYSTEMD", "systemd"), ("INSTALLS", "installs"),
+        ("BACKUPS", "backups/cisco-apps"), ("OWNERS", "etc/install.toml")))
+    result = bash(tmp_path, f'{fakes}\nDRY_RUN={dry_run}; CODE="{posix(code)}"; {where}; installer')
+    assert result.returncode == 0, result.stderr
+    return result, [line.removeprefix("systemctl ") for line in result.stdout.splitlines() if line.startswith("systemctl ")]
+
+
+@needs_bash
+def test_the_first_time_the_command_its_folders_and_its_socket_are_put_in_place(tmp_path):
+    result, asked = step(tmp_path)
+    host = tmp_path / "host"
+    assert asked == ["daemon-reload", "enable --now cisco-apps-install.socket"]
+    units = sorted(path.name for path in (host / "systemd").iterdir())
+    assert units == ["cisco-apps-install.socket", "cisco-apps-install@.service"]
+    assert (host / "sbin" / "cisco-apps-install").is_file() and not (host / "sbin" / "cisco-apps-install").is_symlink()
+    done = result.stdout.replace(posix(host), "")
+    for line in ("install -d -m 750 -o root -g cisco-apps /installs\n", "install -d -m 700 /backups/cisco-apps\n",
+                 "to turn that off: systemctl disable --now cisco-apps-install.socket"):
+        assert line in done, line
+    text = (host / "etc" / "install.toml").read_text(encoding="utf-8")
+    assert tomllib.loads(text) == {"owners": ["darkponay"]}
+    if os.name == "posix":
+        for path, mode in (("sbin/cisco-apps-install", 0o755), ("etc/install.toml", 0o644),
+                           ("systemd/cisco-apps-install.socket", 0o644), ("systemd/cisco-apps-install@.service", 0o644)):
+            assert stat.S_IMODE((host / path).stat().st_mode) == mode, path
+
+
+@needs_bash
+def test_later_the_socket_and_the_owners_are_left_as_the_administrator_has_them(tmp_path):
+    step(tmp_path)
+    owners = tmp_path / "host" / "etc" / "install.toml"
+    owners.write_bytes(b'owners = ["darkponay", "example"]\n')
+    # The same files: the socket is not started again.
+    result, asked = step(tmp_path)
+    assert asked == ["daemon-reload"] and "install.toml: kept" in result.stdout
+    assert owners.read_bytes() == b'owners = ["darkponay", "example"]\n'
+    # Another version's socket: started again when it is on, never turned on when somebody turned it off.
+    unit = tmp_path / "code" / "deploy" / "systemd" / "cisco-apps-install.socket"
+    unit.write_bytes(unit.read_bytes() + b"# another version\n")
+    for enabled, restarted in ((False, []), (True, ["restart cisco-apps-install.socket"])):
+        placed_unit = tmp_path / "host" / "systemd" / "cisco-apps-install.socket"
+        placed_unit.write_bytes(b"# an earlier version\n")
+        result, asked = step(tmp_path, enabled=enabled)
+        assert asked == ["daemon-reload", *restarted] and placed_unit.read_bytes() == unit.read_bytes()
+        assert ("is disabled: the pages install nothing, and this script leaves it so" in result.stdout) is not enabled
+
+
+@needs_bash
+def test_a_dry_run_puts_nothing_in_place(tmp_path):
+    result, asked = step(tmp_path, dry_run=1)
+    assert asked == [] and "would run: systemctl enable --now cisco-apps-install.socket\n" in result.stdout
+    assert [p for p in (tmp_path / "host").rglob("*") if p.is_file()] == []
+
+
+def test_the_last_lines_say_where_the_applications_are_installed():
+    last = INSTALL.read_text(encoding="utf-8").split('    say "Done"\n', 1)[1]
+    assert "Next: open https://$HOST/, finish the setup" in last and "Software Upgrades > Install/Upgrade" in last
+    assert "deploy/install.sh" not in last  # no installer to run by hand any more

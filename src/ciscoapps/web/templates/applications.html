@@ -1,5 +1,17 @@
 {% extends "base.html" %}
 {#- The installed applications, as their installers declared them (/etc/cisco-apps.d/), read-only. -#}
+{% block related %}
+{%- if installation %}
+<form method="get" action="{{ base }}/go" class="jumpmenu">
+  <label for="related">Related Links:</label>
+  <select id="related" name="to">
+    <option value="installation" selected>Installation Status</option>
+    <option value="software">Install/Upgrade</option>
+  </select>
+  <button type="submit">Go</button>
+</form>
+{%- endif %}
+{% endblock %}
 {% block status %}
 {% with status_text = plural("{n} application installed", "{n} applications installed", applications|length).format(n=applications|length) %}{% include "_status.html" %}{% endwith %}
 {% endblock %}
@@ -24,11 +36,11 @@
         <td>{% if p.shared_login %}This server's login{% else %}Its own login page{% endif %}</td>
       </tr>
       {% else %}
-      <tr class="noresult"><td colspan="5">No application is installed.</td></tr>
+      <tr class="noresult"><td colspan="5">No application is installed. Applications are installed in <a href="{{ base }}/software">Software Upgrades > Install/Upgrade</a>.</td></tr>
       {% endfor %}
     </tbody>
   </table>
   </div>
 </div>
-<p class="note">Cisco Apps {{ version }} (level {{ level }}). Each application is installed, upgraded and removed on the server, by its own installer.</p>
+<p class="note">Cisco Apps {{ version }} (level {{ level }}).{% if applications %} Applications are installed and upgraded in Software Upgrades > Install/Upgrade, Cisco Apps too.{% endif %}</p>
 {% endblock %}

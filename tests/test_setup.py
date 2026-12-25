@@ -70,6 +70,7 @@ def test_the_whole_setup_then_log_in(fresh, caplog):
     assert fresh.state.setup_mode and fresh.store.settings() == {}  # nothing before “Finish”
     finished = step(fresh, "/finish")
     assert finished.status_code == 200 and "Setup Complete" in finished.text
+    assert "Software Upgrades > Install/Upgrade" in finished.text  # where the applications are installed
     # In service at once: no restart.
     assert not fresh.state.setup_mode and len(fresh.state.admins) == 2
     assert fresh.store.settings()["cucm.publisher"] == PUBLISHER

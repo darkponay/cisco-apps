@@ -63,6 +63,7 @@ SECTIONS = (
         Topic("access", "Administrator Access"),
         Topic("general", "General Settings"),
     )),
+    Section("Software Upgrades Menu", (Topic("software", "Install/Upgrade"),)),
 )
 TOPICS = {topic.id: topic for section in SECTIONS for topic in section.topics}
 
@@ -71,6 +72,8 @@ BY_TEMPLATE = {
     "about.html": "about",
     "admins.html": "administrators",
     "applications.html": "applications",
+    "software.html": "software",
+    "installation.html": "software",
 }
 BY_SETTINGS_PAGE = {"cucm": "cucm-settings", "access": "access", "general": "general"}
 

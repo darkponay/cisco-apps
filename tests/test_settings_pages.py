@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+import ciscoapps
 from ciscoapps import config, server
 from ciscoapps.web import certs, fields, onlinehelp
 from ciscoapps.web.settings import PAGES, RENEWED
@@ -277,7 +278,7 @@ def test_an_unusable_product_file_leaves_the_others(admin, caplog):
 
 def test_about(admin):
     text = text_of(admin.browser.get("/cisco-apps/about"))
-    assert "System version: 1.1.0" in text and "Installed Applications: 3" in text
+    assert f"System version: {ciscoapps.__version__}" in text and "Installed Applications: 3" in text
     assert "Last Successful CUCM Read: 0 minutes ago" in text
 
 
@@ -293,13 +294,13 @@ def test_every_page_opens_its_own_help_and_a_menu_item_its_page(admin):
     menu = re.findall(r'<li><a href="([^"]+)"', admin.browser.get("/cisco-apps/about").text)
     pages = [m for m in menu if "/help/" not in m]
     assert [p.removeprefix(BASE) for p in pages] == ["/admins", "/applications", "/settings/cucm", "/settings/access",
-                                                     "/settings/general", "/about"]
+                                                     "/settings/general", "/software", "/about"]
     topics = set()
     for page in pages:
         text = admin.browser.get(page.removeprefix(SITE)).text
         assert "style=" not in text and text.count("<script") == 1
         topics.add(re.search(r'/help/([^"]*)" target="HelpSystem" class="help-this-page"', text).group(1))
-    assert topics == {"administrators", "applications", "cucm-settings", "access", "general", "about"}
+    assert topics == {"administrators", "applications", "cucm-settings", "access", "general", "software", "about"}
     assert admin.browser.get("/cisco-apps/help/nothing").status_code == 404
     assert admin.browser.get("/cisco-apps/help/../about").status_code != 500
 
@@ -307,7 +308,8 @@ def test_every_page_opens_its_own_help_and_a_menu_item_its_page(admin):
 def test_no_page_needs_what_is_not_there(admin):
     """Every page is for administrators only, but the files of the login page."""
     outside = admin.new_browser()
-    for path in ("/about", "/admins", "/applications", "/settings/cucm", "/help/", "/help/login"):
+    for path in ("/about", "/admins", "/applications", "/settings/cucm", "/software", "/software/status", "/help/",
+                 "/help/login"):
         assert outside.get("/cisco-apps" + path).headers["location"] == SITE + "/?app=cisco-apps", path
     css = outside.get("/cisco-apps/cisco-apps.css")
     assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")

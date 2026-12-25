@@ -8,16 +8,15 @@ ones to come). It gives them:
 - **one place for CUCM's settings**, "Cisco Apps Administration" (`https://<host>/cisco-apps/`): the publisher, its
   certificate, the CUCM account, who may log in, the time zone;
 - **the host's prerequisites**: every Debian package the applications need, Apache with the host's two sites, Python,
-  CUCM's images.
+  CUCM's images;
+- **the installation of the applications**, on its pages or with one command, from the link of their repositories.
 
-cisco-apps is installed first, and every application requires it: each application's installer adds only its own pieces
-(see "For applications"). The applications are optional and independent of each other: each one is installed after
-cisco-apps, from its own public repository, with its own `deploy/install.sh` (Cisco PDM:
-`https://github.com/darkponay/cisco-pdm`; Cisco UMB: `.../cisco-umb`; Cisco PRC: `.../cisco-prc`; Cisco CLM:
-`.../cisco-clm`; Cisco STM: `.../cisco-stm`).
+cisco-apps is installed first (see "Install on Debian 13"), and every application requires it. The applications are optional
+and independent of each other: see "The applications".
 
-> Status: level 7 is new. An application that uses the shared login requires it. One that does not yet keeps its own
-> login page and CUCM settings, and the shared login page simply opens it.
+> Status: cisco-apps 1.2.0 installs the applications from its pages. Its level is still 7, the one an application that uses
+> the shared login requires. An application that does not use it yet keeps its own login page and CUCM settings, and the
+> shared login page simply opens it.
 
 ## The login
 
@@ -100,7 +99,7 @@ fetches them from the CUCM publisher's public files, the ones any browser loads 
 without logging in, into `/var/www/cisco-apps/cucm/` (owned by root, 0644), where Apache serves them at
 `/cisco-apps/cucm/<name>` (kept a day by browsers).
 
-- The 25 names, flat, and where each comes from: `bin/cisco-apps-update`, `CUCM_IMAGES`. 21 from
+- The 26 names, flat, and where each comes from: `bin/cisco-apps-update`, `CUCM_IMAGES`. 22 from
   `/ccmadmin/themes/VtgBlaf/` and 2 from `/ccmadmin/images/` (`masthead.jpg`, `directory_number.gif`) on
   port 8443, `favicon.ico` from `/favicon.ico` on 8443, `ciscologo.gif` from `/` on port 443 only.
 - Each one is checked before it is kept: its answer (200), its size (128 KB at most) and its first
@@ -114,7 +113,7 @@ without logging in, into `/var/www/cisco-apps/cucm/` (owned by root, 0644), wher
   `cisco-apps-update --images` fetches them all again, e.g. after a CUCM upgrade.
 - Any of them may be missing (no publisher, CUCM out of reach, a file CUCM no longer has): every page
   must look right without it. An application that needs another image asks for it: cisco-apps then
-  adds it and raises its level.
+  adds it and raises its level (`Next24.gif`, since 1.2.0, is for cisco-apps' own pages: no level gives it).
 
 ## For applications
 
@@ -139,8 +138,7 @@ page, so its installer requires level 2. Cisco PRC needs no image that level 1 l
 `sudo`, which cisco-apps' `deploy/install.sh` always installs, however it is run. An application's
 installer then installs no package at all:
 
-- `git`: every application, cisco-apps included, is installed and upgraded by cloning its public
-  GitHub repository;
+- `git`: every application, cisco-apps included, is fetched from its public GitHub repository;
 - `ca-certificates`: HTTPS to GitHub, PyPI, and CUCM / Unity Connection / Stalwart when no CA is
   pasted;
 - `curl`: the health and redirect checks the READMEs give;
@@ -163,13 +161,47 @@ shared login"). Everything the levels before give is still there: an application
 **Level 7** (cisco-apps 1.1.0): level 6, and the library's common pages, `ciscoapps_client.web` (see "The common pages"): the
 same header, "Navigation" menu (with Cisco Unified CM Administration), Logout and inactivity box in every application.
 
+### To be installed from its link
+
+What `cisco-apps-install` (see "The applications") asks of a repository:
+
+- it is public on GitHub, and named `cisco-` then 2 to 20 small letters or digits: the application's name, which is also
+  its system user's, its service's, its folders' (`/opt/<application>/`, `/etc/<application>/`...);
+- `pyproject.toml` gives this name (`name`) and the version (`version`), three numbers: `0.3.0`. A release is the tag `v` and
+  this version, `v0.3.0`; without any such tag, the repository's default branch is installed;
+- `deploy/install.sh` installs and upgrades the application, and holds the line `CISCO_APPS_LEVEL=7`: the level it needs,
+  6 at least (the shared login);
+- `deploy/cisco-apps/<application>.toml` is its product file: its `name` is shown before the installation (cisco-apps' own
+  presets come first).
+
+Its `deploy/install.sh` is run as root, `bash <a folder of the installation>/deploy/install.sh`, without the repository's git
+folder and without anybody to answer:
+
+- it asks nothing (its input is empty): the host's name and sites are cisco-apps' (`cisco-apps-update --host`, `--site`), its
+  settings are made on its pages afterwards;
+- it copies itself to `/opt/<application>/src`, a new folder put in the place of the old one, once its own checks have
+  passed; its Python environment is `/opt/<application>/venv`;
+- installing the same version again works, and repairs;
+- it ends with 0 only when all is done. When it stops, its last line is `error: ` and one sentence: the page shows it as the
+  reason. A line that ends with "kept as it is" or "not accepted" is shown under the result.
+
+And of its service, `<application>.service`:
+
+- it answers `GET /health` on its Unix socket, with any status: `[web] listen_socket` of `/etc/<application>/config.toml`,
+  by default `/run/<application>/http.sock`. The same process must answer for 10 seconds in a row, 90 seconds after the
+  installer's end at the latest: else the previous version is put back;
+- its database is `/var/lib/<application>/<application>.db` (SQLite). A version that changes its tables raises `PRAGMA
+  user_version`: the previous version then gets back the database it knew.
+
+### Its installer
+
 An application's installer:
 
 1. stops, before any change, unless cisco-apps is there and gives the level it needs:
 
    ```bash
-   [ -x /usr/local/sbin/cisco-apps-update ] && /usr/local/sbin/cisco-apps-update --require 3 ||
-       die "install or upgrade cisco-apps to level 3 (its README.md, \"Install on Debian 13\", \"Upgrade\")"
+   [ -x /usr/local/sbin/cisco-apps-update ] && /usr/local/sbin/cisco-apps-update --require "$CISCO_APPS_LEVEL" ||
+       die "install or upgrade cisco-apps to level $CISCO_APPS_LEVEL (its README.md, \"Install on Debian 13\", \"Upgrade\")"
    ```
 
 2. installs no Debian package (cisco-apps installs them all: an application that needs another asks
@@ -278,8 +310,8 @@ Its installer, besides the steps above:
 
 ## Install on Debian 13 (behind Apache)
 
-First, before any application. As root (`su -` or `sudo -i` first if you log in with another
-account), from the public repository, `https://github.com/darkponay/cisco-apps` (branch `main`):
+Once per server, before any application, by hand: it is what installs everything else. As root (`su -` or `sudo -i`
+first if you log in with another account), from the public repository, `https://github.com/darkponay/cisco-apps`:
 
 ```bash
 apt-get update && apt-get install -y git   # the only package installed by hand: the installer installs the others
@@ -316,48 +348,149 @@ none), then:
    `/cisco-apps/`). A site file that differs is shown and replaced (kept as `.bak`) only if you say so; its own two
    snippets are replaced unless you say no (your additions belong in a file of your own in these folders). It warns if
    another site answers for the host's name, or Debian's `000-default` would answer first, and offers
-   to disable it; enables the two sites; `apache2ctl configtest`, then a restart; says which
-   certificate the HTTPS site uses (Debian's self-signed one makes browsers warn);
-8. prints a one-time setup code.
+   to disable it; enables the two sites; `apache2ctl configtest`, then a restart (when Apache refuses these files, they are
+   taken back, and it goes on as before); says which certificate the HTTPS site uses (Debian's self-signed one makes
+   browsers warn);
+8. installs what installs the applications: the command `/usr/local/sbin/cisco-apps-install`, its folders, its two systemd
+   units, and `/etc/cisco-apps/install.toml` when it is not there (see "The applications");
+9. prints a one-time setup code.
 
 Then open `https://<host>/`: the setup wizard asks for the code, CUCM's address and account (see "CUCM setup"), and who may
 log in. It tests each step with CUCM, and saves nothing before its last page. The login page is then in service.
 
-Then install the applications you want, in any order, each with its own `deploy/install.sh` (its
-README.md).
+Then install the applications you want.
+
+## The applications
+
+Each one is installed, and later upgraded, from the link of its repository on GitHub. There is no code to copy on the server
+and nothing to set for the installation: the host's name, the CUCM account, the administrators and the time zone are
+cisco-apps' already. In any order:
+
+| Application | | Repository |
+|---|---|---|
+| Cisco PDM | Cisco Phone Directories Manager | `https://github.com/darkponay/cisco-pdm` |
+| Cisco UMB | Cisco Unified Messaging Bridge | `https://github.com/darkponay/cisco-umb` |
+| Cisco PRC | Cisco Phone Remote Control | `https://github.com/darkponay/cisco-prc` |
+| Cisco CLM | Cisco Certificate Lifecycle Manager | `https://github.com/darkponay/cisco-clm` |
+| Cisco STM | Cisco SIP Trunk Manager | `https://github.com/darkponay/cisco-stm` |
+| cisco-apps itself (see "Upgrade") | Cisco Apps | `https://github.com/darkponay/cisco-apps` |
+
+**On the pages**: Cisco Apps Administration (`https://<host>/cisco-apps/`), **Software Upgrades > Install/Upgrade**.
+
+1. Paste the link, then **Next**.
+2. The page says what is at this link: the application, its version, the version installed now, the commit, and what
+   restarts. Nothing is changed yet. **Install** starts the installation.
+3. "Installation Status" follows it, with its log, and says how it ended. The installation goes on if you leave the page.
+
+The application is then in the "Navigation" menu. Its README.md says what to set on its own pages.
+
+**On the server's command line**, as root, the same installation:
+
+```bash
+cisco-apps-install https://github.com/darkponay/cisco-pdm   # says what it found, asks, installs, shows the log
+```
+
+`--yes` asks nothing. `--folder <path>`, in the place of the link, installs a copy of a repository that is on the server (to
+try a version before it is published). It ends with 0 only when the installation is complete.
+
+### Which links
+
+| Link | What is installed |
+|---|---|
+| The repository: `https://github.com/<owner>/cisco-pdm` | its latest release (while it has none, its branch `main`) |
+| Its releases: `.../releases`, `.../releases/latest`, `.../tags` | its latest release |
+| One release: `.../releases/tag/v0.3.0`, or the link of one of its files | this release |
+
+As the browser shows them, or without `https://`. A release is a tag `vX.Y.Z`, and the latest one is the one with the highest
+number. Every other link is refused, those of a branch and of a commit included: under a repository's address, GitHub also
+gives the commits of the copies that anybody may make of it.
+
+### What is accepted
+
+What is installed runs as root on this server, and whoever may log in may ask for it. Hence:
+
+- only the repositories of the GitHub accounts named in `/etc/cisco-apps/install.toml` are accepted:
+
+  ```toml
+  owners = ["darkponay"]
+  ```
+
+  The installer writes this file once; only root changes it, on the server, and no page does. Remove an account that is
+  renamed or deleted on GitHub: anybody can then take its name;
+- the repository is made for cisco-apps (see "For applications"), and its files give the same name as its address, and the
+  same version as its release;
+- a version older than the one installed is refused. The same one is installed again: a repair;
+- an application that needs a later cisco-apps is refused until cisco-apps is upgraded, and one that does not use the shared
+  login is refused;
+- what is installed is what the page showed: when the link leads to another commit in the meantime, nothing is changed;
+- one installation runs at a time, and only when there is enough free disk space for it and for the backup.
+
+Nothing of a repository is run before **Install**. The libraries the applications use come from PyPI, in their latest
+compatible versions: the commit shown does not name them. git is run without its settings files: a proxy set there is not
+used.
+
+### Backups, and the way back
+
+Before an installation changes anything, the version in service is copied to `/var/backups/cisco-apps/<application>/`: its
+code, its Python environment, its systemd units, its Apache files, its database. There is one backup per application, of
+the last version that ran.
+
+- **The new version does not run**: the previous one is put back, once, and the page says so. Its database is put back
+  only if the new version had changed its tables. What was replaced is in the backup's `failed` folder, for 30 days (after
+  several tries: the last one's files, and every database).
+- **It was the first installation**: the application is removed. Its configuration and its database stay, for the next try.
+- **The new version runs, but something else failed** (the page gives the reason): it is not undone. Correct it, then install
+  it again.
+- **Apache refuses its configuration**: the application's files there are put back, or removed when they are new. The other
+  applications go on.
+- **"Interrupted"** (the server restarted during the installation): nothing was put back. Look at the application, then
+  install it again.
+
+The backups are root's alone (0700), because the databases hold passwords (Cisco CLM's also the servers' and its authority's
+key). You may delete the backup of an application that runs well: `rm -r /var/backups/cisco-apps/<application>`.
+
+The last installation is in `/var/lib/cisco-apps-install/`: `state.json` and `log`, which the page shows. All of them, with
+who asked for each and how it ended: `journalctl -t cisco-apps-install`.
+
+### To turn it off
+
+```bash
+systemctl disable --now cisco-apps-install.socket   # the pages install nothing any more
+systemctl enable --now cisco-apps-install.socket    # they do again
+```
+
+The upgrades of cisco-apps leave it as they find it. The command line goes on working.
 
 ## Upgrade
 
-As root (and first, when an application's new version needs a higher level of cisco-apps):
+An application, or cisco-apps itself: with the same link as at its installation (see "The applications"). cisco-apps goes
+first when an application's new version needs it: the page says so.
+
+cisco-apps restarts during its own upgrade: everybody is logged out of every application, whose work goes on. Log in
+again: "Installation Status" says how it ended. An upgrade of cisco-apps:
+
+- leaves as they are the host's name, the publisher, the product files, the database, the settings made on the pages and
+  `install.toml`; it fetches the images again;
+- asks nothing, and the page shows under the result what it would have asked: a site file of Apache that differs from
+  cisco-apps' is kept as it is; a certificate of CUCM that this system does not trust, and that nobody accepted yet, is
+  not accepted (`bash /opt/cisco-apps/src/deploy/install.sh`, on the server, shows it and asks);
+- reads the applications' snippets before any change: while one sets its HTTPS marker and the snippets do not remove the one
+  clients send (see "For applications"), it stops; upgrade that application first. It warns, and goes on, when two snippets
+  of a site proxy to the same backend host through different sockets: one application would answer for the other (upgrade
+  the one whose URL does not have its own host name).
+
+**From a version before 1.2.0**, which has no Install/Upgrade page yet, once, by hand, as root:
 
 ```bash
-git -C /opt/cisco-apps/src pull --ff-only
-bash /opt/cisco-apps/src/deploy/install.sh --dry-run
-bash /opt/cisco-apps/src/deploy/install.sh
+git clone https://github.com/darkponay/cisco-apps.git /root/cisco-apps
+bash /root/cisco-apps/deploy/install.sh   # --dry-run first: what it would do
+rm -rf /root/cisco-apps
 ```
 
-An earlier install whose `/opt/cisco-apps/src` is a copy, not a clone (`git -C /opt/cisco-apps/src
-status` says it is not a git repository): move it aside and clone
-(`apt-get update && apt-get install -y git` first if git is not there yet), then run the installer as
-above:
+It asks whether to replace the clone in `/opt/cisco-apps/src`, if there is one, with a copy of this one: yes. (`git pull` in
+`/opt/cisco-apps/src` is no longer the way: `cisco-apps-install` leaves a copy there, not a clone.)
 
-```bash
-mv /opt/cisco-apps/src /opt/cisco-apps/src.copy
-git clone https://github.com/darkponay/cisco-apps.git /opt/cisco-apps/src
-bash /opt/cisco-apps/src/deploy/install.sh
-rm -rf /opt/cisco-apps/src.copy   # once the installer is done
-```
-
-The host's name is the one saved (another one is refused); the publisher is asked again, with the
-saved one as default, and its certificate checked again (a new one, after a CUCM certificate renewal,
-is shown to be accepted). The product files, the database and the settings made on the pages are left as they are; the
-images are fetched again, and the service restarted: everybody has to log in again. Before any change, it reads the applications' snippets: while one sets its HTTPS marker
-and the snippets do not remove the one clients send (see "For applications"), it stops; update that
-application first. It warns, and goes on, when two snippets of a site proxy to the same backend host
-through different sockets: one application would answer for the other (update the one whose URL does
-not have its own host name).
-
-From level 5 or less: the setup wizard asks once for CUCM's address and account, as at a first install, and the login
+**From level 5 or less**: the setup wizard asks once for CUCM's address and account, as at a first install, and the login
 page takes the place of the page that listed the applications. Until the wizard is done, the applications are reached
 with "Navigation", or at their own addresses (`https://<host>/pdm/`...), as before.
 
@@ -373,6 +506,14 @@ cisco-apps admins               # who may log in, and how each password is check
 cisco-apps admins test USER     # check one password with CUCM, as the login page does (asks for it)
 ```
 
+The applications' installation, as root (see "The applications"):
+
+```bash
+cisco-apps-install LINK         # install or upgrade what is at this link: says what it found, then asks (--yes: does not)
+cisco-apps-install --folder PATH   # the same, from a folder of this server
+cisco-apps-install --show LINK  # what is at this link, in JSON; changes nothing (any user may run it)
+```
+
 The host's, for the installers (as root, but the ones that only print):
 
 ```bash
@@ -383,11 +524,12 @@ cisco-apps-update --require 7   # exit 0 if this cisco-apps gives level 7 or lat
 cisco-apps-update --site        # svc: the host's Apache sites (for installers)
 cisco-apps-update --host        # svc.example.net
 cisco-apps-update --probe NAME  # "trusted" or "untrusted", then the SHA-256 of NAME's certificate (port 8443)
-cisco-apps-update --version     # cisco-apps 1.1.0 (level 7)
+cisco-apps-update --version     # cisco-apps 1.2.0 (level 7)
 ```
 
 `cisco-apps-update` also writes `/var/www/cisco-apps/index.html`, a copy of CUCM's own root page with the applications'
-list: Apache shows it at `https://<host>/` only while the service does not run.
+list: Apache shows it at `https://<host>/` only while the service does not run, and it opens the login page by itself once
+the service is back.
 
 The log: `journalctl -u cisco-apps` (logins, refusals, each setting changed and by whom; never a password).
 
@@ -398,5 +540,5 @@ python3 -m venv .venv && .venv/bin/pip install -e .[test]
 .venv/bin/python -m pytest
 ```
 
-`cisco-apps-update` uses Python's standard library only (3.11 or later). The tests use a fake CUCM (`tests/fakes.py`); they
-need bash for the installer's and `openssl` for the certificates' (skipped without them).
+`cisco-apps-update` and `cisco-apps-install` use Python's standard library only. The tests use a fake CUCM
+(`tests/fakes.py`); they need bash for the installer's and `openssl` for the certificates' (skipped without them).

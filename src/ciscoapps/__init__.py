@@ -1,6 +1,6 @@
 """Cisco Apps: the foundation of a host of Cisco applications, with their common login and CUCM settings."""
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 # What an application may rely on, raised when that changes (README.md, "For applications"):
 # 1  Apache with proxy, proxy_http, headers, setenvif, ssl and alias; the host's sites with their .d folders, named by

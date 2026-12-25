@@ -14,11 +14,13 @@
 # (--publisher; --publisher "" for none). When this system's authorities do not trust the publisher's
 # certificate, it shows its SHA-256 fingerprint and asks whether to accept it.
 #
-# Run it from a clone of the repository in /opt/cisco-apps/src (README.md, "Install on Debian 13"): the
-# code is used where it is (to upgrade: git -C /opt/cisco-apps/src pull --ff-only, then this script).
-# From a copy elsewhere (path/to/cisco-apps), it copies that copy to /opt/cisco-apps/src; alone (not
-# in a copy of the repository), it clones --repo (default: the public GitHub repository) into
-# /opt/cisco-apps/src, or updates that clone. Each time:
+# The first time, run it from a clone of the repository in /opt/cisco-apps/src (README.md, "Install on Debian
+# 13"): the code is used where it is. Then cisco-apps-install, which this script puts on the host, runs it: it
+# installs and upgrades the applications, cisco-apps included, from their repositories' links, on the pages
+# (Software Upgrades > Install/Upgrade) or on the server's command line (README.md, "The applications").
+# From a copy elsewhere (path/to/cisco-apps: what cisco-apps-install does), it copies that copy to
+# /opt/cisco-apps/src; alone (not in a copy of the repository), it clones --repo (default: the public GitHub
+# repository) into /opt/cisco-apps/src, or updates that clone. Each time:
 #   - it warns when two snippets of a site proxy to the same backend host through different sockets
 #     (one application would answer for the other), and stops before any change while an
 #     application's snippet sets its HTTPS marker header and its snippets do not remove the one
@@ -26,10 +28,14 @@
 #   - the product files of /etc/cisco-apps.d/ (the installed applications') are left as they are;
 #   - a site file of Apache that differs from cisco-apps' is shown, and replaced (kept as .bak) only if
 #     you say so; without a terminal, it is kept. cisco-apps' own two snippets are replaced (kept as
-#     .bak) unless you say no: the login page needs this version's;
+#     .bak) unless you say no: the login page needs this version's. When Apache refuses its configuration with
+#     these files, they are taken back, and Apache is not restarted;
 #   - CUCM's images are fetched again (cisco-apps-update --images); the service cisco-apps is restarted
 #     (everybody has to log in again), then apache2 (the applications behind it are unreachable for a
 #     moment);
+#   - cisco-apps-install is replaced by this version's. Its socket, which the pages use, is enabled the first
+#     time only: "systemctl disable --now cisco-apps-install.socket" turns the pages' installations off for
+#     good. /etc/cisco-apps/install.toml (where the applications may come from) is written when it is not there;
 #   - a setup code is printed only while CUCM is not set up: https://<host>/ then opens the setup
 #     wizard, which asks for it.
 #
@@ -50,8 +56,13 @@ SOCKET=/run/cisco-apps/http.sock         # where Apache reaches the service
 APPS=/etc/cisco-apps.d
 PAGE=/var/www/cisco-apps
 COMMAND=/usr/local/sbin/cisco-apps-update
+INSTALLER=/usr/local/sbin/cisco-apps-install    # what installs the applications, its units and its folders
+SYSTEMD=/etc/systemd/system
+INSTALLS=/var/lib/cisco-apps-install            # its last installation: what the pages show
+BACKUPS=/var/backups/cisco-apps                 # what it puts back when a new version does not run
 ETC=/etc/cisco-apps
 SETTINGS=$ETC/cisco-apps.toml
+OWNERS=$ETC/install.toml                 # whose repositories it installs from
 APACHE=/etc/apache2
 SITE=""                                  # the host's sites: $SITE (80) and $SITE-ssl (443), named after
                                          # its first label (svc.example.net: svc); set by find_host
@@ -59,8 +70,8 @@ EXAMPLE_HOST_RE='svc\.example\.net'      # the host name written in deploy/apach
 EXAMPLE_SITE_RE='\bsvc\b'                # and its sites' name, there too (svc.d/, svc-ssl.conf...)
 # The applications' Debian packages (README.md, "For applications": levels 3 and 5), all of them, however
 # this script is run: the applications' installers install none. ssl-cert: Debian's self-signed
-# certificate for this host's name, until a real one. git: every application (cisco-apps too) is
-# installed and upgraded by cloning its public GitHub repository. ca-certificates: HTTPS to GitHub,
+# certificate for this host's name, until a real one. git: cisco-apps-install fetches every application
+# (cisco-apps too) from its public GitHub repository. ca-certificates: HTTPS to GitHub,
 # PyPI, and CUCM / Unity Connection / Stalwart when no CA is pasted. curl: the health and redirect
 # checks the READMEs give. sudo: the "sudo -u <app> <app> ..." commands the applications print and
 # document (their command line names the actor from SUDO_USER); Debian's sudo lets the members of
@@ -78,6 +89,8 @@ HOST=""
 PUBLISHER=""
 PUBLISHER_GIVEN=0
 PIN=""                                   # the publisher's certificate, accepted by its SHA-256
+PLACED=()                                # what apache() changed: "new FILE", "bak FILE", "on SITE", "off SITE"
+                                         # (take_back)
 
 say() { printf '\n==> %s\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
@@ -173,7 +186,7 @@ check_system() {
     else
         warn "this script is written for Debian 13, not ${id:-an unknown system} ${version}"
         if [ "$DRY_RUN" = 0 ]; then
-            ask "Continue anyway?" n || die "stopped: nothing was changed"
+            ask "Continue anyway?" n || die "this server is not Debian 13"
         fi
     fi
 }
@@ -308,7 +321,7 @@ markers() {
     if [ "$DRY_RUN" = 1 ]; then
         note "without --dry-run: it stops here"
     else
-        die "stopped: nothing was changed"
+        die "an application's Apache snippets do not remove its HTTPS header (above): upgrade that application first"
     fi
 }
 
@@ -331,7 +344,7 @@ find_code() {
 }
 
 # Every Debian package of the level, whichever way the code comes: the applications' installers
-# install none, and clone with git.
+# install none, and cisco-apps-install fetches them with git.
 packages() {
     say "Debian packages"
     local missing=() p
@@ -369,9 +382,9 @@ copy_code() {
             run chmod -R u=rwX,go=rX "$SRC"
         elif [ -e "$SRC" ]; then
             [ "$DRY_RUN" = 1 ] ||
-                die "$SRC is there but is not a git clone: move it aside and clone (README.md, \"Upgrade\"), or run $SRC/deploy/install.sh"
+                die "$SRC is there but is not a git clone: see README.md, \"Upgrade\", or run $SRC/deploy/install.sh"
             warn "$SRC is there but is not a git clone: without --dry-run, it stops here"
-            note "move it aside and clone (README.md, \"Upgrade\"), or run $SRC/deploy/install.sh"
+            note "see README.md, \"Upgrade\", or run $SRC/deploy/install.sh"
         else
             run install -d -m 755 "$PREFIX"
             run git clone "$REPO_URL" "$SRC"
@@ -380,15 +393,10 @@ copy_code() {
         return
     fi
     # -ef: the same folder however its path is written (/opt/cisco-apps/./src, a link to it...).
-    # Copied onto itself, the clone would become a copy (no .git): no more git pull.
+    # Never copied onto itself: it would lose its .git.
     if [ "$CHECKOUT" -ef "$SRC" ]; then
         note "running from $SRC: the code is already there"
-        if [ -d "$SRC/.git" ]; then
-            note "to upgrade it: git -C $SRC pull --ff-only, then this script again"
-        else
-            note "$SRC is a copy, not a git clone: to upgrade from GitHub, move it aside and clone"
-            note "(README.md, \"Upgrade\")"
-        fi
+        note "(to upgrade it: README.md, \"Upgrade\")"
         # The README's clone: made by hand, with root's umask, and $PREFIX with it (see above).
         run install -d -m 755 "$PREFIX"
         run chmod -R u=rwX,go=rX "$SRC"
@@ -498,7 +506,9 @@ publisher() {
             if ask "Accept this certificate (for CUCM's images only)?" n; then
                 PIN=$fp
             else
-                note "not accepted: no CUCM image is fetched (run this script again to accept it)"
+                # Under the result of an installation, the pages show the lines that end so.
+                note "no CUCM image is fetched (to accept it, on the server: bash $SRC/deploy/install.sh):" \
+                    "the certificate of $PUBLISHER is not accepted"
             fi
             ;;
         *) die "unexpected answer from cisco-apps-update --probe: $result" ;;
@@ -603,7 +613,7 @@ setup_code() {
 # ----- 5. Apache ----------------------------------------------------------------
 
 # place FILE DEST [DEFAULT]: deploy/apache/FILE for $HOST and $SITE at DEST; a different DEST is replaced only if the
-# admin says so (DEFAULT, y or n: the answer without a terminal; n if not given).
+# admin says so (DEFAULT, y or n: the answer without a terminal; n if not given). What it wrote: PLACED (take_back).
 place() {
     local file=$CODE/deploy/apache/$1 dest=$2 default=${3:-n} new
     new=$TMP/$(basename "$dest")
@@ -617,6 +627,7 @@ place() {
     if [ ! -e "$dest" ]; then
         note "$dest: written"
         run install -m 644 "$new" "$dest"
+        PLACED+=("new $dest")
     elif cmp -s "$new" "$dest"; then
         note "$dest: unchanged"
     else
@@ -625,6 +636,7 @@ place() {
         if ask "Replace $dest (kept as $dest.bak)?" "$default"; then
             run cp -p "$dest" "$dest.bak"
             run install -m 644 "$new" "$dest"
+            PLACED+=("bak $dest")
         else
             note "$dest: kept as it is"
         fi
@@ -636,6 +648,7 @@ apache() {
     run a2enmod -q "${MODULES[@]}"
     run install -d -m 755 "$APACHE/$SITE.d" "$APACHE/$SITE-ssl.d"
     note "each application adds its own snippets to $APACHE/$SITE.d/ and $APACHE/$SITE-ssl.d/"
+    PLACED=()
     place svc.conf "$APACHE/sites-available/$SITE.conf"
     place cisco-apps.conf "$APACHE/$SITE.d/cisco-apps.conf" y
     place svc-ssl.conf "$APACHE/sites-available/$SITE-ssl.conf"
@@ -646,7 +659,7 @@ apache() {
         run usermod -aG cisco-apps www-data
     fi
 
-    local others enable=1 host_re
+    local others enable=1 host_re site
     host_re=$(printf '%s' "$HOST" | sed 's/\./\\./g')
     others=$(grep -lisE "^[[:space:]]*Server(Name|Alias)[[:space:]]+(.*[[:space:]])?$host_re([[:space:]:]|\$)" \
              "$APACHE"/sites-enabled/* 2>/dev/null | grep -vE "/$SITE(-ssl)?\\.conf\$" || true)
@@ -660,14 +673,44 @@ apache() {
         warn "Debian's 000-default site answers first for this machine's own name ($HOST): browsers would get its page"
         if ask "Disable 000-default (if nothing else uses it)?" n; then
             run a2dissite -q 000-default
+            PLACED+=("off 000-default")
         fi
     fi
     if [ "$enable" = 1 ]; then
+        for site in "$SITE" "$SITE-ssl"; do
+            [ -e "$APACHE/sites-enabled/$site.conf" ] || PLACED+=("on $site")
+        done
         run a2ensite -q "$SITE" "$SITE-ssl"
     fi
-    run apache2ctl configtest
+    if ! run apache2ctl configtest; then
+        # Never leave Apache a configuration it refuses: it would not start again at the next reboot, and
+        # every application stops with it, the phones' directories included.
+        [ ${#PLACED[@]} -gt 0 ] ||
+            die "Apache refuses its configuration (above; not cisco-apps' files: unchanged): apache2 was not restarted"
+        take_back
+        run apache2ctl configtest || true
+        die "Apache refused cisco-apps' files (above): they were taken back, apache2 was not restarted"
+    fi
     run systemctl restart apache2   # a restart, not a reload: modules, or www-data's group, may be new
     certificate
+}
+
+# take_back: Apache refused what apache() wrote. The last change first: a site enabled is disabled before its
+# file goes, 000-default is enabled again; each file replaced comes back from its .bak, each new one is removed.
+take_back() {
+    local i what name
+    for ((i = ${#PLACED[@]} - 1; i >= 0; i--)); do
+        what=${PLACED[i]%% *}
+        name=${PLACED[i]#* }
+        case $what in
+            bak) run mv -f "$name.bak" "$name" ;;
+            new) run rm -f "$name" ;;
+            on) run a2dissite -q "$name" || true ;;
+            off) run a2ensite -q "$name" || true ;;
+        esac
+        note "$name: taken back"
+    done
+    PLACED=()
 }
 
 certificate() {
@@ -701,6 +744,55 @@ page() {
     fi
 }
 
+# ----- 7. what installs the applications -----------------------------------------------
+
+# The owners of the repositories the applications come from: the administrator's file, on the server only (no
+# page changes it), hence never overwritten.
+owners() {
+    if [ -e "$OWNERS" ]; then
+        note "$OWNERS: kept (whose repositories the applications may come from)"
+        return
+    fi
+    {
+        printf '# Whose GitHub repositories cisco-apps-install (Software Upgrades > Install/Upgrade) installs from:\n'
+        printf '# "example" is for https://github.com/example/cisco-... What it installs runs as root on this server:\n'
+        printf '# name only the accounts you trust, and remove one that is renamed or deleted (anybody can then take\n'
+        printf '# its name). deploy/install.sh writes this file when it is not there, and never changes it.\n'
+        printf 'owners = ["darkponay"]\n'
+    } > "$TMP/install.toml"
+    note "$OWNERS: written"
+    run install -m 644 "$TMP/install.toml" "$OWNERS"
+}
+
+# cisco-apps-install: a file of its own, not a link into $SRC, which it replaces when it upgrades cisco-apps. The
+# pages ask it through its socket, which is their off switch: enabled the first time, then left as it is found.
+installer() {
+    local units=$CODE/deploy/systemd socket=cisco-apps-install.socket was=same
+    say "What installs the applications: $INSTALLER"
+    run install -m 755 "$CODE/bin/cisco-apps-install" "$INSTALLER"
+    run install -d -m 750 -o root -g cisco-apps "$INSTALLS"
+    run install -d -m 700 "$BACKUPS"   # copies of the databases are in it: root's alone
+    owners
+    run install -m 644 "$units/cisco-apps-install@.service" "$SYSTEMD/cisco-apps-install@.service"
+    if [ ! -e "$SYSTEMD/$socket" ]; then
+        was=missing
+    elif ! cmp -s "$units/$socket" "$SYSTEMD/$socket"; then
+        was=different
+    fi
+    [ "$was" = same ] || run install -m 644 "$units/$socket" "$SYSTEMD/$socket"
+    run systemctl daemon-reload
+    if [ "$was" = missing ]; then
+        run systemctl enable --now "$socket"
+        note "the pages can install applications (to turn that off: systemctl disable --now $socket)"
+    elif ! systemctl is-enabled --quiet "$socket"; then
+        note "$socket is disabled: the pages install nothing, and this script leaves it so (to turn it"
+        note "on again: systemctl enable --now $socket)"
+    elif [ "$was" = different ]; then
+        run systemctl restart "$socket"   # an installation in progress goes on, in a unit of its own
+    fi
+    note "on this server's command line, as root: cisco-apps-install https://github.com/<owner>/cisco-..."
+}
+
 main() {
     check_system
     find_code
@@ -721,11 +813,12 @@ main() {
     page        # the private sockets' folders: before the service, which cannot see a /run/cisco-apps.d made after it
     service     # before Apache: if it does not start, what Apache served stays
     apache
+    installer
     setup_code
     say "Done"
-    note "https://$HOST/ is the login page of each application that wrote a product file in $APPS"
-    note "Next: install the applications you want (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, Cisco STM, each optional) with their own"
-    note "deploy/install.sh (each one's README.md): this host now has every Debian package they need"
+    note "Next: open https://$HOST/, finish the setup if it is not done yet, then install the applications you want in"
+    note "Cisco Apps Administration, Software Upgrades > Install/Upgrade: it asks for the link of each one's repository"
+    note "(README.md, \"The applications\")"
 }
 
 main

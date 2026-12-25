@@ -204,6 +204,7 @@ def test_logout_needs_the_token_and_ends_the_session(web):
 def test_an_expired_session_says_so(web):
     web.login()
     web.session.seen -= sessions.IDLE_SECONDS + 1
+    web.views._started -= sessions.IDLE_SECONDS + 1  # else it was lost by a restart (test_software_pages.py)
     late = web.browser.get("/cisco-apps/about")
     assert late.headers["location"] == SITE + "/?app=cisco-apps&expired=1"
     assert "Your session has expired" in web.browser.get("/?app=cisco-apps&expired=1").text

@@ -106,6 +106,7 @@ CUCM_IMAGES: dict[str, str] = {
             "Delete24.gif",
             "New24.gif",
             "Back24.gif",
+            "Next24.gif",
             "Information24.gif",
             "Warning24.gif",
             "Stop24.gif",

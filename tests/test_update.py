@@ -112,13 +112,14 @@ def test_one_application_is_listed_from_its_preset(dirs):
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="refresh" content="5">
 <link rel="stylesheet" href="/cisco-apps/root.css">
 </head>
 <body class="root">
 <div class="root-logo"><div class="root-logo-empty"></div></div>
 <div class="root-content">
   <div class="root-content-header">Installed Applications</div>
-  <p>The login page of this server does not answer: its service, cisco-apps, is not running (on the server: systemctl status cisco-apps). The applications below may be running.</p>
+  <p>The login page of this server does not answer: its service, cisco-apps, is not running (on the server: systemctl status cisco-apps). If it is being upgraded, this page opens the login page by itself in a moment. The applications below may be running.</p>
   <ul>
     <li><a href="/pdm/about">Cisco Phone Directories Manager</a></li>
   </ul>
@@ -391,8 +392,8 @@ def test_settings_accept_a_one_label_publisher_an_ipv4_address_and_a_pin(tmp_pat
 
 
 def test_the_images_are_the_ones_the_applications_pages_use():
-    assert len(cau.CUCM_IMAGES) == 25
-    assert sum(path.startswith("/ccmadmin/themes/VtgBlaf/") for path in cau.CUCM_IMAGES.values()) == 21
+    assert len(cau.CUCM_IMAGES) == 26
+    assert sum(path.startswith("/ccmadmin/themes/VtgBlaf/") for path in cau.CUCM_IMAGES.values()) == 22
     assert cau.CUCM_IMAGES["masthead.jpg"] == "/ccmadmin/images/masthead.jpg"
     assert cau.CUCM_IMAGES["favicon.ico"] == "/favicon.ico" and cau.CUCM_IMAGES["ciscologo.gif"] == "/ciscologo.gif"
     assert cau.ROOT_IMAGES == {"ciscologo.gif"}
@@ -413,7 +414,7 @@ def test_an_update_fetches_the_missing_images_then_shows_the_logo(dirs, tmp_path
     body = body_of(page)
     assert '<link rel="icon" href="/cisco-apps/cucm/favicon.ico">\n</head>' in body
     assert '<div class="root-logo"><img src="/cisco-apps/cucm/ciscologo.gif" alt="Cisco Systems logo"></div>' in body
-    assert out[1] == f"CUCM images: all 25 in {folder} (from cucm-pub.example.net)"
+    assert out[1] == f"CUCM images: all 26 in {folder} (from cucm-pub.example.net)"
     if os.name == "posix":
         assert stat.S_IMODE((folder / "Save24.gif").stat().st_mode) == 0o644
     asked.clear()
@@ -427,7 +428,7 @@ def test_images_all_fetches_them_again(dirs, tmp_path):
     run(apps, page, settings_path=path, get=cucm([]))
     asked = []
     code, _, _ = run(apps, page, settings_path=path, images="all", get=cucm(asked, bodies={"Save24.gif": b"GIF87a!"}))
-    assert code == 0 and len(asked) == 25 and (page / "cucm" / "Save24.gif").read_bytes() == b"GIF87a!"
+    assert code == 0 and len(asked) == 26 and (page / "cucm" / "Save24.gif").read_bytes() == b"GIF87a!"
 
 
 def test_an_image_that_is_not_one_is_left_out_and_the_others_kept(dirs, tmp_path):
@@ -445,7 +446,7 @@ def test_an_image_that_is_not_one_is_left_out_and_the_others_kept(dirs, tmp_path
         "not an image of its type",
     ])
     assert cau.missing_images(page / "cucm") == ["Save24.gif", "New24.gif", "masthead.jpg"]  # in CUCM_IMAGES' order
-    assert out[1].startswith(f"CUCM images: 22 of 25 in {page / 'cucm'} (from cucm-pub.example.net); missing: ")
+    assert out[1].startswith(f"CUCM images: 23 of 26 in {page / 'cucm'} (from cucm-pub.example.net); missing: ")
     assert run(apps, page, settings_path=settings_file(tmp_path), images="all", get=cucm([], broken={"Save24.gif"}))[0] == 1
 
 
@@ -468,7 +469,7 @@ def test_without_a_publisher_nothing_is_fetched(dirs, tmp_path):
     path = settings_file(tmp_path, 'host = "svc.example.net"\n')
     code, out, warnings = run(apps, page, settings_path=path, get=cucm(asked))
     assert code == 0 and asked == [] and warnings == []
-    assert out[1] == f"CUCM images: 0 of 25 in {page / 'cucm'} (no CUCM publisher set); missing: " + ", ".join(cau.CUCM_IMAGES)
+    assert out[1] == f"CUCM images: 0 of 26 in {page / 'cucm'} (no CUCM publisher set); missing: " + ", ".join(cau.CUCM_IMAGES)
     code, _, warnings = run(apps, page, settings_path=path, images="all", get=cucm(asked))
     assert code == 1 and warnings == ["no CUCM publisher is set: run cisco-apps' deploy/install.sh to set one"]
 
@@ -486,7 +487,7 @@ def test_check_says_which_images_are_missing_and_fetches_nothing(dirs, tmp_path)
     asked = []
     code, out, _ = run(apps, page, check=True, settings_path=settings_file(tmp_path), get=cucm(asked))
     assert code == 0 and asked == [] and list(page.iterdir()) == []
-    assert out[2].startswith(f"CUCM images: 0 of 25 in {page / 'cucm'} (from cucm-pub.example.net); missing: ")
+    assert out[2].startswith(f"CUCM images: 0 of 26 in {page / 'cucm'} (from cucm-pub.example.net); missing: ")
 
 
 # ----- CUCM's certificate: the system's authorities, or the fingerprint the admin accepted ---------
@@ -571,7 +572,7 @@ def test_version(capsys):
 
 def test_require_level(capsys):
     """Applications' installers stop unless cisco-apps gives the level they need."""
-    assert (cau.VERSION, cau.LEVEL) == ("1.1.0", 7)  # the applications that use the shared login require 7
+    assert (cau.VERSION, cau.LEVEL) == ("1.2.0", 7)  # the applications that use the shared login require 7
     for level in ("0", "1", "2", "3", "4", "5", "6", "7"):
         assert cau.main(["--require", level]) == 0, level
     assert capsys.readouterr().err == ""
@@ -583,10 +584,21 @@ def test_the_readme_gives_this_version_and_level():
     """The applications' installers and READMEs go by the README's levels: it names this one."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert f"cisco-apps-update --version     # cisco-apps {cau.VERSION} (level {cau.LEVEL})\n" in readme
-    assert f"**Level {cau.LEVEL}** (cisco-apps {cau.VERSION}): level {cau.LEVEL - 1}," in readme
-    assert f"> Status: level {cau.LEVEL} is new. An application that uses the shared login requires it." in readme
+    assert re.search(rf"^\*\*Level {cau.LEVEL}\*\* \(cisco-apps [0-9.]+\): level {cau.LEVEL - 1},", readme, re.M)
+    assert f"\n**Level {cau.LEVEL + 1}**" not in readme
+    assert f"> Status: cisco-apps {cau.VERSION} " in readme and f"Its level is still {cau.LEVEL}," in readme
     assert "git clone https://github.com/darkponay/cisco-apps.git /opt/cisco-apps/src\n" in readme
-    assert "git -C /opt/cisco-apps/src pull --ff-only\n" in readme
+
+
+def test_the_readme_gives_the_link_of_every_application():
+    """The administrator copies it: the pages list no application."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    table = readme.split("\n## The applications\n", 1)[1].split("\n**On the pages**", 1)[0]
+    products = cau.read_products(SHARE / "products", pytest.fail)
+    assert len(products) == 5
+    for product in products:
+        assert f"| {product.name} | `https://github.com/darkponay/{product.key}` |\n" in table
+    assert "| Cisco Apps | `https://github.com/darkponay/cisco-apps` |\n" in table
 
 
 def test_require_writes_nothing(dirs):
@@ -603,7 +615,7 @@ def test_main_check(dirs, tmp_path, capsys):
     assert cau.main(["--check", "--apps", str(apps), "--page", str(page), "--settings", str(path)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "the page would list 1 application(s): Cisco Unified Messaging Bridge"
-    assert out[2].startswith("CUCM images: 0 of 25")
+    assert out[2].startswith("CUCM images: 0 of 26")
 
 
 def test_probe_refuses_what_is_not_a_host_name(capsys):

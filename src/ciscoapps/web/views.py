@@ -9,6 +9,7 @@
       session, session/keepalive  the inactivity box (static/idle.js)
       admins                      who may log in (read from CUCM), read-only
       applications                “Installed Applications”
+      software, software/...      Software Upgrades > Install/Upgrade, “Installation Status” (web/software.py)
       settings/<page>             CUCM Settings, Administrator Access, General Settings (web/settings.py)
       setup, setup/...            the setup wizard, opened by a one-time code (web/setup.py)
       help/, help/<topic>         the online help (web/onlinehelp.py)
@@ -85,6 +86,7 @@ from ciscoapps.web.sessions import (
 from ciscoapps.web.settings import PAGES as SETTINGS_PAGES
 from ciscoapps.web.settings import SETTINGS_BODY, SettingsPages
 from ciscoapps.web.setup import SETUP_BODY, SETUP_PATH, SetupPages, Wizard
+from ciscoapps.web.software import SOFTWARE_PATH, STATUS_PATH, Installer, SoftwarePages
 from ciscoapps.web.status import leading
 
 if TYPE_CHECKING:
@@ -122,11 +124,11 @@ def _admin_values(admin: Admin, field: str) -> list[str]:
     return [admin.userid]
 
 
-REFRESH_WAIT_SECONDS = 20  # a page waits this long for CUCM (Apache's proxy gives up at 30)
+REFRESH_WAIT_SECONDS = 20  # a page waits this long for CUCM or GitHub (Apache's proxy gives up at 30)
 FORM_USED = ("This form was already sent, or its page is too old: nothing was done again. Check the page as it is "
              "now, then try again if needed.")
 # The lists and pages, by the name the "Related Links" menus give them (go()).
-RELATED = {"admins": "/admins", "applications": "/applications",
+RELATED = {"admins": "/admins", "applications": "/applications", "software": SOFTWARE_PATH, "installation": STATUS_PATH,
            **{f"settings_{name}": page.path for name, page in SETTINGS_PAGES.items()}}
 
 # Login messages. A wrong password, an account that is not an administrator and a missing role get the same answer, so
@@ -139,6 +141,7 @@ LOGIN_LIST_DOWN = ("The list of administrators could not be read from CUCM: no l
                    "later.")
 SESSION_ENDED = "Your account is no longer an administrator in CUCM: the session is closed."
 SESSION_EXPIRED = "Your session has expired. Please log in again."
+SESSION_RESTARTED = "Cisco Apps was restarted. Please log in again."
 OWN_LOGIN = "{name} has its own login page: click Go."
 
 # The inactivity box (CUCM's “Your Session is about to expire.”): opened WARNING_SECONDS before the session ends by
@@ -177,7 +180,7 @@ def public_origin(url: str) -> str:
     return f"{parts.scheme}://{host}" + (f":{parts.port}" if parts.port not in (None, default) else "")
 
 
-class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
+class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages):
     def __init__(self, state: State, *, over_tcp: bool = False, throttle: LoginThrottle | None = None,
                  sleep=asyncio.sleep) -> None:
         """`over_tcp`: the service listens on a TCP port of this machine (a test), not on its Unix socket."""
@@ -199,6 +202,9 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
         if restored:
             log.info("login throttle: %d account(s) still have recent failed logins", restored)
         self._sleep = sleep  # for the padding of refusals (tests replace it)
+        self.installer = Installer()  # what installs the applications (web/software.py)
+        self._asking = asyncio.Lock()  # one “Install” at a time
+        self._started = state.sessions._clock()  # the sessions of before are lost (_login_shown)
         self.site = state.url  # https://svc.example.net
         self.base = state.url + ROOT
         self.origin = public_origin(self.site)
@@ -241,6 +247,10 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
             form(f"{SESSION_PATH}/keepalive", self.session_keepalive),
             page("/admins", self.admins),
             page("/applications", self.applications),
+            page(SOFTWARE_PATH, self.software),
+            form(f"{SOFTWARE_PATH}/check", self.software_check),
+            form(f"{SOFTWARE_PATH}/install", self.software_install),
+            page(STATUS_PATH, self.software_status),
             *(route for p in SETTINGS_PAGES.values() for route in (
                 page(p.path, self.settings_view), form(f"{p.path}/save", self.settings_save, SETTINGS_BODY))),
             form(SETUP_PATH, self.setup_code, methods=both),
@@ -398,7 +408,7 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
             session=session,
             flash=flash,
             # A single-use form token: only a page with such a form uses up one of the session's.
-            form_token=session.new_form() if template == "settings.html" else "",
+            form_token=session.new_form() if template in ("settings.html", "software.html") else "",
             # The inactivity box (base.html): its script, and the seconds left as the server counts them now.
             idle_js=self._idle_js_url,
             session_left=self._seconds_left(self.state.sessions.peek(session.id)),
@@ -408,13 +418,15 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
         )
         return HTMLResponse(page, status_code=status, headers=self._headers)
 
-    async def _guard(self, request: Request, *, post: bool) -> tuple[Session | None, Response | None]:
-        """The checks of every page: the session, or the response to send instead."""
+    async def _guard(self, request: Request, *, post: bool,
+                     refresh: bool = True) -> tuple[Session | None, Response | None]:
+        """The checks of every page: the session, or the response to send instead. refresh=False: a page that loads itself
+        again is no use of the session."""
         if not self._https(request):
             return None, self._refuse(403, "HTTPS only.")
         if self.state.setup_mode:  # nobody can log in yet
             return None, self._redirect(SETUP_PATH)
-        found = access.check(self.state, request.cookies.get(COOKIE, ""), OWN)
+        found = access.check(self.state, request.cookies.get(COOKIE, ""), OWN, refresh=refresh)
         if isinstance(found, access.Refused):
             if found.text:
                 return None, self._refuse(503, found.text)
@@ -586,8 +598,11 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
             return HTMLResponse(page, headers=self._headers)
         if left is not None:
             return self._open(app)
-        ended = request.query_params.get("ended") == "1"
-        return self._login_page(app, notice=SESSION_ENDED if ended else SESSION_EXPIRED if expired else "")
+        if request.query_params.get("ended") == "1":
+            return self._login_page(app, notice=SESSION_ENDED)
+        # A session idle for so long is older than this service: until then, one that is not known was lost by its restart.
+        restarted = self.state.sessions._clock() - self._started < IDLE_SECONDS
+        return self._login_page(app, notice="" if not expired else SESSION_RESTARTED if restarted else SESSION_EXPIRED)
 
     async def _login_attempt(self, app: Product, typed: str, password: str, ip: str, arrived: float, again,
                              address: str) -> Response:
@@ -656,7 +671,10 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
                 session.previous_login = await self._record_login(admin.userid, address)
                 via = ", ".join(_admin_values(admin, "group"))
                 log.info("login %s (%s, %s, %s) from %s, to %s", admin.userid, admin.kind, via, admin.check, ip, app.key)
-                response = self._open(app)
+                if app.key == OWN and await self._installation_of(admin.userid):
+                    response = self._remember(self._redirect(STATUS_PATH), app)
+                else:
+                    response = self._open(app)
                 response.set_cookie(COOKIE, session.id, path="/", secure=True, httponly=True, samesite="strict")
                 return response
             if error is None:
@@ -755,16 +773,17 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
 
     # ----- forms and long operations ---------------------------------------------------
 
-    async def _form(self, request: Request, session: Session, *, max_fields: int, back: str, max_part_size: int = 4096):
+    async def _form(self, request: Request, session: Session, *, max_fields: int, back: str, max_part_size: int = 4096,
+                    once: bool = True):
         """Size, token of the session and single-use token of a form post. Returns (form, None), or (None, the response
-        to send): an already used form goes back to `back`."""
+        to send): an already used form goes back to `back`. once=False: a form that changes nothing may be sent again."""
         length = request.headers.get("content-length")
         if length is None or not length.isdigit() or int(length) > MAX_UPLOAD:
             return None, self._refuse(413, f"Request too large (at most {MAX_UPLOAD // 1024} KB).")
         form = await request.form(max_files=0, max_fields=max_fields, max_part_size=max_part_size)
         if not session.check_csrf(str(form.get("csrf") or "")):
             return None, self._refuse(403, "Form refused (expired page): reload the page and try again.")
-        if not session.use_form(str(form.get("form") or "")):
+        if once and not session.use_form(str(form.get("form") or "")):
             # This page's form was already sent (double click, back button): do nothing again.
             log.info("%s sent an already used form (%s)", session.userid, back)
             session.flash.append(("warning", FORM_USED))
@@ -772,8 +791,8 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
         return form, None
 
     async def _bounded(self, work: Awaitable[object]) -> object | None:
-        """Run a CUCM operation and wait for it at most REFRESH_WAIT_SECONDS (under the proxy's timeout). One that takes
-        longer goes on, never cut half-way. Returns its result, None if still running."""
+        """Run a CUCM operation, or a look at GitHub, and wait for it at most REFRESH_WAIT_SECONDS (under the proxy's
+        timeout). One that takes longer goes on, never cut half-way. Returns its result, None if still running."""
         task = asyncio.ensure_future(work)
         self._cucm_tasks.add(task)
         task.add_done_callback(self._cucm_tasks.discard)
@@ -820,9 +839,10 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
             return refused
         products = self.state.installed.products()
         statuses = await asyncio.to_thread(self.state.installed.statuses, products)
+        installation = await asyncio.to_thread(self.installer.last)
         return self._render("applications.html", session, title="Installed Applications",
                             applications=[(p, statuses[p.key]) for p in products],
-                            version=ciscoapps.__version__, level=ciscoapps.LEVEL)
+                            version=ciscoapps.__version__, level=ciscoapps.LEVEL, installation=installation is not None)
 
 
 __all__ = ["COOKIE", "IDLE_SECONDS", "AdminViews"]

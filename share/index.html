@@ -3,17 +3,19 @@
      cisco-apps-update from /etc/cisco-apps.d/*.toml: do not edit it, run cisco-apps-update instead. A copy of CUCM's
      own root page, https://<publisher>/ (its markup, and its styles in root.css): no <title>, no header, menus, script
      or session. Its logo and favicon are CUCM's own (/cisco-apps/cucm/), its first box lists the installed
-     applications, the second their notices. No viewport meta, as CUCM's page. -->
+     applications, the second their notices. No viewport meta, as CUCM's page. It loads again the address it is shown at
+     every few seconds: the service is back a moment after an upgrade of cisco-apps. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="refresh" content="5">
 <link rel="stylesheet" href="/cisco-apps/root.css">
 ${favicon}</head>
 <body class="root">
 <div class="root-logo">${logo}</div>
 <div class="root-content">
   <div class="root-content-header">Installed Applications</div>
-  <p>The login page of this server does not answer: its service, cisco-apps, is not running (on the server: systemctl status cisco-apps). The applications below may be running.</p>
+  <p>The login page of this server does not answer: its service, cisco-apps, is not running (on the server: systemctl status cisco-apps). If it is being upgraded, this page opens the login page by itself in a moment. The applications below may be running.</p>
   <ul>
 ${applications}  </ul>
   <p></p>

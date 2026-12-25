@@ -309,9 +309,10 @@ legend { padding: 0 2px; font-weight: bold; }
 .ci-delete { background-image: url("cucm/Delete24.gif"); }
 .ci-new { background-image: url("cucm/New24.gif"); }
 .ci-about { background-image: url("cucm/About24.gif"); }
-/* Toolbar actions CUCM's theme has no icon of their own for: its own images reused (Next: Back's
-   arrow turned forward; Test Connection: its information icon), Refresh drawn in the header's blue. */
-.ci-next { background-image: url("cucm/Back24.gif"); transform: scaleX(-1); }
+.ci-next { background-image: url("cucm/Next24.gif"); }
+.ci-cancel { background-image: url("cucm/Stop24.gif"); }
+/* Toolbar actions CUCM's theme has no icon of their own for: its own images reused (Test Connection:
+   its information icon), Refresh drawn in the header's blue. */
 .ci-test { background-image: url("cucm/Information24.gif"); }
 .ci-refresh {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M18.5 12a6.5 6.5 0 1 1-1.9-4.6' fill='none' stroke='%232f6681' stroke-width='2.4'/%3E%3Cpath d='M19.5 3.5v6.5H13z' fill='%232f6681'/%3E%3C/svg%3E");
@@ -550,6 +551,26 @@ td.fingerprint { font-family: Consolas, monospace; font-size: 11px; word-break: 
 label.revert { margin-left: 6px; white-space: nowrap; }
 /* The wizard's steps, above its page. */
 p.steps { margin: 8px 4px; }
+
+/* ----- “Installation Status” (installation.html) ----- */
+
+/* The log opens on its last line, without a script: a reversed column scrolls from its bottom. A short log stays at the
+   top (its margin takes the room left). */
+.install-log {
+  display: flex;
+  flex-direction: column-reverse;
+  height: 320px;
+  overflow: auto;
+  border: 1px solid #858a91;
+  background: #fff;
+}
+.install-log pre {
+  margin: 0 0 auto;
+  padding: 4px;
+  font: 11px Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 /* ----- the inactivity box (base.html, static/idle.js) ----- */
 
