@@ -65,6 +65,7 @@ class Unit:
     enabled: bool = False
     starts: int = 0
     since: float = 0.0
+    restarts: int = 0  # by systemd itself, since the last start that was asked for
 
 
 class FakeHost(cai.Host):
@@ -85,6 +86,7 @@ class FakeHost(cai.Host):
         self.free = 10**12
         self.busy = False
         self.time = 1000.0
+        self.lasts = 25  # how long a version that "dies" or "restarts" answers
         for name in ("etc/apache2/svc.d", "etc/apache2/svc-ssl.d", "etc/apache2/sites-available", "etc/cisco-apps",
                      "etc/cisco-apps.d", "etc/systemd/system", "opt", "var/backups", "var/lib/cisco-apps-install"):
             (self.root / name).mkdir(parents=True)
@@ -126,8 +128,10 @@ class FakeHost(cai.Host):
         unit, life = self.units.get(app, Unit()), self.life(app)
         if not unit.active or life == "silent":
             return None
-        if life in ("dies", "restarts") and self.time - unit.since > 6:  # it answers, then stops: systemd starts it again
-            self.start(app)
+        if life in ("dies", "restarts") and self.time - unit.since > self.lasts:  # it answers, then stops
+            restarts = unit.restarts + 1
+            self.start(app)  # as systemd does
+            unit.restarts = restarts
             if life == "dies":  # it was seen meanwhile; "restarts": only its number tells
                 return None
         said = {"ready": life == "runs"} | ({} if app == "cisco-apps" else {"login (cisco-apps)": self.login})
@@ -161,7 +165,7 @@ class FakeHost(cai.Host):
         """As the applications do: a database of a newer format is refused, an older one is upgraded."""
         unit = self.units.setdefault(app, Unit())
         unit.starts += 1
-        unit.since = self.time
+        unit.since, unit.restarts = self.time, 0
         if app == "apache2":
             unit.active = self.apache_starts
             return unit.active
@@ -186,6 +190,7 @@ class FakeHost(cai.Host):
             unit = self.units.get(names[0], Unit())
             started = f"{names[0]}-{unit.starts}" if unit.starts else ""
             return cai.Done(0, f"MainPID={100 + unit.starts if unit.active else 0}\nInvocationID={started}\n"
+                               f"NRestarts={unit.restarts}\nActiveEnterTimestampMonotonic={int(unit.since * 1e6)}\n"
                                f"ActiveState={'active' if unit.active else 'inactive'}\n".encode())
         for name in names if verb in ("start", "restart", "reload-or-restart", "stop", "disable") else ():
             unit = self.units.setdefault(name, Unit())

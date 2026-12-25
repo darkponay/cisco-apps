@@ -188,7 +188,7 @@ folder and without anybody to answer:
 And of its service, `<application>.service`:
 
 - it answers `GET /health` on its Unix socket, with any status: `[web] listen_socket` of `/etc/<application>/config.toml`,
-  by default `/run/<application>/http.sock`. The same process must answer for 10 seconds in a row, 90 seconds after the
+  by default `/run/<application>/http.sock`. The same process must answer for 30 seconds in a row, 90 seconds after the
   installer's end at the latest: else the previous version is put back;
 - its database is `/var/lib/<application>/<application>.db` (SQLite). A version that changes its tables raises `PRAGMA
   user_version`: the previous version then gets back the database it knew.

@@ -83,7 +83,8 @@ LOWEST_LEVEL = 6  # the first level of the shared login: an older version of an 
 SHOW_SECONDS = 18  # to show what a link gives: the page waits 20 s
 FETCH_SECONDS = 300
 INSTALL_SECONDS = 2 * 3600  # compiling Asterisk takes up to an hour on a small server
-STEADY_SECONDS, STEADY_FOR = 90, 10
+STEADY_SECONDS, STEADY_FOR = 90, 30
+LOOP_RESTARTS, LOOP_SECONDS = 3, 600
 LOGIN_SECONDS = 60
 REQUEST_SECONDS, REQUEST_BYTES = 5, 4096
 GET_SECONDS = 10  # one page of this server
@@ -655,7 +656,8 @@ def health(host: Host, app: str) -> dict | None:
 
 
 def unit_state(host: Host, unit: str) -> dict[str, str]:
-    done = host.run(["systemctl", "show", unit, "--property=ActiveState,MainPID,InvocationID"])
+    done = host.run(["systemctl", "show", unit,
+                     "--property=ActiveState,MainPID,InvocationID,NRestarts,ActiveEnterTimestampMonotonic"])
     return dict(line.split("=", 1) for line in done.out.decode("utf-8", "replace").splitlines() if "=" in line)
 
 
@@ -672,6 +674,17 @@ def steady(host: Host, app: str) -> bool:
             return True
         host.sleep(1)
     return False
+
+
+def loops(host: Host, app: str) -> bool:
+    """Whether systemd had to start the service again several times, lately still: it stops by itself, only later than
+    steady() looks."""
+    now = unit_state(host, app)
+    try:
+        restarts, since = int(now["NRestarts"]), int(now["ActiveEnterTimestampMonotonic"]) / 1_000_000
+    except (KeyError, ValueError):
+        return False
+    return restarts >= LOOP_RESTARTS and host.clock() - since < LOOP_SECONDS
 
 
 # ----- the copy of the installed version ---------------------------------------------------------
@@ -1142,6 +1155,9 @@ class Installation:
                     backup.refresh()
                 except OSError as err:
                     raise Refused("copy", f"The database cannot be copied ({err}).") from err
+        elif runs and backup.about and loops(self.host, self.app):
+            self.log.say("The installed version stops again and again: it is not copied, the copy of version "
+                         f"{backup.about['version']} is kept")
         elif runs:
             self.log.say(f"Copying the installed version to {BACKUPS}/{self.app}")
             try:

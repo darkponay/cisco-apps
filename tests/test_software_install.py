@@ -781,6 +781,25 @@ def test_a_version_that_stops_again_and_again_does_not_replace_the_last_good_cop
     assert (state["put_back"], state["from_version"], host.version("cisco-pdm")) == (True, "0.2.0", "0.2.0")
 
 
+@pytest.mark.parametrize("restarts, ago, kept", [(5, 45, "0.2.0"), (5, 7200, "0.3.0"), (1, 45, "0.3.0"), (0, 45, "0.3.0")])
+def test_a_version_that_stops_later_than_it_is_watched(host, restarts, ago, kept):
+    """It was found steady, then stops every minute: not the good copy. One restart, or old ones, are no such thing."""
+    host.install("cisco-pdm", "0.2.0")
+    assert install(host, tree("cisco-pdm", "0.3.0"))["state"] == "complete"
+    unit = host.units["cisco-pdm"]
+    host.time += 10_000
+    unit.restarts, unit.since = restarts, host.time - ago
+    state = install(host, tree("cisco-pdm", "0.3.1", life="dies"))
+    assert (state["put_back"], state["from_version"], host.version("cisco-pdm")) == (True, kept, kept)
+    assert ("stops again and again: it is not copied, the copy of version 0.2.0 is kept" in host.log()) == (kept == "0.2.0")
+
+
+def test_without_an_earlier_copy_it_is_copied_all_the_same(host):
+    host.install("cisco-pdm", "0.2.0")
+    host.units["cisco-pdm"].restarts = 5
+    assert install(host, tree("cisco-pdm", "0.3.0", life="dies"))["put_back"] is True
+
+
 def test_a_service_that_restarts_by_itself_is_no_change_of_ours(host):
     """systemd starts a service that stops again and again, each time with another number, while the installer refuses."""
     host.install("cisco-pdm", "0.2.0", schema=1)
