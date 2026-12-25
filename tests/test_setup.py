@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import ssl
 
 import httpx
 import pytest
@@ -162,8 +163,17 @@ def test_the_presented_certificate_fills_the_field(fresh, certificate, monkeypat
     async def chain(host, port=8443, timeout=10):
         return [certs.describe(certs.ssl.PEM_cert_to_DER_cert(made.pem))]
 
+    known = [PUBLISHER]
+
+    async def trusted(host):
+        return host in known
+
     monkeypatch.setattr(certs, "presented_chain", chain)
+    monkeypatch.setattr(certs, "trusted_already", trusted)
     open_wizard(fresh)
+    shown = step(fresh, "/cucm", **cucm(action="fetch"))
+    assert "already trust the certificate" in shown.text and "BEGIN CERTIFICATE" not in shown.text
+    known.clear()
     shown = step(fresh, "/cucm", **cucm(action="fetch"))
     assert made.sha256 in shown.text and fresh.cucm.sent() == []
     assert step(fresh, "/cucm", **cucm(**{"cucm-ca-pem": made.pem})).status_code == 303
@@ -231,12 +241,57 @@ def test_setup_code_prints_a_code_that_works(command):
 def test_settings_says_everything_but_the_password(command):
     missing = "CUCM's address, Cisco Apps' CUCM account, its password missing"
     assert f"CUCM is not set up yet ({missing})" in command("settings")[1]
+    status, text = command("settings", "--ready")  # asked by the applications' installers
+    assert status == 1 and text.startswith(f"CUCM is not set up yet ({missing})") and text.count("\n") == 1
     set_up(command, **{"cucm.renewed_pem": "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----"})
     status, text = command("settings")
     assert status == 0 and API_PASSWORD not in text and "by bjones" in text and "CUCM is set up." in text
     for menu in ("System > CUCM Settings", "System > Administrator Access", "System > General Settings"):
         assert menu in text
     assert "CUCM certificate, renewed" in text and "1 PEM certificate(s)" in text
+
+
+def test_ready_is_whether_cucm_answers_the_service(command, monkeypatch):
+    """What PDM's installer asks before it deletes its own CUCM settings: set up is not enough. Seen on a real host:
+    CUCM's certificate had been renewed, and the one pasted in cisco-apps was no longer CUCM's."""
+    said, waits = [], []
+
+    async def health():
+        return said.pop(0) if len(said) > 1 else said[0]
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(cli, "health", health)
+    monkeypatch.setattr(cli.asyncio, "sleep", sleep)
+    set_up(command)
+    said[:] = [None, {"ready": False, "cucm": "ok"}, {"ready": True, "cucm": "ok"}]  # it is just starting
+    assert command("settings", "--ready") == (0, "CUCM is set up. It answers.\n") and waits == [1, 1]
+    said[:] = [{"ready": False, "cucm": "certificate verify failed"}]
+    status, text = command("settings", "--ready")
+    assert status == 1 and "cannot use it: certificate verify failed. See System > CUCM Settings on https://" in text
+    monkeypatch.setattr(cli, "READY_SECONDS", 0)
+    said[:] = [None]
+    assert command("settings", "--ready") == (1, "The service cisco-apps does not answer (systemctl status cisco-apps).\n")
+
+
+def test_the_systems_authorities_are_asked_about_the_presented_certificate(certificate, monkeypatch):
+    made = certificate("localhost")
+
+    async def scenario():
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(made.cert, made.key)
+        serving = await asyncio.start_server(lambda r, w: w.close(), "localhost", 0, ssl=tls)
+        port = serving.sockets[0].getsockname()[1]
+        unknown = await certs.trusted_already("localhost", port, 5)
+        ours = certs.soap.tls_context(made.pem)
+        monkeypatch.setattr(certs.soap, "tls_context", lambda: ours)  # as if an authority of the system vouched for it
+        known, other = await certs.trusted_already("localhost", port, 5), await certs.trusted_already("127.0.0.1", port, 5)
+        serving.close()
+        nobody = await certs.trusted_already("localhost", port, 5)
+        return unknown, known, other, nobody
+
+    assert asyncio.run(scenario()) == (False, True, False, False)
 
 
 def test_check_and_admins(command):

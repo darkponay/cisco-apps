@@ -2,9 +2,12 @@
 
 import asyncio
 import json
+import os
 import shutil
 import socket
 import ssl
+import struct
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -41,7 +44,8 @@ def test_one_login_opens_every_application(web):
     first, second = run(pdm.session(web.cookie)), run(clm.session(web.cookie))
     assert (first.userid, first.display_name, first.kind) == (END_USER, "Bob Jones", "end") == (
         second.userid, second.display_name, second.kind)
-    assert [a.key for a in first.apps] == ["cisco-pdm", "cisco-clm", "cisco-old", "cisco-apps"]
+    assert [a.key for a in first.apps] == ["cisco-pdm", "cisco-clm", "cisco-old", "cisco-apps", "ccmadmin"]
+    assert first.apps[-1].url == f"https://{PUBLISHER}:8443/ccmadmin/"
     assert first.apps[0].url == "/pdm/about" and 1790 < first.idle_left <= 1800 and first.max_left <= 8 * 3600
     # A form token of one application's pages is worth nothing in another's, nor in cisco-apps' own.
     assert first.check_csrf(first.csrf) and not second.check_csrf(first.csrf) and not web.session.check_csrf(first.csrf)
@@ -89,7 +93,15 @@ def test_using_an_application_keeps_the_session_and_asking_does_not(web):
 
 def test_logout_in_one_application_is_a_logout_everywhere(web):
     web.login()
-    assert run(apps(web, "cisco-pdm").logout(web.cookie)) == "/?app=cisco-pdm"
+    pdm, clm = apps(web, "cisco-pdm"), apps(web, "cisco-clm")
+    csrf = run(pdm.session(web.cookie)).csrf
+    for token in ("", "x", run(clm.session(web.cookie)).csrf, web.session.csrf):  # another page's, another application's
+        with pytest.raises(Refused, match="earlier session"):
+            run(pdm.logout(web.cookie, token))
+    assert len(web.state.sessions._sessions) == 1
+    assert run(pdm.logout(web.cookie, csrf)) == "/?app=cisco-pdm"
+    assert run(pdm.logout(web.cookie, csrf)) == "/?app=cisco-pdm&expired=1"  # again: nothing left to end
+    assert run(pdm.logout(None, "")) == "/?app=cisco-pdm"
     with pytest.raises(LoginNeeded):
         run(apps(web, "cisco-clm").session(web.cookie))
     assert web.browser.get("/cisco-apps/about").headers["location"].startswith(SITE + "/?app=cisco-apps")
@@ -190,6 +202,28 @@ def test_a_renewed_certificate_is_trusted_besides_the_one_in_service(web, certif
     assert newer.sha256 in page and "by cisco-clm" in page
 
 
+def test_a_certificate_given_stays_trusted_until_it_expires(web, certificate, monkeypatch):
+    """CUCM has two in service (tomcat, tomcat-ECDSA), each renewed at its own pace: one renewed again and again never
+    pushes the other out."""
+    clm = apps(web, "cisco-clm")
+    rsa, *others = [certificate() for _ in range(5)]
+    for given in (rsa, *others):
+        run(clm.cucm_certificate_renewed(given.pem))
+    assert run(clm.settings()).renewed_pem == "\n".join(c.pem for c in (*reversed(others), rsa))
+    monkeypatch.setattr(private, "MAX_RENEWED", 3)  # never more than its setting may hold
+    last = certificate()
+    run(clm.cucm_certificate_renewed(last.pem))
+    assert run(clm.settings()).renewed_pem == "\n".join(c.pem for c in (last, others[3], others[2]))
+    monkeypatch.setattr(private, "MAX_PEM", 2 * len(last.pem) + 100)
+    newest = certificate()
+    run(clm.cucm_certificate_renewed(newest.pem))
+    assert run(clm.settings()).renewed_pem == f"{newest.pem}\n{last.pem}"
+    monkeypatch.setattr("ciscoapps.certinfo.CertInfo.expired", property(lambda self: True))
+    once_more = certificate()
+    run(clm.cucm_certificate_renewed(once_more.pem))
+    assert run(clm.settings()).renewed_pem == once_more.pem
+
+
 def test_a_certificate_is_refused_from_others_and_for_others(web, certificate):
     with pytest.raises(Refused, match="may not"):
         run(apps(web, "cisco-pdm").cucm_certificate_renewed(certificate().pem))
@@ -201,9 +235,49 @@ def test_a_certificate_is_refused_from_others_and_for_others(web, certificate):
     assert run(clm.settings()).renewed_pem == ""
 
 
-def test_an_application_removed_gets_no_answer_worth_having(web):
+def test_while_its_product_file_cannot_be_used_an_application_is_told_to_wait(web):
+    """Never "no account any more": it goes on with the settings it has."""
     web.login()
-    assert run(apps(web, "cisco-gone").settings()).password == ""
+    pdm = apps(web, "cisco-pdm")
+    csrf = run(pdm.session(web.cookie)).csrf
+    write_products(web.installed.folder, {"cisco-pdm": "name = \n"})
+    web.clock[0] += 60
+    for ask in (lambda: pdm.settings(), lambda: pdm.session(web.cookie), lambda: pdm.logout(web.cookie, csrf),
+                lambda: pdm.cucm_certificate_renewed("x")):
+        with pytest.raises(Unavailable, match="cisco-pdm is not among the applications of this server now"):
+            run(ask())
+    assert len(web.state.sessions._sessions) == 1
+
+
+def test_an_error_of_the_service_is_not_a_refusal():
+    apps = CiscoApps("cisco-clm", transport=httpx.MockTransport(lambda request: httpx.Response(500, text="no JSON")))
+    for ask in (lambda: apps.cucm_certificate_renewed("x"), lambda: apps.settings(), lambda: apps.logout("x", "y")):
+        with pytest.raises(Unavailable):
+            run(ask())
+
+
+def test_settings_without_cucm_never_replace_good_ones(web, monkeypatch, caplog):
+    """cisco-apps installed again, its wizard not done yet: the phones go on."""
+    monkeypatch.setattr("ciscoapps_client.WATCH_SECONDS", 0.01)
+    pdm, seen = apps(web, "cisco-pdm"), []
+    good = run(pdm.settings())
+    answers = [Settings(version=1), Settings(version=1), good, Settings(version=9, publisher="cucm-b.example.test")]
+
+    async def settings():
+        return answers.pop(0) if len(answers) > 1 else answers[0]
+
+    async def changed(settings):
+        seen.append(settings.publisher)
+
+    async def scenario():
+        job = asyncio.create_task(pdm.watch(changed, good))
+        await asyncio.sleep(0.3)
+        job.cancel()
+
+    monkeypatch.setattr(pdm, "settings", settings)
+    run(scenario())
+    assert seen == ["cucm-b.example.test"]
+    assert caplog.text.count("CUCM is no longer set up in cisco-apps") == 1
 
 
 def test_requests_that_make_no_sense_are_refused(web):
@@ -223,10 +297,9 @@ def test_requests_that_make_no_sense_are_refused(web):
 # ----- the servers behind the sockets ------------------------------------------------------------------
 
 
-def test_each_applications_socket_follows_its_folder(web, tmp_path, monkeypatch, caplog):
-    """Served when the folder appears, again when it is made again, no more when it goes. (TCP stands in for the Unix
-    sockets here, so that this also runs where there are none.)"""
-    caplog.set_level("INFO")
+@pytest.fixture
+def tcp(monkeypatch):
+    """TCP stands in for the Unix sockets, so that these tests also run where there are none. Returns each port."""
     ports = {}
 
     def listen(path):
@@ -236,6 +309,80 @@ def test_each_applications_socket_follows_its_folder(web, tmp_path, monkeypatch,
         return sock
 
     monkeypatch.setattr(private, "listen", listen)
+    monkeypatch.setattr(private, "may_connect", lambda sock, key: True)
+    return ports
+
+
+def test_only_the_applications_own_system_user_is_answered(monkeypatch):
+    """Apache's user enters the folder too (it is in the application's group): the kernel says who connects."""
+    monkeypatch.setattr(socket, "SO_PEERCRED", 17, raising=False)
+    users = {"cisco-pdm": 990, "cisco-clm": 991}
+    monkeypatch.setattr(private, "pwd", SimpleNamespace(getpwnam=lambda name: SimpleNamespace(pw_uid=users[name])))
+
+    def asked_by(uid, key):
+        sock = SimpleNamespace(getsockopt=lambda level, option, size: struct.pack("3i", 4242, uid, 33))
+        return private.may_connect(sock, key)
+
+    assert asked_by(990, "cisco-pdm") and asked_by(0, "cisco-pdm")
+    for uid, key in ((33, "cisco-pdm"), (991, "cisco-pdm"), (65534, "cisco-pdm"), (990, "cisco-gone")):
+        assert not asked_by(uid, key)
+
+
+def test_a_connection_of_somebody_else_is_closed_unread(web, tmp_path, monkeypatch, caplog, tcp):
+    who = []
+    monkeypatch.setattr(private, "may_connect", lambda sock, key: who.append(key) or len(who) > 1)
+    (tmp_path / "run" / "cisco-pdm").mkdir(parents=True)
+
+    async def scenario():
+        sockets = Sockets(web.state, tmp_path / "run")
+        await sockets.sync()
+        await asyncio.sleep(0.1)
+        async with httpx.AsyncClient(trust_env=False) as http:
+            with pytest.raises(httpx.TransportError):
+                await http.get(f"http://127.0.0.1:{tcp['cisco-pdm']}/settings")
+            assert (await http.get(f"http://127.0.0.1:{tcp['cisco-pdm']}/settings")).status_code == 200
+        await sockets._stop(list(sockets._running))
+
+    run(scenario())
+    assert who == ["cisco-pdm"] * 2 and caplog.text.count("refused a connection to its private socket") == 1
+
+
+def test_one_applications_mistake_never_ends_the_others_login(web, tmp_path, monkeypatch, caplog, tcp):
+    """A product file saved by an editor in another encoding than UTF-8; then an error nobody thought of."""
+    monkeypatch.setattr(private, "LOOK_SECONDS", 0.01)
+    for key in ("cisco-pdm", "cisco-clm"):
+        (tmp_path / "run" / key).mkdir(parents=True)
+    file = web.installed.folder / "cisco-pdm.toml"
+    good = file.read_bytes()
+
+    async def scenario():
+        sockets = Sockets(web.state, tmp_path / "run")
+        job = asyncio.create_task(sockets.run())
+        await asyncio.sleep(0.1)
+        assert set(sockets._running) == {"cisco-pdm", "cisco-clm"}
+        file.write_bytes('name = "T\u00e9l\u00e9phonie"\nurl = "/pdm/"\n'.encode("cp1252"))
+        web.clock[0] += 60
+        await asyncio.sleep(0.3)
+        assert set(sockets._running) == {"cisco-clm"} and not job.done()
+        file.write_bytes(good)
+        web.clock[0] += 60
+        await asyncio.sleep(0.3)
+        assert set(sockets._running) == {"cisco-pdm", "cisco-clm"}
+        with monkeypatch.context() as broken:
+            broken.setattr(sockets, "wanted", lambda: 1 / 0)
+            await asyncio.sleep(0.05)
+        assert not job.done() and "ZeroDivisionError" in caplog.text and set(sockets._running) == {"cisco-pdm", "cisco-clm"}
+        job.cancel()
+        await asyncio.gather(job, return_exceptions=True)
+        assert not sockets._running
+
+    run(scenario())
+
+
+def test_each_applications_socket_follows_its_folder(web, tmp_path, caplog, tcp):
+    """Served when the folder appears, again when it is made again, no more when it goes."""
+    caplog.set_level("INFO")
+    ports = tcp
     folder = tmp_path / "run"
     (folder / "cisco-pdm").mkdir(parents=True)
     (folder / "cisco-gone").mkdir()  # no such application
@@ -287,6 +434,7 @@ def test_a_socket_that_cannot_be_opened_is_said_once_and_tried_again(web, tmp_pa
 @pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="no Unix socket here")
 def test_the_library_reaches_its_unix_socket(web, tmp_path, monkeypatch):
     (tmp_path / "cisco-pdm").mkdir()
+    monkeypatch.setattr(private, "pwd", SimpleNamespace(getpwnam=lambda name: SimpleNamespace(pw_uid=os.getuid())))
 
     async def scenario():
         sockets = Sockets(web.state, tmp_path)

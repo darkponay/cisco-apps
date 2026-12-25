@@ -38,7 +38,7 @@ from ciscoapps.cucm.admins import Admins
 from ciscoapps.plural import plural
 from ciscoapps.store import StoreError
 from ciscoapps.web import certs, fields
-from ciscoapps.web.cucmcheck import CucmParams, params_of
+from ciscoapps.web.cucmcheck import CERT_KNOWN, CucmParams, params_of
 from ciscoapps.web.fields import FIELDS, FieldProblem
 from ciscoapps.web.sessions import API_USER_FAILURES, Session
 from ciscoapps.web.settings import (
@@ -346,9 +346,9 @@ class SetupPages:
             if chain is None:
                 return self._cucm_page(session, wizard, 502, values=values, error=problem, typed=bool(typed),
                                        saved=saved)
-            values[CA] = certs.chain_pem(chain).strip()
+            values[CA] = certs.chain_pem(chain).strip() if chain else ""
             return self._cucm_page(session, wizard, values=values, chain=chain, typed=bool(typed), saved=saved,
-                                   ok=CERT_CHECK.format(host=values["cucm.publisher"]))
+                                   ok=(CERT_CHECK if chain else CERT_KNOWN).format(host=values["cucm.publisher"]))
         if errors:
             return self._cucm_page(session, wizard, 400, values=values, errors=errors, typed=bool(typed),
                                    error=fields.refused(len(errors)) + " " + NOT_KEPT, saved=saved)

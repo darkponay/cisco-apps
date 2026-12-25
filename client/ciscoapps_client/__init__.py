@@ -12,6 +12,9 @@
     settings = await apps.settings()         # CUCM's address, certificate... (and the password, if it has the right)
     asyncio.create_task(apps.watch(apply))   # `apply(settings)` at the start, then each time they change
 
+ciscoapps_client.web has the pages' side of it (Starlette): the header and its menu, the checks of each page, Logout and
+the inactivity box. ciscoapps_client.testing: cisco-apps' answers, for an application's tests.
+
 It asks cisco-apps' service on this application's own Unix socket, /run/cisco-apps.d/<application>/apps.sock: only its
 system user can reach it, and no password is needed. See cisco-apps' README, "For applications".
 """
@@ -38,6 +41,7 @@ log = logging.getLogger(__name__)
 COOKIE = "__Host-cisco-apps"  # the login's cookie: every page of the host gets it
 SOCKET = "/run/cisco-apps.d/{key}/apps.sock"
 WATCH_SECONDS = 30  # a change of the settings is noticed after this long at most (at once with a page open)
+FIRST_SECONDS = 2  # without any settings yet, asked again this often: cisco-apps may be starting too
 ANSWER_SECONDS = 10
 MAX_SESSIONS = 10_000
 MAX_FORMS = 50  # pages a user may have open at once (older ones must be reloaded)
@@ -66,7 +70,7 @@ class App:
 
     key: str
     name: str
-    url: str  # a path of this host
+    url: str  # a path of this host; CUCM's own pages: https://<publisher>:8443/ccmadmin/
 
 
 @dataclass
@@ -155,6 +159,9 @@ class CiscoApps:
                                        base_url="http://cisco-apps", timeout=ANSWER_SECONDS, trust_env=False)
         self._sessions: dict[str, Session] = {}  # by the cookie's digest
         self._version: int | None = None  # the settings' last one seen
+        self.login_path = f"/?app={key}"  # the host's login page, with this application chosen
+        self.menu: tuple[App, ...] = ()  # the "Navigation" menu, as last answered
+        self.answering: bool | None = None  # did cisco-apps answer the last time? None: not asked yet
         self._changed = asyncio.Event()
 
     async def aclose(self) -> None:
@@ -163,7 +170,12 @@ class CiscoApps:
     async def _ask(self, method: str, path: str, body: dict[str, Any] | None = None) -> httpx.Response:
         for attempt in (1, 2):
             try:
-                return await self._http.request(method, path, json=body)
+                response = await self._http.request(method, path, json=body)
+                if response.status_code < 500 or response.status_code == 503:  # 503: its own "cannot be checked now"
+                    if self.answering is False:
+                        log.warning("cisco-apps answers again on %s", self.socket)
+                    self.answering = True
+                return response
             except httpx.RemoteProtocolError as exc:  # cisco-apps restarted since the last request: a new connection
                 if attempt == 2:
                     raise self._down(exc) from None
@@ -172,7 +184,9 @@ class CiscoApps:
         raise AssertionError  # not reached
 
     def _down(self, exc: Exception) -> Unavailable:
-        log.warning("cisco-apps does not answer on %s: %r", self.socket, exc)
+        if self.answering is not False:  # said once, not at each page and each try
+            log.warning("cisco-apps does not answer on %s: %r", self.socket, exc)
+        self.answering = False
         return Unavailable("The common login of this server does not answer (its service, cisco-apps, is not running?). "
                            "Try again in a moment.")
 
@@ -198,6 +212,7 @@ class CiscoApps:
             "apps": tuple(App(a["key"], a["name"], a["url"]) for a in data["apps"]),
             "seen": time.monotonic(),
         }
+        self.menu = now["apps"]
         session = self._sessions.get(key)
         if session is None:
             self._forget()
@@ -217,11 +232,18 @@ class CiscoApps:
         while len(self._sessions) >= MAX_SESSIONS:
             del self._sessions[min(self._sessions, key=lambda k: self._sessions[k].seen)]
 
-    async def logout(self, cookie: str | None) -> str:
-        """End the session, in every application. Returns the path to send the browser to. The caller has checked the
-        form's token (Session.check_csrf)."""
+    async def logout(self, cookie: str | None, csrf: str) -> str:
+        """End the session, in every application. `csrf`: the form's token, as posted; cisco-apps checks it. Returns the
+        path to send the browser to. Raises Refused (a page of an earlier session) or Unavailable: the session then goes
+        on."""
+        response = await self._ask("POST", "/logout", {"cookie": cookie or "", "csrf": csrf})
+        if response.status_code == 403:
+            raise Refused(response.json()["error"])
+        if response.status_code == 503:
+            raise Unavailable(response.json()["text"])
+        if response.status_code != 200:
+            raise self._down(RuntimeError(f"HTTP {response.status_code}"))
         self._sessions.pop(hashlib.sha256((cookie or "").encode()).hexdigest(), None)
-        response = await self._ask("POST", "/logout", {"cookie": cookie or ""})
         return response.json()["login"]
 
     # ----- the settings -------------------------------------------------------
@@ -229,6 +251,8 @@ class CiscoApps:
     async def settings(self) -> Settings:
         """The settings now. Raises Unavailable."""
         response = await self._ask("GET", "/settings")
+        if response.status_code == 503:
+            raise Unavailable(response.json()["text"])
         if response.status_code != 200:
             raise self._down(RuntimeError(f"HTTP {response.status_code}"))
         data = response.json()
@@ -237,26 +261,36 @@ class CiscoApps:
 
     async def watch(self, changed: Callable[[Settings], Awaitable[None]], known: Settings | None = None) -> None:
         """Until cancelled: `changed(settings)` with the settings now (unless they are the `known` ones, e.g. those kept
-        with Settings.dump), then each time they change. An error of `changed` is logged, and it is called again."""
+        with Settings.dump), then each time they change. An error of `changed` is logged, and it is called again.
+        Settings without a publisher never replace good ones: cisco-apps was installed again and is not set up yet."""
+        lost = False
         while True:
             self._changed.clear()
             try:
                 settings = await self.settings()
-                if settings != known:
+                if known is not None and known.ready and not settings.ready:
+                    if not lost:
+                        log.warning("CUCM is no longer set up in cisco-apps: the settings it gave before stay in use")
+                    lost = True
+                elif settings != known:
                     await changed(settings)
-                    known = settings
+                    known, lost = settings, False
             except Unavailable:
                 pass  # logged; the application goes on with what it has
             except Exception:
                 log.exception("applying cisco-apps' settings failed")
             try:
-                await asyncio.wait_for(self._changed.wait(), WATCH_SECONDS)
+                await asyncio.wait_for(self._changed.wait(), FIRST_SECONDS if known is None else WATCH_SECONDS)
             except TimeoutError:
                 pass
 
     async def cucm_certificate_renewed(self, pem: str) -> None:
         """CUCM has a new certificate (the application that renewed it says so, with the right cucm_certificate): every
-        application trusts it from now on, besides the one before. Raises Refused or Unavailable."""
+        application trusts it from now on, besides the ones before. Raises Refused or Unavailable."""
         response = await self._ask("POST", "/cucm-certificate", {"pem": pem})
+        if response.status_code == 503:
+            raise Unavailable(response.json()["text"])
+        if response.status_code >= 500:
+            raise self._down(RuntimeError(f"HTTP {response.status_code}"))
         if response.status_code != 200:
             raise Refused(response.json().get("error", f"HTTP {response.status_code}"))

@@ -571,12 +571,12 @@ def test_version(capsys):
 
 def test_require_level(capsys):
     """Applications' installers stop unless cisco-apps gives the level they need."""
-    assert (cau.VERSION, cau.LEVEL) == ("1.0.0", 6)  # Cisco PDM, UMB and PRC require 3, Cisco CLM 4, Cisco STM 5
-    for level in ("0", "1", "2", "3", "4", "5", "6"):
+    assert (cau.VERSION, cau.LEVEL) == ("1.1.0", 7)  # the applications that use the shared login require 7
+    for level in ("0", "1", "2", "3", "4", "5", "6", "7"):
         assert cau.main(["--require", level]) == 0, level
     assert capsys.readouterr().err == ""
-    assert cau.main(["--require", "7"]) == 1
-    assert "this cisco-apps gives level 6, level 7 is needed: update cisco-apps" in capsys.readouterr().err
+    assert cau.main(["--require", "8"]) == 1
+    assert "this cisco-apps gives level 7, level 8 is needed: update cisco-apps" in capsys.readouterr().err
 
 
 def test_the_readme_gives_this_version_and_level():
@@ -584,7 +584,7 @@ def test_the_readme_gives_this_version_and_level():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert f"cisco-apps-update --version     # cisco-apps {cau.VERSION} (level {cau.LEVEL})\n" in readme
     assert f"**Level {cau.LEVEL}** (cisco-apps {cau.VERSION}): level {cau.LEVEL - 1}," in readme
-    assert "> Status: level 6 is new. Cisco PDM, Cisco UMB and Cisco PRC require level 3, Cisco CLM level 4,\n> Cisco STM level 5: until they use" in readme
+    assert f"> Status: level {cau.LEVEL} is new. An application that uses the shared login requires it." in readme
     assert "git clone https://github.com/darkponay/cisco-apps.git /opt/cisco-apps/src\n" in readme
     assert "git -C /opt/cisco-apps/src pull --ff-only\n" in readme
 

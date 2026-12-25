@@ -101,7 +101,7 @@
   <table class="form" role="presentation">
     {{ row("cucm.ca_pem") }}
     <tr><td></td><td><button type="submit" form="pageform" name="action" value="fetch" class="cuesbutton">Use the Certificate Presented by CUCM</button></td></tr>
-    <tr><td></td><td class="note">Reads the certificate CUCM presents on port 8443, without trusting it, and puts it in the field: compare its SHA-256 fingerprint with the one in Cisco Unified OS Administration > Security > Certificate Management (“tomcat” certificate) before going on.</td></tr>
+    <tr><td></td><td class="note">Reads the certificate CUCM presents on port 8443. If the system's authorities do not trust it, puts it in the field: compare its SHA-256 fingerprint with the one in Cisco Unified OS Administration > Security > Certificate Management (“tomcat” certificate) before going on.</td></tr>
   </table>
   {%- if chain %}
   {% include "_cert_list.html" %}

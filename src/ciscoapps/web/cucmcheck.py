@@ -114,6 +114,9 @@ class CucmParams:
         return self.publisher.casefold(), self.api_user.casefold()
 
 
+CERT_KNOWN = ("The system's authorities already trust the certificate {host} presents: “CUCM Certificate” is left empty, so "
+              "that CUCM's next certificate, once renewed by such an authority, is trusted too.")
+
 SENT_PREFIX = "sent to CUCM: "
 
 
@@ -292,12 +295,14 @@ class CucmChecks:
         return result
 
     async def _fetch_chain(self, host: str) -> tuple[list[CertInfo] | None, str | None]:
-        """The chain `host` presents on 8443 (not trusted), or (None, why not)."""
+        """The chain `host` presents on 8443 (not trusted), or (None, why not); empty when the system's authorities
+        vouch for it: no certificate is to be pasted (certs.trusted_already)."""
         async def fetch():
             try:
-                return await certs.presented_chain(host)
+                chain = await certs.presented_chain(host)
             except certs.CertError as exc:
                 return exc
+            return [] if await certs.trusted_already(host) else chain
 
         found = await self._bounded(fetch())
         if found is None:
@@ -305,6 +310,6 @@ class CucmChecks:
         if isinstance(found, certs.CertError):
             log.info("reading the certificate of %s:8443 failed: %s", host, found)
             return None, CERT_FAILED.format(host=host, reason=found)
-        log.info("certificate chain read from %s:8443 (not trusted yet): %s", host,
-                 ", ".join(c.sha256 for c in found))
+        log.info("certificate chain read from %s:8443: %s", host, "not trusted yet: " + ", ".join(c.sha256 for c in found)
+                 if found else "the system's authorities trust it")
         return found, None

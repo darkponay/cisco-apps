@@ -1,0 +1,334 @@
+"""The library's common pages (ciscoapps_client.web), in a small application. Each test runs twice: with the real service
+behind it, and with the stand-in the applications' own tests use (ciscoapps_client.testing), which must answer alike."""
+
+import asyncio
+import re
+from pathlib import Path
+
+import httpx
+import jinja2
+import pytest
+from ciscoapps_client import COOKIE, CiscoApps, LoginNeeded, Refused, Unavailable
+from ciscoapps_client.testing import APPS, FakeCiscoApps
+from ciscoapps_client.web import CommonPages, common_templates
+from starlette.applications import Starlette
+from starlette.exceptions import HTTPException
+from starlette.responses import HTMLResponse, PlainTextResponse
+from starlette.routing import Route
+from starlette.testclient import TestClient
+
+from ciscoapps.private import Private
+from ciscoapps.products import read_product
+from ciscoapps.web import access
+from tests.fakes import APP_USER, END_USER, PUBLISHER, SITE, SUPER
+
+ROOT = Path(__file__).resolve().parents[1]
+ORIGIN = {"Origin": SITE}
+PAGE = ('<head>{% include "ciscoapps/idle_head.html" %}</head><body>{% include "ciscoapps/header.html" %}<p>Hello</p>'
+        '{% include "ciscoapps/idle.html" %}</body>')
+
+
+class Views(CommonPages):
+    def __init__(self, apps):
+        self.set_up_common(apps, f"{SITE}/pdm", name="Cisco Phone Directories Manager", scripts=("/static/own.js",),
+                           calls=("/own/data",))
+        self._env = jinja2.Environment(loader=common_templates(), autoescape=True)
+
+    def _https(self, request):
+        return request.headers.get("x-cisco-pdm-https") == "1"
+
+    async def about(self, request):
+        session, refused = await self._guard(request, post=False)
+        if refused is not None:
+            return refused
+        return HTMLResponse(self._env.from_string(PAGE).render(**self.common_context(session)), headers=self._headers)
+
+    async def save(self, request):
+        session, refused = await self._guard(request, post=True)
+        return refused if refused is not None else PlainTextResponse(f"saved by {session.userid}")
+
+
+class Real:
+    """The application on the real service: what a test does to it."""
+
+    def __init__(self, web):
+        self.web = web
+        self.apps = CiscoApps("cisco-pdm", transport=httpx.ASGITransport(app=Private(web.state, "cisco-pdm").app()))
+
+    def log_in(self):
+        self.web.login(app="cisco-pdm")
+        return self.web.cookie
+
+    def pass_time(self, seconds):
+        self.web.session.seen -= seconds
+
+    def dismiss(self):
+        self.web.cucm.members = {SUPER: [APP_USER]}
+        asyncio.run(self.web.read_admins())
+
+    def lose_cucm(self, monkeypatch):
+        monkeypatch.setattr("ciscoapps.server.ADMIN_MAX_AGE", -1)
+
+    def open_sessions(self):
+        return len(self.web.state.sessions._sessions)
+
+
+class Fake:
+    def __init__(self):
+        self.fake = FakeCiscoApps("cisco-pdm")
+        self.apps = self.fake.client()
+
+    def log_in(self):
+        return self.fake.log_in(END_USER, "Bob Jones")
+
+    def pass_time(self, seconds):
+        for login in self.fake.logins.values():
+            login.idle_left -= seconds
+
+    def dismiss(self):
+        self.fake.not_admin.add(END_USER)
+
+    def lose_cucm(self, monkeypatch):
+        self.fake.rights_unknown = access.RIGHTS_UNKNOWN
+
+    def open_sessions(self):
+        return len(self.fake.logins)
+
+
+@pytest.fixture(params=["real", "fake"])
+def host(request):
+    backend = Real(request.getfixturevalue("web")) if request.param == "real" else Fake()
+    views = Views(backend.apps)
+    app = Starlette(routes=[*views.common_routes(), Route("/ui/about", views.about),
+                            Route("/ui/save", views.save, methods=["POST"])],
+                    exception_handlers={HTTPException: views.http_error})
+    backend.views = views
+    backend.browser = TestClient(app, base_url=SITE, headers={"X-Cisco-Pdm-Https": "1"}, follow_redirects=False)
+    return backend
+
+
+def logged_in(host):
+    host.browser.cookies.set(COOKIE, host.log_in())
+    page = host.browser.get("/ui/about")
+    assert page.status_code == 200, page.text
+    return page, re.search(r'name="csrf" value="([^"]+)"', page.text)[1]
+
+
+def test_without_a_session_every_page_leads_to_the_login_page(host):
+    page = host.browser.get("/ui/about")
+    assert (page.status_code, page.headers["location"]) == (303, f"{SITE}/?app=cisco-pdm")
+    # After a link on another site the browser sends no cookie, and may well have one: it keeps it.
+    assert "set-cookie" not in page.headers
+    for answer in (host.browser.get("/ui/session"), host.browser.post("/ui/logout", headers=ORIGIN)):
+        assert answer.status_code in (401, 303) and "set-cookie" not in answer.headers
+    host.browser.cookies.set(COOKIE, "gone")
+    page = host.browser.get("/ui/about")
+    assert page.headers["location"] == f"{SITE}/?app=cisco-pdm&expired=1"
+    assert f'{COOKIE}=""' in page.headers["set-cookie"] and "Secure" in page.headers["set-cookie"]
+
+
+@pytest.mark.parametrize("path", ["/ui", "/ui/", "/ui/login", "/ui/login?expired=1"])
+def test_the_applications_address_and_its_old_login_page_open_its_home_page(host, path):
+    page = host.browser.get(path)
+    assert (page.status_code, page.headers["location"]) == (303, f"{SITE}/pdm/about")
+
+
+def test_nothing_over_plain_http(host):
+    host.browser.headers.pop("X-Cisco-Pdm-Https")
+    host.browser.cookies.set(COOKIE, host.log_in())
+    for path in ("/ui/", "/ui/about", "/ui/session"):
+        assert (host.browser.get(path).status_code, host.browser.get(path).text) == (403, "HTTPS only.")
+    for path in ("/ui/save", "/ui/logout", "/ui/session/keepalive"):
+        assert host.browser.post(path, headers=ORIGIN).status_code == 403
+    assert host.open_sessions() == 1
+
+
+def test_the_header_has_the_whole_menu(host):
+    page, _ = logged_in(host)
+    options = re.findall(r'<option value="([^"]+)"( selected)?>([^<]+)</option>', page.text)
+    assert options[0][:2] == ("cisco-pdm", " selected")
+    assert [key for key, selected, _ in options if selected] == ["cisco-pdm"]
+    assert options[-2:] == [("cisco-apps", "", "Cisco Apps Administration"),
+                            ("ccmadmin", "", "Cisco Unified CM Administration")]
+    assert f'<form method="get" action="{SITE}/cisco-apps/go" class="hdr-jump">' in page.text
+    assert "<b>Bob Jones</b>" in page.text and f'href="{SITE}/pdm/about">About</a>' in page.text
+
+
+def test_the_security_headers(host):
+    page, _ = logged_in(host)
+    csp = page.headers["content-security-policy"]
+    # The menu's form is redirected to CUCM: browsers check form-action there too.
+    assert f"form-action 'self' https://{PUBLISHER}:8443;" in csp
+    assert f"script-src {SITE}/pdm/static/idle.js {SITE}/pdm/static/own.js;" in csp
+    assert csp.endswith(f"connect-src {SITE}/pdm/session {SITE}/pdm/session/keepalive {SITE}/pdm/own/data")
+    assert "unsafe" not in csp and page.headers["x-frame-options"] == "DENY" and page.headers["cache-control"] == "no-store"
+    script = re.search(rf'<script src="({SITE}/pdm/static/idle\.js\?v=[0-9a-f]{{12}})" defer></script>', page.text)[1]
+    assert host.browser.get(script.replace("/pdm/", "/ui/")).headers["content-type"].startswith("text/javascript")
+    missing = host.browser.get("/ui/nothing")
+    assert missing.status_code == 404 and missing.headers["content-security-policy"] == csp
+
+
+def test_a_form_from_another_site_is_refused_and_is_no_use_of_the_session(host):
+    logged_in(host)
+    host.pass_time(1000)
+    for headers in ({}, {"Origin": "https://elsewhere.example.test"}, {**ORIGIN, "Sec-Fetch-Site": "same-site"}):
+        assert host.browser.post("/ui/save", headers=headers).status_code == 403
+    assert host.browser.get("/ui/session").json()["idle_left"] <= 800
+    assert host.browser.post("/ui/save", headers=ORIGIN).text == f"saved by {END_USER}"
+    assert host.browser.get("/ui/session").json()["idle_left"] > 1790
+
+
+def test_logout_needs_this_pages_token(host):
+    _, csrf = logged_in(host)
+    for data, headers in (({"csrf": csrf}, {}), ({"csrf": "x"}, ORIGIN), ({}, ORIGIN)):
+        assert host.browser.post("/ui/logout", data=data, headers=headers).status_code == 403
+    assert host.open_sessions() == 1
+    page = host.browser.post("/ui/logout", data={"csrf": csrf}, headers=ORIGIN)
+    assert (page.status_code, page.headers["location"]) == (303, f"{SITE}/?app=cisco-pdm")
+    assert host.open_sessions() == 0 and f'{COOKIE}=""' in page.headers["set-cookie"]
+    # Again, with the page still open in another tab: to the login page.
+    host.browser.cookies.set(COOKIE, "gone")
+    page = host.browser.post("/ui/logout", data={"csrf": csrf}, headers=ORIGIN)
+    assert page.headers["location"] == f"{SITE}/?app=cisco-pdm&expired=1"
+
+
+def test_while_the_rights_cannot_be_checked_no_page_but_logout_works(host, monkeypatch):
+    _, csrf = logged_in(host)
+    host.lose_cucm(monkeypatch)
+    page = host.browser.get("/ui/about")
+    assert page.status_code == 503 and "15 minutes" in page.text
+    assert host.browser.get("/ui/session").status_code == 503 and host.open_sessions() == 1
+    assert host.browser.post("/ui/logout", data={"csrf": "x"}, headers=ORIGIN).status_code == 403
+    assert host.browser.post("/ui/logout", data={"csrf": csrf}, headers=ORIGIN).status_code == 303
+    assert host.open_sessions() == 0
+
+
+def test_logout_works_after_the_application_restarted_while_the_rights_cannot_be_checked(host, monkeypatch):
+    _, csrf = logged_in(host)
+    host.lose_cucm(monkeypatch)
+    host.apps._sessions.clear()
+    for data, headers, why in (({"csrf": csrf}, {}, "wrong origin"), ({"csrf": "x"}, ORIGIN, "expired page")):
+        page = host.browser.post("/ui/logout", data=data, headers=headers)
+        assert (page.status_code, page.text) == (403, f"Form refused ({why}).")
+    assert host.browser.post("/ui/logout", data={"csrf": csrf}, headers=ORIGIN).status_code == 303
+    assert host.open_sessions() == 0
+
+
+def test_who_is_no_longer_an_administrator_loses_the_page(host):
+    logged_in(host)
+    host.dismiss()
+    page = host.browser.get("/ui/about")
+    assert page.headers["location"] == f"{SITE}/?app=cisco-pdm&ended=1" and host.open_sessions() == 0
+
+
+def test_the_inactivity_box(host):
+    page, csrf = logged_in(host)
+    assert 'data-warning="300"' in page.text and f'data-session="{SITE}/pdm/session"' in page.text
+    assert f'data-login="{SITE}/?app=cisco-pdm"' in page.text
+    assert f'data-expired="{SITE}/?app=cisco-pdm&amp;expired=1"' in page.text
+    host.pass_time(1000)
+    left = host.browser.get("/ui/session", headers={"X-CSRF-Token": csrf}).json()
+    assert 790 <= left["idle_left"] <= 800 and left["max_left"] > 28000
+    # A page of an earlier session: it stops, and touches nothing.
+    assert host.browser.get("/ui/session", headers={"X-CSRF-Token": "earlier"}).status_code == 409
+    assert host.browser.get("/ui/session", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    for headers in (ORIGIN, {"X-CSRF-Token": csrf}, {**ORIGIN, "X-CSRF-Token": "earlier"}):
+        assert host.browser.post("/ui/session/keepalive", headers=headers).status_code == 403
+    assert host.browser.get("/ui/session").json()["idle_left"] <= 800
+    kept = host.browser.post("/ui/session/keepalive", headers={**ORIGIN, "X-CSRF-Token": csrf})
+    assert kept.status_code == 200 and kept.json()["idle_left"] > 1790
+    host.pass_time(1801)
+    for answer in (host.browser.get("/ui/session"),
+                   host.browser.post("/ui/session/keepalive", headers={**ORIGIN, "X-CSRF-Token": csrf})):
+        assert (answer.status_code, answer.json()) == (401, {"login": f"{SITE}/?app=cisco-pdm&expired=1"})
+
+
+def test_while_cisco_apps_is_down_the_pages_say_so_and_logout_is_not_pretended(caplog):
+    caplog.set_level("INFO")
+    host = Fake()
+    assert host.apps.answering is None
+    views = Views(host.apps)
+    browser = TestClient(Starlette(routes=[*views.common_routes(), Route("/ui/about", views.about)]), base_url=SITE,
+                         headers={"X-Cisco-Pdm-Https": "1"}, follow_redirects=False)
+    host.browser = browser
+    _, csrf = logged_in(host)
+    host.fake.down = True
+    for answer in (browser.get("/ui/about"), browser.get("/ui/session"),
+                   browser.post("/ui/logout", data={"csrf": csrf}, headers=ORIGIN)):
+        assert answer.status_code == 503 and "cisco-apps" in answer.text and "set-cookie" not in answer.headers
+    assert host.apps.answering is False
+    assert [r.levelname for r in caplog.records if "cisco-apps does not answer" in r.message] == ["WARNING"]  # once
+    host.fake.down = False
+    assert browser.get("/ui/about").status_code == 200 and host.apps.answering
+    assert "cisco-apps answers again" in caplog.text
+
+
+# ----- cisco-apps' own pages and the stand-in -----------------------------------------------------------------
+
+
+def squeezed(html):
+    return re.sub(r"\s+", " ", re.sub(r">\s+", ">", html)).strip()
+
+
+def test_cisco_apps_own_header_and_box_are_the_same(web):
+    """cisco-apps' pages have their own templates (its login page's menu works differently): never another look."""
+    web.login()
+    own = web.browser.get("/cisco-apps/about").text
+    views = Views(CiscoApps("cisco-apps", transport=httpx.ASGITransport(app=Private(web.state, "cisco-pdm").app())))
+    views.base, views.app_name = f"{SITE}/cisco-apps", "Cisco Apps Administration"
+    session = asyncio.run(views.apps.session(web.cookie))
+    context = views.common_context(session)
+    env = views._env
+    for template, start, end in (("header", '<header class="cuesheader">', "</header>"),
+                                 ("idle", '<div class="timeoutWarningDialog"', "</p> </div></div>")):
+        common = squeezed(env.get_template(f"ciscoapps/{template}.html").render(**context))
+        text = squeezed(own)
+        text = text[text.index(start):]
+        text = text[:text.index(end) + len(end)] if end in text else text[:len(common)]
+        common = common.replace(session.csrf, web.session.csrf)
+        assert re.sub(r'left="\d+"', "", text) == re.sub(r'left="\d+"', "", common), template
+    scripts = [ROOT / "src/ciscoapps/web/static/idle.js", ROOT / "client/ciscoapps_client/static/idle.js"]
+    assert scripts[0].read_bytes() == scripts[1].read_bytes()
+
+
+def test_the_stand_in_answers_as_the_service_does(web):
+    """The shape of each answer, for the applications' tests."""
+    web.login()
+    real = CiscoApps("cisco-pdm", transport=httpx.ASGITransport(app=Private(web.state, "cisco-pdm").app()))
+    fake = FakeCiscoApps("cisco-pdm", password=True)
+    apps = fake.client()
+
+    async def ask():
+        cookie = fake.log_in()
+        answers = [(await c.request("POST", "/session", json={"cookie": k})).json()
+                   for c, k in ((real._http, web.cookie), (apps._http, cookie))]
+        assert set(answers[0]) == set(answers[1])
+        assert {key: type(v) for key, v in answers[0].items() if v is not None and key != "previous_login"} == {
+            key: type(v) for key, v in answers[1].items() if v is not None and key != "previous_login"}
+        settings = [(await c.request("GET", "/settings")).json() for c in (real._http, apps._http)]
+        assert set(settings[0]) == set(settings[1]) and set(settings[0]["cucm"]) == set(settings[1]["cucm"])
+        assert (await apps.settings()).ready
+        await apps.cucm_certificate_renewed("a certificate")
+        fake.refuses_certificate = "no"
+        with pytest.raises(Refused, match="no"):
+            await apps.cucm_certificate_renewed("a certificate")
+        for client, known in ((real, web.cookie), (apps, cookie)):
+            with pytest.raises(Refused, match="a page of an earlier session"):
+                await client.logout(known, "x")
+            assert await client.logout("gone", "x") == "/?app=cisco-pdm&expired=1"
+        await apps.logout(cookie, (await apps.session(cookie)).csrf)
+        with pytest.raises(LoginNeeded):
+            await apps.session(cookie)
+        fake.down = True
+        with pytest.raises(Unavailable):
+            await apps.settings()
+
+    asyncio.run(ask())
+    assert fake.certificates == ["a certificate"]
+
+
+def test_the_stand_ins_menu_is_the_presets():
+    """Its names and addresses are the ones of share/products/."""
+    presets = {p.stem: read_product(p, None)[0] for p in (ROOT / "share/products").glob("*.toml")}
+    listed = [(a["key"], a["name"], a["url"]) for a in APPS if a["key"] in presets]
+    assert listed == [(p.key, p.name, p.url) for p in sorted(presets.values(), key=lambda p: p.order)]

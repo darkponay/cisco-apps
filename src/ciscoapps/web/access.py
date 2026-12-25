@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
+from ciscoapps.cucm import soap
 from ciscoapps.cucm.admins import STALE
 from ciscoapps.products import OWN, Product
 
@@ -21,6 +22,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 OWN_PAGES = Product(key=OWN, name="Cisco Apps Administration", url="/cisco-apps/about", shared_login=True)
+
+CCMADMIN = "ccmadmin"  # Cisco Unified CM Administration, in the Navigation menu
+CCMADMIN_NAME = "Cisco Unified CM Administration"
 
 RIGHTS_UNKNOWN = ("The rights cannot be checked: the list of administrators could not be read from CUCM for 15 "
                   "minutes. Try again later.")
@@ -43,6 +47,20 @@ def login_path(app: str, why: str = "") -> str:
 def navigation(state: State) -> tuple[Product, ...]:
     """What the Navigation menu lists on this host: the installed applications, then Cisco Apps' own pages."""
     return (*state.installed.products(), OWN_PAGES)
+
+
+def ccmadmin_url(state: State) -> str:
+    """Cisco Unified CM Administration's address ("" until CUCM is set up)."""
+    publisher = state.cfg.cucm.publisher
+    return f"https://{soap.url_host(publisher)}:8443/ccmadmin/" if publisher else ""
+
+
+def menu(state: State) -> list[dict[str, str]]:
+    """The whole Navigation menu, the same on the login page and in every application: the installed applications, Cisco
+    Apps' own pages, then CUCM's."""
+    entries = [{"key": p.key, "name": p.name, "url": p.url} for p in navigation(state)]
+    url = ccmadmin_url(state)
+    return [*entries, *([{"key": CCMADMIN, "name": CCMADMIN_NAME, "url": url}] if url else [])]
 
 
 def cucm_notice(state: State) -> str | None:

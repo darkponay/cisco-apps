@@ -59,7 +59,6 @@ from starlette.routing import Route
 
 import ciscoapps
 from ciscoapps.clean import clean_text
-from ciscoapps.cucm import soap
 from ciscoapps.cucm.admins import APPLICATION, STALE, Admin
 from ciscoapps.cucm.logins import ACCEPTED, NO_ROLE, REFUSED, LoginError, valid_password
 from ciscoapps.cucm.uds import UdsError, UdsNoAccess, valid_userid
@@ -102,8 +101,6 @@ LAST_SECONDS = 365 * 86400
 HTTPS_HEADER = "x-cisco-apps-https"
 SMALL_BODY = 16 * 1024  # forms other than a settings page's or the setup wizard's CUCM step
 MAX_UPLOAD = max(SETTINGS_BODY, SETUP_BODY)
-CCMADMIN = "ccmadmin"  # Cisco Unified CM Administration, in the Navigation menu
-CCMADMIN_NAME = "Cisco Unified CM Administration"
 
 # “Administrators”: its search fields and its columns' sorts.
 ADMIN_FIELDS = {"userid": "User ID", "name": "Name", "group": "Administrator Through"}
@@ -263,8 +260,7 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
     @property
     def ccmadmin_url(self) -> str:
         """Cisco Unified CM Administration's address ("" until CUCM is set up)."""
-        publisher = self.state.cfg.cucm.publisher
-        return f"https://{soap.url_host(publisher)}:8443/ccmadmin/" if publisher else ""
+        return access.ccmadmin_url(self.state)
 
     @property
     def _headers(self) -> dict[str, str]:
@@ -363,8 +359,12 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
         """To one of Cisco Apps' own pages."""
         return self._goto(ROOT + path)
 
-    def _forget(self, response: Response) -> Response:
-        response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    @staticmethod
+    def _forget(request: Request, response: Response) -> Response:
+        """The browser drops the cookie of a session that ended. Only the one it sent: after a link on another site it
+        sends none (SameSite=Strict), and the session it did not name may well be alive, in every application."""
+        if COOKIE in request.cookies:
+            response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
         return response
 
     def _refuse(self, status: int, text: str) -> Response:
@@ -378,8 +378,7 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
 
     def _navigation(self) -> list[tuple[str, str]]:
         """The Navigation menu: (key, name) of each application, Cisco Apps' own pages, then CUCM's."""
-        menu = [(p.key, p.name) for p in access.navigation(self.state)]
-        return [*menu, *([(CCMADMIN, CCMADMIN_NAME)] if self.ccmadmin_url else [])]
+        return [(entry["key"], entry["name"]) for entry in access.menu(self.state)]
 
     def _common(self) -> dict[str, object]:
         """What every template needs."""
@@ -419,7 +418,7 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
         if isinstance(found, access.Refused):
             if found.text:
                 return None, self._refuse(503, found.text)
-            return None, self._forget(self._goto(found.login))
+            return None, self._forget(request, self._goto(found.login))
         if post and not self._same_origin(request):
             log.warning("refused a form from another site for %s (Origin %r)", found.userid, request.headers.get("origin"))
             return None, self._refuse(403, "Form refused (wrong origin).")
@@ -448,9 +447,10 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
         idle, absolute = left
         return {"idle_left": max(0, int(idle)), "max_left": max(0, int(absolute))}
 
-    def _session_over(self, login: str) -> Response:
+    def _session_over(self, request: Request, login: str) -> Response:
         """The session ended: 401, with where the page goes."""
-        return self._forget(JSONResponse({"login": self.site + login}, status_code=401, headers=self._headers))
+        return self._forget(request, JSONResponse({"login": self.site + login}, status_code=401,
+                                                  headers=self._headers))
 
     async def session_left(self, request: Request) -> Response:
         """GET .../session: {idle_left, max_left}, the seconds before this session ends; 401 once it ended. Asking is
@@ -468,7 +468,7 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
             # stops; it must neither extend nor end the session the cookie now carries.
             return JSONResponse({"stale": True}, status_code=409, headers=self._headers)
         if session is None:  # without a cookie: logged out in another tab
-            return self._session_over(login_path(OWN, "expired" if cookie else ""))
+            return self._session_over(request, login_path(OWN, "expired" if cookie else ""))
         return JSONResponse(self._seconds_left(self.state.sessions.peek(session.id)), headers=self._headers)
 
     async def session_keepalive(self, request: Request) -> Response:
@@ -485,7 +485,7 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
             return self._refuse(403, "Refused (wrong origin or expired page).")
         found = access.check(self.state, cookie, OWN)
         if isinstance(found, access.Refused):
-            return self._refuse(503, found.text) if found.text else self._session_over(found.login)
+            return self._refuse(503, found.text) if found.text else self._session_over(request, found.login)
         return JSONResponse(self._seconds_left(self.state.sessions.peek(found.id)), headers=self._headers)
 
     # ----- the login page --------------------------------------------------------------
@@ -496,13 +496,13 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
         menu = access.navigation(self.state)
         by_key = {p.key: p for p in menu}
         if self.ccmadmin_url:
-            by_key[CCMADMIN] = Product(key=CCMADMIN, name=CCMADMIN_NAME, url="")
+            by_key[access.CCMADMIN] = Product(key=access.CCMADMIN, name=access.CCMADMIN_NAME, url="")
         found = next((by_key[k] for k in keys if k in by_key), None)
         return found or next(p for p in menu if p.shared_login)
 
     def _open(self, app: Product) -> Response:
         """To the application (its home page, or its own login page)."""
-        if app.key == CCMADMIN:
+        if app.key == access.CCMADMIN:
             return RedirectResponse(self.ccmadmin_url, status_code=303, headers=self._headers)
         return self._remember(self._goto(app.url), app)
 
@@ -735,7 +735,7 @@ class AdminViews(SetupPages, SettingsPages, CucmChecks, HelpPages):
             self.state.sessions.end(cookie)
             log.info("logout %s", session.userid)
         # No Clear-Site-Data: browsers apply it to the whole domain (every *.example.net site).
-        return self._forget(self._goto(login_path(OWN)))
+        return self._forget(request, self._goto(login_path(OWN)))
 
     # ----- menus -------------------------------------------------------------------
 

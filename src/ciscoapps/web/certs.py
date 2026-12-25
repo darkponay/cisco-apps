@@ -16,6 +16,7 @@ import asyncio
 import ssl
 
 from ciscoapps.certinfo import CertInfo, describe
+from ciscoapps.cucm import soap
 
 CUCM_TLS_PORT = 8443
 FETCH_SECONDS = 10.0
@@ -34,6 +35,21 @@ def chain_pem(chain: list[CertInfo]) -> str:
     the comparison would pass on the wrong line. To trust a CA (renewals by the same CA),
     paste the CA's PEM."""
     return chain[0].pem.strip() + "\n"
+
+
+async def trusted_already(host: str, port: int = CUCM_TLS_PORT, timeout: float = FETCH_SECONDS) -> bool:
+    """Do the system's authorities vouch for `host`'s certificate, name included? Then nothing is to be pasted, and
+    nothing should be: its next certificate, renewed by such an authority, would be refused in every application."""
+    try:
+        _reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port, ssl=soap.tls_context()), timeout)
+    except (OSError, TimeoutError, soap.CucmError):  # ssl.SSLError is an OSError
+        return False
+    writer.close()
+    try:
+        await asyncio.wait_for(writer.wait_closed(), 2)
+    except (TimeoutError, OSError):
+        pass
+    return True
 
 
 async def presented_chain(host: str, port: int = CUCM_TLS_PORT, timeout: float = FETCH_SECONDS) -> list[CertInfo]:

@@ -2,7 +2,9 @@
 
     cisco-apps setup-code [--minutes 60]  a one-time code that opens the setup wizard, and the address to open (the previous
                                           code stops working). --if-needed: only while CUCM is not set up yet
-    cisco-apps settings                   every setting of the pages: its value, and where it comes from (never a password)
+    cisco-apps settings                   every setting of the pages: its value, and where it comes from (never a password);
+                                          --ready: only whether CUCM is set up and answers the
+                                          service (exit status 0, else 1)
     cisco-apps check                      test CUCM (AXL, UDS, the administrators) and the database
     cisco-apps admins                     who may log in to the applications
     cisco-apps admins test axluser        check one administrator's password with CUCM, as the login page does
@@ -21,6 +23,7 @@ import logging
 import os
 import sqlite3
 import sys
+import time
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -49,6 +52,7 @@ log = logging.getLogger("ciscoapps")
 DATABASE = Path("/var/lib/cisco-apps/cisco-apps.db")
 SOCKET = Path("/run/cisco-apps/http.sock")  # Apache's: its folder is open to the group cisco-apps only
 SETUP_MINUTES_MAX = 24 * 60
+READY_SECONDS = 30.0  # what a service just started has, to read the administrators in CUCM
 
 
 def refuse_root(database: Path) -> None:
@@ -161,8 +165,45 @@ def _set_text(info: tuple[str, str | None] | None) -> str:
     return "not set" if info is None else f"set {info[0]}" + (f" by {info[1]}" if info[1] else "")
 
 
+def _readiness(ctx: Context) -> str:
+    return f"CUCM is not set up yet ({', '.join(ctx.needs)} missing): {ctx.setup_where}" if ctx.needs else "CUCM is set up."
+
+
+async def health() -> dict[str, Any] | None:
+    """What the running service says of itself (server.State.health), or None."""
+    try:
+        async with httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(uds=str(SOCKET)), timeout=5) as client:
+            return (await client.get("http://cisco-apps/health")).json()
+    except (httpx.HTTPError, ValueError):
+        return None
+
+
+async def cmd_ready(ctx: Context) -> int:
+    """For an application's installer: is CUCM set up, and does it answer the service with these settings? A certificate
+    or a password CUCM no longer has would stop the application too. Nothing is asked of CUCM here."""
+    if ctx.needs:
+        print(_readiness(ctx))
+        return 1
+    until = time.monotonic() + READY_SECONDS
+    while True:
+        found = await health()
+        if found is not None and found.get("ready"):
+            print(f"{_readiness(ctx)} It answers.")
+            return 0
+        problem = str((found or {}).get("cucm") or "")
+        if problem not in ("", "ok") or time.monotonic() >= until:
+            break
+        await asyncio.sleep(1)
+    print("The service cisco-apps does not answer (systemctl status cisco-apps)." if found is None else
+          f"CUCM is set up, but cisco-apps cannot use it: {_printable(problem)}. See {CUCM_MENU} on {ctx.url}/ "
+          "(nobody can log in: cisco-apps setup-code).")
+    return 1
+
+
 async def cmd_settings(args: argparse.Namespace, ctx: Context) -> int:
     """Every setting, its value and where it comes from. Nothing is asked of CUCM."""
+    if args.ready:
+        return await cmd_ready(ctx)
     cfg, info = ctx.cfg, ctx.store.setting_info()
     print(f"Host file  {ctx.settings_file}: {ctx.host.host}")
     print(f"Database   {ctx.database}")
@@ -177,11 +218,7 @@ async def cmd_settings(args: argparse.Namespace, ctx: Context) -> int:
             if cfg.cucm.renewed_pem:
                 print(f"  {'CUCM certificate, renewed':<30} {setting_text(cfg, config_mod.RENEWED):<34} "
                       f"{_set_text(info.get(config_mod.RENEWED))}")
-    print()
-    if ctx.needs:
-        print(f"CUCM is not set up yet ({', '.join(ctx.needs)} missing): {ctx.setup_where}")
-    else:
-        print("CUCM is set up.")
+    print(f"\n{_readiness(ctx)}")
     return 0
 
 
@@ -355,8 +392,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--minutes", type=int, default=60, help="how long it works (default: 60)")
     p.add_argument("--if-needed", action="store_true", help="only while CUCM is not set up yet: the installer uses it")
     p.set_defaults(func=cmd_setup_code)
-    sub.add_parser("settings", help="every setting: its value and where it comes from (never a password)").set_defaults(
-        func=cmd_settings)
+    p = sub.add_parser("settings", help="every setting: its value and where it comes from (never a password)")
+    p.add_argument("--ready", action="store_true", help="only whether CUCM is set up and answers the service: exit status 0, else 1")
+    p.set_defaults(func=cmd_settings)
     sub.add_parser("check", help="test CUCM and the database").set_defaults(func=cmd_check)
     a = sub.add_parser("admins", help="who may log in (read from CUCM)")
     a.set_defaults(func=cmd_admins)

@@ -76,7 +76,7 @@
     {%- endif %}
     {%- if f.key == "cucm.ca_pem" %}
     <tr><td></td><td><button type="submit" form="pageform" name="action" value="fetch" class="cuesbutton">Use the Certificate Presented by CUCM</button></td></tr>
-    <tr><td></td><td class="note">Reads the certificate CUCM presents on port 8443, without trusting it, and puts it in the field: compare its SHA-256 fingerprint with the one in Cisco Unified OS Administration > Security > Certificate Management (“tomcat” certificate) before saving.</td></tr>
+    <tr><td></td><td class="note">Reads the certificate CUCM presents on port 8443. If the system's authorities do not trust it, puts it in the field: compare its SHA-256 fingerprint with the one in Cisco Unified OS Administration > Security > Certificate Management (“tomcat” certificate) before saving.</td></tr>
     {%- for c in renewed %}
     <tr><td>{% if loop.first %}Also Trusted{% endif %}</td><td>CUCM's renewed certificate, valid until {{ c.not_after|when }}, SHA-256 <span class="fingerprint">{{ c.sha256 }}</span></td></tr>
     {%- endfor %}

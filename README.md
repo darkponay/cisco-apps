@@ -16,9 +16,8 @@ cisco-apps, from its own public repository, with its own `deploy/install.sh` (Ci
 `https://github.com/darkponay/cisco-pdm`; Cisco UMB: `.../cisco-umb`; Cisco PRC: `.../cisco-prc`; Cisco CLM:
 `.../cisco-clm`; Cisco STM: `.../cisco-stm`).
 
-> Status: level 6 is new. Cisco PDM, Cisco UMB and Cisco PRC require level 3, Cisco CLM level 4,
-> Cisco STM level 5: until they use the shared login, each keeps its own login page and CUCM settings, and the shared
-> login page simply opens it.
+> Status: level 7 is new. An application that uses the shared login requires it. One that does not yet keeps its own
+> login page and CUCM settings, and the shared login page simply opens it.
 
 ## The login
 
@@ -50,8 +49,10 @@ Then the setup wizard asks for this account, once (see "Install on Debian 13").
 - cisco-apps keeps the password in its database, `/var/lib/cisco-apps/cisco-apps.db`, readable by its system user only. No
   page and no command shows it. Only Cisco PDM and Cisco PRC may read it (`cucm_password`, see "Product files").
 - CUCM's certificate is always checked: with this system's authorities, or else with the certificate pasted in the
-  settings ("Get Certificate from CUCM" shows the one it presents: compare its SHA-256 with the one Cisco Unified OS
-  Administration shows). When Cisco CLM renews it, it tells cisco-apps: the new one is then trusted too.
+  settings ("Use the Certificate Presented by CUCM" shows the one it presents: compare its SHA-256 with the one Cisco
+  Unified OS Administration shows). Paste none when the system's authorities trust CUCM's certificate (the button then
+  leaves the field empty): a pasted one is the only one trusted, and a renewal by another tool would then stop every
+  application. When Cisco CLM renews it, it tells cisco-apps: the new one is then trusted too.
 - **When nobody can log in any more** (the account's password changed in CUCM, say), on the server:
   `sudo -u cisco-apps cisco-apps setup-code` prints a one-time code that opens the wizard again, with the present settings.
 
@@ -159,6 +160,9 @@ Debian packages Cisco STM's installer compiles Asterisk with (Debian 13 has no `
 **Level 6** (cisco-apps 1.0.0): level 5, the shared login and CUCM settings, and the library to use them (see "Using the
 shared login"). Everything the levels before give is still there: an application that needs level 5 or less works as before.
 
+**Level 7** (cisco-apps 1.1.0): level 6, and the library's common pages, `ciscoapps_client.web` (see "The common pages"): the
+same header, "Navigation" menu (with Cisco Unified CM Administration), Logout and inactivity box in every application.
+
 An application's installer:
 
 1. stops, before any change, unless cisco-apps is there and gives the level it needs:
@@ -211,7 +215,7 @@ An uninstall removes its snippets and its product file, then runs `cisco-apps-up
 ### Using the shared login
 
 An application asks cisco-apps' service on a Unix socket of its own, `/run/cisco-apps.d/<application>/apps.sock`, that
-only its system user can reach. The library `ciscoapps_client` does it (`client/`: one file; it needs `httpx`):
+answers its system user (and root) only: the service must run as the user named as the application. The library `ciscoapps_client` does it (`client/`; it needs `httpx`):
 
 ```python
 from ciscoapps_client import COOKIE, CiscoApps, LoginNeeded, Unavailable
@@ -232,16 +236,32 @@ await apps.watch(changed)           # changed(settings): publisher, axl_version,
 ```
 
 - `session.csrf` is this application's own: a form's token is worth nothing in another one. The caller checks it
-  (`session.check_csrf`) and the request's `Origin`, for every form, logout included (`await apps.logout(cookie)` returns
-  the page to open).
+  (`session.check_csrf`) and the request's `Origin`, for every form. For Logout, cisco-apps checks the token:
+  `await apps.logout(cookie, token)` returns the page to open.
 - `apps.session(cookie, refresh=False)` only asks how long is left (the inactivity box): it does not keep the session alive.
 - An application that works without its pages (phones, trunks...) keeps the last settings (`settings.dump()`,
   `Settings.load()`) in its own database, and starts with them when cisco-apps does not answer.
 - It never keeps an answer about a session: it asks at each page. The rights are checked there.
 
+**The common pages.** `ciscoapps_client.web` (Starlette, Jinja2) is the part of the pages that is the same in every
+application, written once: the application's views class takes the mixin `CommonPages`.
+
+- `set_up_common(apps, base, name=...)`, then `common_routes()`: the application's own address, Logout, the inactivity box's
+  script and what it calls; `/<application>/login` leads there too (bookmarks of its own login page, before).
+- `_guard(request, post=...)`: the checks of every page (HTTPS, session, rights, `Origin`); `_headers`: the pages' security
+  headers.
+- `common_context(session)`: what the templates `ciscoapps/header.html`, `ciscoapps/idle_head.html` and
+  `ciscoapps/idle.html` need (`common_templates()` is their Jinja2 loader). The style sheet stays the application's.
+- The menu lists the installed applications, Cisco Apps Administration, then Cisco Unified CM Administration, as the login
+  page does. "Go" asks cisco-apps (`/cisco-apps/go`): an application installed later is there at once.
+
+`ciscoapps_client.testing.FakeCiscoApps` answers as cisco-apps does, for an application's tests.
+
 Its installer, besides the steps above:
 
-1. requires level 6;
+1. requires level 7; an application that needs CUCM for more than its login (Cisco PDM) also asks, before it upgrades a
+   version that had CUCM settings of its own, whether CUCM is set up here and answers the service with them:
+   `runuser -u cisco-apps -- /opt/cisco-apps/venv/bin/cisco-apps settings --ready`;
 2. installs the library in its own environment: `<venv>/bin/pip install /opt/cisco-apps/src/client`;
 3. makes its system user, named as the application, then writes its product file with `shared_login = true`, then runs
    `cisco-apps-update`, which makes the socket's folder; the service opens the socket within seconds;
@@ -250,9 +270,11 @@ Its installer, besides the steps above:
 
    ```apache
    <Location /pdm/>
-       SetEnvIf Request_URI "" cisco_apps_login
+       SetEnvIf Request_URI "^" cisco_apps_login
    </Location>
    ```
+
+   Without this line nobody can open its pages: they and the login page send the browser to each other for ever.
 
 ## Install on Debian 13 (behind Apache)
 
@@ -357,11 +379,11 @@ The host's, for the installers (as root, but the ones that only print):
 cisco-apps-update               # fetch the missing CUCM images, make the private sockets' folders
 cisco-apps-update --images      # fetch all of CUCM's images again
 cisco-apps-update --check       # check the product files and images; writes nothing
-cisco-apps-update --require 6   # exit 0 if this cisco-apps gives level 6 or later (for installers)
+cisco-apps-update --require 7   # exit 0 if this cisco-apps gives level 7 or later (for installers)
 cisco-apps-update --site        # svc: the host's Apache sites (for installers)
 cisco-apps-update --host        # svc.example.net
 cisco-apps-update --probe NAME  # "trusted" or "untrusted", then the SHA-256 of NAME's certificate (port 8443)
-cisco-apps-update --version     # cisco-apps 1.0.0 (level 6)
+cisco-apps-update --version     # cisco-apps 1.1.0 (level 7)
 ```
 
 `cisco-apps-update` also writes `/var/www/cisco-apps/index.html`, a copy of CUCM's own root page with the applications'

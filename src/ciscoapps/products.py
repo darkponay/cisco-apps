@@ -80,7 +80,7 @@ def _toml(path: Path) -> dict:
     try:
         with path.open("rb") as file:
             return tomllib.load(file)
-    except tomllib.TOMLDecodeError as err:
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as err:  # TOML is UTF-8 only
         raise ProductError(f"not valid TOML: {err}") from None
     except OSError as err:
         raise ProductError(f"cannot be read: {err.strerror}") from None

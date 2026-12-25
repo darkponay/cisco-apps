@@ -10,7 +10,8 @@ needs it: CUCM's connection settings, password or certificate (as the setup wiza
 CUCM: refused if nobody would be an administrator, and whoever saves is warned when they would lose access). A page saved
 over settings changed by someone else since it was shown is refused (409) with the current values.
 
-What is saved is in service at once, here and in the applications (State.apply): nothing restarts, nobody is logged out.
+What is saved is in service at once here (State.apply), and within 30 seconds in the applications: nobody is logged out.
+Cisco PDM restarts by itself for another publisher.
 The password is never shown, logged or put in a page: the page says when and by whom it was set, and it is never sent to
 another server or for another account than the ones it was typed for.
 """
@@ -33,7 +34,7 @@ from ciscoapps.cucm.admins import load_admins
 from ciscoapps.plural import plural
 from ciscoapps.store import StoreError
 from ciscoapps.web import certs, fields
-from ciscoapps.web.cucmcheck import CucmParams, admin_note, explain, params_of
+from ciscoapps.web.cucmcheck import CERT_KNOWN, CucmParams, admin_note, explain, params_of
 from ciscoapps.web.fields import FIELDS
 from ciscoapps.web.status import UPDATE, succeeded
 
@@ -74,7 +75,7 @@ NOTHING_CHANGED = "Nothing changed."  # after CUCM's "Update successful" (web/st
 NOT_SAVED = "Nothing was saved."
 CHANGED_MEANWHILE = ("These settings were changed meanwhile by {by}: nothing was saved. The page shows their "
                      "current values: make your changes again, then “Save”.")
-IN_SERVICE = "In service now, for every application of this server."
+IN_SERVICE = "In service here now, and within 30 seconds in every application of this server."
 PASSWORD_SAVED = f"New {PASSWORD_LABEL} saved (it will never be shown)."
 PASSWORD_AGAIN = ("For another publisher or another account, type the password again: a saved password is never sent to "
                   "another address or for another account.")
@@ -249,8 +250,9 @@ class SettingsPages:
             chain, problem = await self._fetch_chain(host)
             if chain is None:
                 return again(502, error=problem)
-            values["cucm.ca_pem"] = certs.chain_pem(chain).strip()
-            session.flash.append(("warning", CERT_NOTE.format(host=host)))
+            values["cucm.ca_pem"] = certs.chain_pem(chain).strip() if chain else ""
+            session.flash.append(("warning", CERT_NOTE.format(host=host)) if chain else
+                                 ("info", CERT_KNOWN.format(host=host) + " Not saved yet."))
             return again(200, chain=chain, cert_host=host, errors={})
 
         changes = {k: v for k, v in values.items() if k not in reverts and k not in errors

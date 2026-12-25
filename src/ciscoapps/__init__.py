@@ -1,6 +1,6 @@
 """Cisco Apps: the foundation of a host of Cisco applications, with their common login and CUCM settings."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # What an application may rely on, raised when that changes (README.md, "For applications"):
 # 1  Apache with proxy, proxy_http, headers, setenvif, ssl and alias; the host's sites with their .d folders, named by
@@ -12,4 +12,5 @@ __version__ = "1.0.0"
 # 5  Cisco STM's preset, and the Debian packages that compile Asterisk.
 # 6  the shared login and CUCM settings: the service cisco-apps, a private socket per application, and the library the
 #    applications use it with (client/).
-LEVEL = 6
+# 7  the library's common pages (ciscoapps_client.web: the header, its menu with CUCM's entry, the inactivity box).
+LEVEL = 7

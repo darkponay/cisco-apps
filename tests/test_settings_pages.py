@@ -70,7 +70,7 @@ def test_a_change_is_in_service_at_once_and_nobody_is_logged_out(admin):
     assert done.status_code == 303 and done.headers["location"] == BASE + "/settings/general"
     assert admin.state.cfg.web.timezone == "Asia/Tokyo" and admin.store.settings_version() == before + 1
     page = admin.browser.get(GENERAL)
-    assert "Update successful" in page.text and "In service now, for every application of this server." in page.text
+    assert "Update successful" in page.text and "In service here now, and within 30 seconds in every application of this server." in page.text
     assert "JST" in admin.browser.get("/cisco-apps/admins").text
     assert "Update successful" not in admin.browser.get(GENERAL).text
     nothing = save(admin, GENERAL, **{"web-timezone": "Asia/Tokyo"})
@@ -180,11 +180,22 @@ def test_cucms_certificate_is_put_in_the_field_for_the_administrator_to_compare(
         assert host == PUBLISHER
         return certs.describe(certs.ssl.PEM_cert_to_DER_cert(made.pem)),
 
+    known = []
+
+    async def trusted(host):
+        return host in known
+
     monkeypatch.setattr(certs, "presented_chain", chain)
+    monkeypatch.setattr(certs, "trusted_already", trusted)
     shown = save(admin, CUCM, **cucm_fields(), action="fetch")
     assert shown.status_code == 200 and made.sha256 in shown.text and "To Compare" in shown.text
     assert re.search(r'name="cucm-ca-pem"[^>]*>-----BEGIN CERTIFICATE-----', shown.text)
     assert admin.state.cfg.cucm.ca_pem == ""  # nothing saved
+    # The system's authorities trust it: pasted, it would be the only one trusted, and the next renewal refused.
+    known.append(PUBLISHER)
+    shown = save(admin, CUCM, **cucm_fields(**{"cucm-ca-pem": made.pem}), action="fetch")
+    assert "already trust the certificate" in shown.text and made.sha256 not in shown.text
+    assert "BEGIN CERTIFICATE" not in shown.text
 
 
 def test_another_certificate_replaces_the_renewed_one(admin, certificate):
@@ -266,7 +277,7 @@ def test_an_unusable_product_file_leaves_the_others(admin, caplog):
 
 def test_about(admin):
     text = text_of(admin.browser.get("/cisco-apps/about"))
-    assert "System version: 1.0.0" in text and "Installed Applications: 3" in text
+    assert "System version: 1.1.0" in text and "Installed Applications: 3" in text
     assert "Last Successful CUCM Read: 0 minutes ago" in text
 
 

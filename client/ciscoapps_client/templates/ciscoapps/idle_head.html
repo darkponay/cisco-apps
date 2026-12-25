@@ -1,0 +1,7 @@
+{%- if session and session_left %}
+{#- The inactivity box's script (CUCM's “Your Session is about to expire.”), allowed by the CSP at this exact address.
+    Without scripts, the page still goes to the login page once the session has ended (a little after: loading the login
+    page with a session still alive would count as activity). #}
+<script src="{{ idle_js }}" defer></script>
+<noscript><meta http-equiv="refresh" content="{{ [session_left.idle_left, session_left.max_left]|min + 2 }};url={{ login_url }}&amp;expired=1"></noscript>
+{%- endif %}
