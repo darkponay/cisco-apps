@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{#- The installed applications, as their installers declared them (/etc/cisco-apps.d/), read-only. -#}
+{% block status %}
+{% with status_text = plural("{n} application installed", "{n} applications installed", applications|length).format(n=applications|length) %}{% include "_status.html" %}{% endwith %}
+{% endblock %}
+{% block content %}
+<div class="findlist">
+  <div class="tabletitle">
+    <span class="tt-title">Application</span>
+    <span class="tt-item">({% if applications %}1 - {{ applications|length }} of {{ applications|length }}{% else %}0{% endif %})</span>
+  </div>
+  <div class="scroll">
+  <table class="grid">
+    <thead>
+      <tr><th>Name</th><th>Address</th><th>Version</th><th>Service</th><th>Login</th></tr>
+    </thead>
+    <tbody>
+      {% for p, status in applications %}
+      <tr class="{{ loop.cycle('row-even', 'row-odd') }}">
+        <td><a href="{{ site }}{{ p.url }}">{{ p.name }}</a></td>
+        <td>{{ p.url }}</td>
+        <td>{{ status.version or "unknown" }}</td>
+        <td>{% if status.running is none %}unknown{% elif status.running %}Running{% else %}<span class="ci24 ci-error"></span> Not running{% endif %}</td>
+        <td>{% if p.shared_login %}This server's login{% else %}Its own login page{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr class="noresult"><td colspan="5">No application is installed.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+<p class="note">Cisco Apps {{ version }} (level {{ level }}). Each application is installed, upgraded and removed on the server, by its own installer.</p>
+{% endblock %}

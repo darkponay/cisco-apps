@@ -94,7 +94,7 @@ def test_the_apache_files_are_written_for_the_host_and_its_first_label():
                               ("cisco-apps.conf", "$APACHE/$SITE.d/cisco-apps.conf"),
                               ("svc-ssl.conf", "$APACHE/sites-available/$SITE-ssl.conf"),
                               ("cisco-apps-ssl.conf", "$APACHE/$SITE-ssl.d/cisco-apps-ssl.conf")):
-        assert f'    place {template} "{written}"\n' in script
+        assert f'    place {template} "{written}"' in script
     files = {name: (APACHE / name).read_text(encoding="utf-8") for name in APACHE_FILES}
     assert sorted(p.name for p in APACHE.iterdir()) == sorted(APACHE_FILES)
     for name, text in files.items():
@@ -138,13 +138,13 @@ def test_the_sites_leave_the_https_markers_to_the_applications():
 
 def test_the_ssl_snippet_serves_the_images_and_hides_the_lock():
     conf = (APACHE / "cisco-apps-ssl.conf").read_text(encoding="utf-8")
-    assert 'Alias "/cisco-apps/" "/var/www/cisco-apps/"' in conf
+    assert 'Alias "/cisco-apps/cucm/" "/var/www/cisco-apps/cucm/"' in conf and 'Alias "/cisco-apps/"' not in conf
     assert '<FilesMatch "^\\.">\n        Require all denied\n    </FilesMatch>' in conf
-    pages = re.search(r'<LocationMatch "([^"]+)">', conf).group(1)
-    assert re.search(pages, "/") and re.search(pages, "/cisco-apps/root.css")
-    assert not re.search(pages, "/cisco-apps/cucm/ciscologo.gif") and not re.search(pages, "/pdm/")
+    static = re.search(r'<LocationMatch "([^"]+)">\n    Header always set Content-Security-Policy', conf).group(1)
+    assert re.search(static, "/cisco-apps/root.css") and re.search(static, "/cisco-apps/index.html")
+    assert not any(re.search(static, path) for path in ("/", "/cisco-apps/about", "/cisco-apps/cucm/ciscologo.gif"))
     images = conf.split('<Location "/cisco-apps/cucm/">', 1)[1].split("</Location>", 1)[0]
-    assert 'Cache-Control "max-age=86400"' in images and 'X-Content-Type-Options "nosniff"' in images
+    assert 'Header set Cache-Control "max-age=86400"' in images and 'X-Content-Type-Options "nosniff"' in images
 
 
 # ----- the host's name -------------------------------------------------------------------------
@@ -599,3 +599,96 @@ def test_two_snippets_with_one_backend_url_and_two_sockets_are_warned_of(tmp_pat
         assert warnings == [f"WARNING: {first} and {second} proxy to the same backend host, {url}, through different "
                             "sockets: one application would answer for the other"]
         assert "this install goes on" in result.stdout
+
+
+# ----- the service (level 6) ----------------------------------------------------------------------
+
+
+SSL_CONF = (APACHE / "cisco-apps-ssl.conf").read_text(encoding="utf-8")
+UNIT = (ROOT / "deploy" / "systemd" / "cisco-apps.service").read_text(encoding="utf-8")
+
+
+def test_apache_sends_the_service_the_login_page_and_its_own_pages_only():
+    lines = [line.split() for line in SSL_CONF.splitlines() if line.startswith("ProxyPass")]
+    # The static files come first: the first rule that matches wins.
+    assert [x[1] for x in lines] == ['"/cisco-apps/cucm/"', '"/cisco-apps/index.html"', '"/cisco-apps/root.css"',
+                                     '"/cisco-apps/"', '"^/$"', '"/"']
+    assert [x[2] for x in lines[:3]] == ["!"] * 3 and lines[5][0] == "ProxyPassReverse"
+    socket = re.search(r'^SOCKET = Path\("([^"]+)"\)', (ROOT / "src/ciscoapps/cli.py").read_text(encoding="utf-8"), re.M).group(1)
+    assert lines[3][2] == f'"unix:{socket}|http://cisco-apps/cisco-apps/"' and lines[4][2] == f'"unix:{socket}|http://cisco-apps"'
+    assert f"\nSOCKET={socket} " in INSTALL.read_text(encoding="utf-8")
+
+
+def test_only_apache_says_a_request_came_over_https():
+    for name in ("cisco-apps.conf", "cisco-apps-ssl.conf"):
+        text = (APACHE / name).read_text(encoding="utf-8")
+        rules = [line for line in text.splitlines() if line and not line.startswith("#")]
+        assert rules[0] == "RequestHeader unset X-Cisco-Apps-Https early", name
+    where = re.search(r'<LocationMatch "([^"]+)">\n[^<]*RequestHeader set X-Cisco-Apps-Https "1"', SSL_CONF).group(1)
+    assert re.search(where, "/") and re.search(where, "/cisco-apps/about") and not re.search(where, "/pdm/about")
+
+
+def test_the_other_applications_never_see_the_logins_cookies():
+    where, rules = re.search(r'<LocationMatch "([^"]+)">\n((?:    RequestHeader edit\*.*\n)+)</LocationMatch>', SSL_CONF).groups()
+    assert not re.search(where, "/") and not re.search(where, "/cisco-apps/about")
+    assert re.search(where, "/pdm/about") and re.search(where, "/clm/") and re.search(where, "/index.html")
+    edits = re.findall(r'Cookie "([^"]+)" ""( env=!cisco_apps_login)?', rules)
+    cookies = "__Host-cisco-pdm=p; __Host-cisco-apps=a; __Host-cisco-apps-last=cisco-pdm; __Host-cisco-apps-setup=s; x=y"
+    for shared, left in ((False, "__Host-cisco-pdm=p; x=y"), (True, "__Host-cisco-pdm=p; __Host-cisco-apps=a; x=y")):
+        value = cookies
+        for pattern, unless_shared in edits:
+            if not (shared and unless_shared):
+                value = re.sub(pattern, "", value)
+        assert value == left
+
+
+def test_the_page_of_a_service_that_does_not_run():
+    page = re.search(r"ErrorDocument 503 (\S+)", SSL_CONF).group(1)
+    assert f'Alias "{page}" "/var/www{page}"' in SSL_CONF and page == "/cisco-apps/index.html"
+
+
+def test_the_unit_runs_the_command_where_the_installer_puts_it():
+    script = INSTALL.read_text(encoding="utf-8")
+    assert "\nVENV=$PREFIX/venv\n" in script and "ExecStart=/opt/cisco-apps/venv/bin/cisco-apps serve\n" in UNIT
+    for line in ("User=cisco-apps", "RuntimeDirectory=cisco-apps", "RuntimeDirectoryMode=0750", "StateDirectoryMode=0700",
+                 "ReadWritePaths=-/run/cisco-apps.d", "ProtectSystem=strict", "NoNewPrivileges=yes"):
+        assert f"\n{line}\n" in UNIT, line
+    steps = script.split("\nmain() {\n", 1)[1]
+    order = [re.search(rf"^    {step}\b", steps, re.M).start()
+             for step in ("system_user", "python_env", "state_dir", "page", "service", "apache", "setup_code")]
+    assert order == sorted(order)
+
+
+@needs_bash
+def test_a_dry_run_says_what_the_service_needs(tmp_path):
+    result = bash(tmp_path, f'DRY_RUN=1; CODE="{posix(ROOT)}"; getent() {{ return 2; }}; VENV="{posix(tmp_path)}/venv"; '
+                            f'UNIT="{posix(tmp_path)}/cisco-apps.service"; system_user; python_env; state_dir; service; setup_code')
+    assert result.returncode == 0, result.stderr
+    for said in ("would run: useradd --system --user-group --home-dir /var/lib/cisco-apps --no-create-home",
+                 "would run: python3 -m venv", "pip install --quiet --disable-pip-version-check --upgrade /opt/cisco-apps/src\n",
+                 "would run: install -d -m 700 -o cisco-apps -g cisco-apps /var/lib/cisco-apps",
+                 "would run: systemctl restart cisco-apps", "cisco-apps setup-code --if-needed"):
+        assert said in result.stdout, said
+    assert not (tmp_path / "cisco-apps.service").exists() and not (tmp_path / "venv").exists()
+
+
+@needs_bash
+def test_a_service_that_does_not_start_stops_the_install_before_apache(tmp_path):
+    fakes = 'systemctl() { [ "$1" != is-active ]; }; journalctl() { echo its-last-lines; }; sleep() { :; }; unit() { :; }'
+    result = bash(tmp_path, f'{fakes}; SOCKET="{posix(tmp_path)}/none.sock"; service; echo went-on')
+    assert result.returncode == 1 and "its-last-lines" in result.stdout and "went-on" not in result.stdout
+    assert "cisco-apps did not start" in result.stderr and "Apache was not changed" in result.stderr
+
+
+@needs_bash
+def test_without_a_terminal_only_cisco_apps_own_snippets_are_replaced(tmp_path):
+    """The login page needs this version's snippets; the host's two sites may hold the admin's certificate."""
+    dest = tmp_path / "there.conf"
+    for name, default, replaced in (("cisco-apps-ssl.conf", " y", True), ("svc-ssl.conf", "", False)):
+        dest.write_bytes(b"# an earlier version\n")
+        result = bash(tmp_path, f'CODE="{posix(ROOT)}"; HOST=svc.example.net; SITE=svc; place {name} "{posix(dest)}"{default}')
+        assert result.returncode == 0, result.stderr
+        assert (dest.read_bytes() != b"# an earlier version\n") is replaced, name
+    script = INSTALL.read_text(encoding="utf-8")
+    assert re.findall(r"^    place (\S+) .* y$", script, re.M) == ["cisco-apps.conf", "cisco-apps-ssl.conf"]
+    assert (tmp_path / "there.conf.bak").read_bytes() == b"# an earlier version\n"

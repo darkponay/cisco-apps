@@ -1,0 +1,73 @@
+"""Whose session is this, and may it use this application? The one answer, for Cisco Apps' own pages (views.py) and for
+the applications (private.py).
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+from ciscoapps.cucm.admins import STALE
+from ciscoapps.products import OWN, Product
+
+if TYPE_CHECKING:
+    from ciscoapps.server import State
+    from ciscoapps.web.sessions import Session
+
+log = logging.getLogger(__name__)
+
+OWN_PAGES = Product(key=OWN, name="Cisco Apps Administration", url="/cisco-apps/about", shared_login=True)
+
+RIGHTS_UNKNOWN = ("The rights cannot be checked: the list of administrators could not be read from CUCM for 15 "
+                  "minutes. Try again later.")
+
+
+@dataclass(frozen=True)
+class Refused:
+    """No access: where to send the browser (`login`), or what to say when nobody's rights can be checked (`text`)."""
+
+    login: str = ""
+    text: str = ""
+
+
+def login_path(app: str, why: str = "") -> str:
+    """The login page's path with this application chosen. `why`: "expired" (the session's time is over) or "ended"
+    (the account is no longer an administrator)."""
+    return "/?" + urlencode({"app": app, **({why: "1"} if why else {})})
+
+
+def navigation(state: State) -> tuple[Product, ...]:
+    """What the Navigation menu lists on this host: the installed applications, then Cisco Apps' own pages."""
+    return (*state.installed.products(), OWN_PAGES)
+
+
+def cucm_notice(state: State) -> str | None:
+    """While CUCM refuses Cisco Apps' own password: what is happening, and until when."""
+    retry_at = state.cucm_retry_at()
+    if retry_at is None:
+        return None
+    zone = ZoneInfo(state.cfg.web.timezone) if state.cfg.web.timezone else None
+    when = datetime.fromtimestamp(retry_at, UTC).astimezone(zone).strftime("%H:%M")
+    return (f"CUCM refuses the password of Cisco Apps' account {state.cfg.cucm.api_user} (locked?): Cisco Apps no longer "
+            f"reads CUCM and will try again at {when}. If the password changed in CUCM, save the new one in System > "
+            "CUCM Settings (if nobody can log in any more, on the server: cisco-apps setup-code).")
+
+
+def check(state: State, cookie: str, app: str, *, refresh: bool = True) -> Session | Refused:
+    """The session this cookie opens, if its account may use `app`. refresh=False: asking is no use of the session."""
+    session = state.sessions.get(cookie, refresh=refresh)
+    if session is None:
+        return Refused(login=login_path(app, "expired" if cookie else ""))
+    admin = state.admin(session.userid, session.kind, app)  # from memory: checked at every click
+    if admin is STALE:
+        notice = cucm_notice(state)
+        return Refused(text=RIGHTS_UNKNOWN + (f"\n\n{notice}" if notice else ""))
+    if admin is None:
+        state.sessions.end(session.id)
+        log.warning("session of %s ended: no longer an administrator in CUCM", session.userid)
+        return Refused(login=login_path(app, "ended"))
+    return session

@@ -1,0 +1,42 @@
+[Unit]
+Description=Cisco Apps (the applications' login page and CUCM settings)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=cisco-apps
+Group=cisco-apps
+ExecStart=/opt/cisco-apps/venv/bin/cisco-apps serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0027
+
+# /run/cisco-apps: the Unix socket Apache connects to (http.sock). Only the cisco-apps group (which www-data joins)
+# can reach it.
+RuntimeDirectory=cisco-apps
+RuntimeDirectoryMode=0750
+# /run/cisco-apps.d: the applications' private sockets, one folder each (cisco-apps-update makes them, and
+# systemd-tmpfiles at each start of the host: /etc/tmpfiles.d/cisco-apps.conf).
+ReadWritePaths=-/run/cisco-apps.d
+# /var/lib/cisco-apps: the database. CUCM's password is in it (0600): no secret file.
+StateDirectory=cisco-apps
+StateDirectoryMode=0700
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

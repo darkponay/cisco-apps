@@ -1,0 +1,31 @@
+<h2>Cisco Apps Administration Overview</h2>
+<p>Cisco Apps is the foundation of this server's applications. It holds what they have in common:</p>
+<ul>
+  <li>the <b>login page</b>, at the server's own address: you log in once, with your CUCM account, for all the applications
+    that share it (see <a href="{{ help_url }}/login">Login and Sessions</a>);</li>
+  <li>the <b>connection to CUCM</b>: the publisher, the AXL account and its password, CUCM's certificate (see
+    <a href="{{ help_url }}/cucm-settings">CUCM Settings</a>);</li>
+  <li>the <b>administrators</b>: which CUCM groups and accounts may log in (see
+    <a href="{{ help_url }}/access">Administrator Access</a>);</li>
+  <li>the <b>time zone</b> of the times shown (see <a href="{{ help_url }}/general">General Settings</a>).</li>
+</ul>
+<p>These settings are set here once. An application installed later uses them at once, without a setup of its own; a change
+saved here is in service in every application, without a restart and without a new login. What belongs to one application
+only is set in that application's own pages.</p>
+
+<h3>How the pages work</h3>
+<p>The pages copy the look of Cisco Unified CM Administration:</p>
+<ul>
+  <li>The <b>header</b> shows the user logged in, About and Logout, and the Navigation menu, which leads to the other
+    applications and to Cisco Unified CM Administration.</li>
+  <li>The <b>menu bar</b>: System and Help.</li>
+  <li>The <b>title bar</b> holds the page's title and its Related Links; the <b>toolbar</b> below it holds the page's
+    actions, repeated at the bottom of the page.</li>
+  <li>The <b>Status</b> box tells what the last action did, or "Status: Ready".</li>
+</ul>
+
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="{{ help_url }}/login">Login and Sessions</a></li>
+  <li><a href="{{ help_url }}/applications">Installed Applications</a></li>
+</ul>

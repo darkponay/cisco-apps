@@ -1,9 +1,9 @@
 <!doctype html>
-<!-- The host's root page, written by cisco-apps-update from /etc/cisco-apps.d/*.toml: do not edit it,
-     run cisco-apps-update instead. A copy of CUCM's own root page, https://<publisher>/ (its markup,
-     and its styles in root.css): no <title>, no header, menus, script or session, the same page for
-     everyone. Its logo and favicon are CUCM's own (/cisco-apps/cucm/), its first box lists the
-     installed applications, the second their notices. No viewport meta, as CUCM's page. -->
+<!-- What Apache shows at https://<host>/ while cisco-apps' service (the login page) does not run. Written by
+     cisco-apps-update from /etc/cisco-apps.d/*.toml: do not edit it, run cisco-apps-update instead. A copy of CUCM's
+     own root page, https://<publisher>/ (its markup, and its styles in root.css): no <title>, no header, menus, script
+     or session. Its logo and favicon are CUCM's own (/cisco-apps/cucm/), its first box lists the installed
+     applications, the second their notices. No viewport meta, as CUCM's page. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -13,7 +13,7 @@ ${favicon}</head>
 <div class="root-logo">${logo}</div>
 <div class="root-content">
   <div class="root-content-header">Installed Applications</div>
-  <p></p>
+  <p>The login page of this server does not answer: its service, cisco-apps, is not running (on the server: systemctl status cisco-apps). The applications below may be running.</p>
   <ul>
 ${applications}  </ul>
   <p></p>

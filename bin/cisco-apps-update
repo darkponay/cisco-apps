@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""cisco-apps-update: the host's root page, and CUCM's images, for the installed applications.
+"""cisco-apps-update: CUCM's images, the applications' private sockets and the "not running" page.
 
-    cisco-apps-update               fetch CUCM's images still missing, then write the page
-                                    (/var/www/cisco-apps/index.html and root.css)
+    cisco-apps-update               fetch CUCM's images still missing, then write the private sockets' folders
+                                    and the page (/var/www/cisco-apps/index.html and root.css)
     cisco-apps-update --images      fetch all of CUCM's images again (e.g. after a CUCM upgrade), then
-                                    write the page
+                                    write the rest
     cisco-apps-update --check       check the product files and the images, say what the page would
                                     list; fetches and writes nothing (any user may run it)
     cisco-apps-update --require 3   for an application's installer: exit 0 if this cisco-apps gives
@@ -19,22 +19,31 @@
 cisco-apps is the host's foundation, installed before any application: its deploy/install.sh installs
 every Debian package the applications need, sets up the prerequisites (Apache, its modules and the
 host's two sites, Python), the settings file (/etc/cisco-apps/cisco-apps.toml: the host's name, the
-CUCM publisher), and CUCM's images. Each application (optional, independent of the others) is
+CUCM publisher), CUCM's images, and the service cisco-apps (the login page, https://<host>/, and the
+CUCM settings all the applications share). Each application (optional, independent of the others) is
 installed after it: its installer checks it with --require, puts its Apache snippets in the folders
 --site names, writes one product file, /etc/cisco-apps.d/<application>.toml (README.md, "Product
-files"), then runs this command; an uninstall removes the file and runs it again. Apache serves the
-page at https://<host>/ (deploy/apache/cisco-apps-ssl.conf). A product file that cannot be used is
-left out with a warning: one application's mistake never takes the page away from the others.
+files"), then runs this command; an uninstall removes the file and runs it again. A product file that
+cannot be used is left out with a warning: one application's mistake never takes the others away.
+
+The private sockets: an application that uses the shared login (shared_login in its product file) asks
+cisco-apps' service on a Unix socket of its own, /run/cisco-apps.d/<application>/apps.sock, in a folder
+only its system user can enter. This command makes these folders, now and (by systemd-tmpfiles,
+/etc/tmpfiles.d/cisco-apps.conf) at each start of the host; the service makes the sockets in them.
+
+The page: Apache shows it at https://<host>/ only while the service does not run (deploy/apache/
+cisco-apps-ssl.conf): it says so, and lists the applications, which may well be running.
 
 CUCM's images (Cisco logo, header and toolbar images, icons, favicon: CUCM_IMAGES) are Cisco's: they are
 never part of cisco-apps. This command fetches them from the CUCM publisher's public files, the ones any
 browser loads on CUCM's login page without logging in, into /var/www/cisco-apps/cucm/, where Apache
-serves them to the root page and to the applications' pages. Each one is checked (its type, its first
+serves them to the pages of cisco-apps and of the applications. Each one is checked (its type, its first
 bytes, its size) before it is kept. CUCM's certificate is checked with the system's authorities, or else
 against the SHA-256 fingerprint the admin accepted when installing (publisher_sha256). Any image may be
 missing (no publisher, CUCM out of reach): every page must look right without it.
 
-Python's standard library only (tomllib: Python 3.11 or later).
+Python's standard library only: it runs with the system's Python, before the service is installed. What it
+shares with the service (the product files, the host's settings, the version) is in src/ciscoapps/.
 """
 
 from __future__ import annotations
@@ -44,60 +53,38 @@ import hashlib
 import html
 import http.client
 import os
-import re
 import socket
 import ssl
 import string
+import subprocess
 import sys
 import tempfile
-import tomllib
-from dataclasses import dataclass
 from pathlib import Path
 
 try:
     import fcntl
-except ImportError:  # not on Linux (tests on another system): no lock, a single writer anyway
-    fcntl = None
+    import grp
+    import pwd
+except ImportError:  # not on Linux (tests on another system): no lock, a single writer anyway; no system user
+    fcntl = grp = pwd = None
 
-VERSION = "0.5.0"
-# What an application may rely on, raised when that changes (README.md, "For applications"). Level 1:
-# Apache with proxy, proxy_http, headers, setenvif, ssl and alias; the host's sites with their .d
-# folders, named by --site; python3 (3.11 or later) and python3-venv; CUCM's images in
-# /var/www/cisco-apps/cucm/ (any of them may be missing); /etc/cisco-apps.d/ and this command; the
-# presets of Cisco PDM and Cisco UMB.
-# Level 2: level 1, and Cisco PRC's preset (share/products/cisco-prc.toml).
-# Level 3: level 2, and the Debian packages git, ca-certificates, curl and sudo, which deploy/install.sh
-# always installs: the applications' installers install no package at all (they are cloned from
-# GitHub with git; their documented commands use curl and "sudo -u <application>").
-# Level 4: level 3, and Cisco CLM's preset (share/products/cisco-clm.toml).
-# Level 5: level 4, Cisco STM's preset (share/products/cisco-stm.toml), and the Debian packages that
-# compile Asterisk, which Cisco STM's installer builds (Debian 13 has no asterisk package).
-LEVEL = 5
+# The repository (/opt/cisco-apps/src), also when the command is run through the /usr/local/sbin/cisco-apps-update link.
+ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True  # root leaves no __pycache__ in the repository
+sys.path.insert(0, str(ROOT / "src"))
 
-APPS_DIR = Path("/etc/cisco-apps.d")
+from ciscoapps import LEVEL, __version__ as VERSION  # noqa: E402
+from ciscoapps.host import PUBLISHER_RE, SETTINGS, Settings, SettingsError, read_settings  # noqa: E402
+from ciscoapps.products import APPS_DIR, OWN, Product, read_products  # noqa: E402
+
 PAGE_DIR = Path("/var/www/cisco-apps")
-SETTINGS = Path("/etc/cisco-apps/cisco-apps.toml")
+TMPFILES = Path("/etc/tmpfiles.d/cisco-apps.conf")
+SOCKETS_DIR = Path("/run/cisco-apps.d")
 IMAGES_DIR = "cucm"  # in the page's folder: /var/www/cisco-apps/cucm/, served at /cisco-apps/cucm/
-# The page's template and style sheet, and the presets: share/ next to bin/ in the repository
-# (/opt/cisco-apps/src), also when the command is run through the /usr/local/sbin/cisco-apps-update link.
-SHARE = Path(__file__).resolve().parent.parent / "share"
-
-# A product file's name: the application's own name (cisco-pdm.toml), lower case.
-FILE_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62})\.toml")
-# A local address: a path of this host ("/pdm/about"), never another host's. Not "//host" or "/\host"
-# (browsers read both as another host), no scheme (so no "javascript:"), no space or quote.
-LOCAL_URL_RE = re.compile(r"/(?![/\\])[A-Za-z0-9._~%/+:@=&?#-]{0,300}")
-CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
-FIELDS = {"name", "url", "order", "notice"}
-DEFAULT_ORDER = 100
+# The page's template and style sheet, and the presets.
+SHARE = ROOT / "share"
 # The last line of CUCM's root page's second box.
 IMAGES_NOTICE = "The Cisco images on these pages come from the CUCM publisher's own theme files."
-
-# The host's name (as deploy/install.sh's valid_host): an ASCII name with at least one dot.
-HOST_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
-# The CUCM publisher: a host name (one label or more) or an IPv4 address.
-PUBLISHER_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*")
-SHA256_RE = re.compile(r"(?:[0-9A-F]{2}:){31}[0-9A-F]{2}")
 
 # CUCM's images: name kept -> path on the publisher (port 8443, but ROOT_IMAGES on port 443). The
 # names the applications' pages use (Cisco PDM's and Cisco UMB's /<app>/static/cucm/<name>).
@@ -148,155 +135,12 @@ TIMEOUT = 5.0  # seconds, to connect and for each read: an installer must not wa
 PORT, ROOT_PORT = 8443, 443
 
 
-class ProductError(Exception):
-    """A product file that cannot be used: it is left out of the page."""
-
-
-class SettingsError(Exception):
-    """The settings file is missing or cannot be used."""
-
-
 class FetchError(Exception):
     """One image that cannot be kept (its answer, its size, its type)."""
 
 
 class PinError(OSError):
     """CUCM presented another certificate than the one the admin accepted."""
-
-
-@dataclass(frozen=True)
-class Product:
-    key: str  # the file's name without .toml
-    name: str
-    url: str
-    order: int = DEFAULT_ORDER
-    notice: str = ""
-
-
-@dataclass(frozen=True)
-class Settings:
-    host: str
-    publisher: str = ""
-    publisher_sha256: str = ""  # empty: the system's authorities must trust CUCM's certificate
-
-    @property
-    def site(self) -> str:
-        """The host's Apache sites' name: its first label (svc.example.net: svc and svc-ssl)."""
-        return self.host.split(".", 1)[0]
-
-
-# ----- the settings -----------------------------------------------------------------------------
-
-
-def read_settings(path: Path) -> Settings:
-    """The settings file deploy/install.sh writes. Raises SettingsError."""
-    try:
-        with path.open("rb") as file:
-            data = tomllib.load(file)
-    except FileNotFoundError:
-        raise SettingsError(f"{path} is not there: cisco-apps is not installed (its deploy/install.sh)") from None
-    except tomllib.TOMLDecodeError as err:
-        raise SettingsError(f"{path} is not valid TOML: {err}") from None
-    except OSError as err:
-        raise SettingsError(f"{path} cannot be read: {err.strerror}") from None
-    values = {}
-    for key, pattern in (("host", HOST_RE), ("publisher", PUBLISHER_RE), ("publisher_sha256", SHA256_RE)):
-        value = data.get(key, "")
-        if not isinstance(value, str) or (value and not pattern.fullmatch(value)):
-            raise SettingsError(f"{path}: {key} is not valid: {value!r}")
-        values[key] = value
-    if not values["host"]:
-        raise SettingsError(f"{path}: host is missing")
-    if values["publisher_sha256"] and not values["publisher"]:
-        raise SettingsError(f"{path}: publisher_sha256 without a publisher")
-    return Settings(**values)
-
-
-# ----- the product files ------------------------------------------------------------------------
-
-
-def _text(data: dict, field: str, longest: int, required: bool) -> str:
-    value = data.get(field, "")
-    if not isinstance(value, str):
-        raise ProductError(f"{field} must be a string")
-    value = value.strip()
-    if required and not value:
-        raise ProductError(f"{field} is missing")
-    if len(value) > longest:
-        raise ProductError(f"{field} is longer than {longest} characters")
-    if CONTROL_RE.search(value):
-        raise ProductError(f"{field} holds a control character (a line break, a tab...)")
-    return value
-
-
-def _local_url(data: dict, field: str) -> str:
-    value = data.get(field, "")
-    if not isinstance(value, str):
-        raise ProductError(f"{field} must be a string")
-    if not value:
-        raise ProductError(f"{field} is missing")
-    if not LOCAL_URL_RE.fullmatch(value):
-        raise ProductError(f"{field} must be a path of this host, starting with one \"/\" (e.g. \"/pdm/about\"): {value!r}")
-    return value
-
-
-def _toml(path: Path) -> dict:
-    try:
-        with path.open("rb") as file:
-            return tomllib.load(file)
-    except tomllib.TOMLDecodeError as err:
-        raise ProductError(f"not valid TOML: {err}") from None
-    except OSError as err:
-        raise ProductError(f"cannot be read: {err.strerror}") from None
-
-
-def read_product(path: Path, presets: Path | None = None) -> tuple[Product, list[str]]:
-    """One product file, checked; and its warnings (unknown keys). A product cisco-apps knows has a
-    preset (share/products/<name>.toml): its file then needs no key, and a key it sets wins over the
-    preset's. Raises ProductError."""
-    if not FILE_RE.fullmatch(path.name):
-        raise ProductError("the file's name must be the application's name, in lower case, then .toml (e.g. cisco-pdm.toml)")
-    data = _toml(path)
-    preset = {}
-    if presets is not None and (presets / path.name).is_file():
-        try:
-            preset = _toml(presets / path.name)
-        except ProductError as err:
-            raise ProductError(f"cisco-apps' preset {presets / path.name} is {err}") from None
-    merged = {**preset, **data}
-    order = merged.get("order", DEFAULT_ORDER)
-    if isinstance(order, bool) or not isinstance(order, int) or not 0 <= order <= 9999:
-        raise ProductError("order must be a whole number from 0 to 9999")
-    product = Product(
-        key=path.name[: -len(".toml")],
-        name=_text(merged, "name", 100, required=True),
-        url=_local_url(merged, "url"),
-        order=order,
-        notice=_text(merged, "notice", 2000, required=False),
-    )
-    warnings = [f"unknown key {key!r} is ignored" for key in sorted(set(data) - FIELDS)]
-    return product, warnings
-
-
-def read_products(apps_dir: Path, warn, presets: Path | None = None) -> list[Product]:
-    """Every usable product file of apps_dir, in the page's order: order, then name."""
-    products = []
-    if not apps_dir.is_dir():
-        warn(f"{apps_dir} is not there: no application is listed")
-        return products
-    for path in sorted(apps_dir.iterdir()):
-        if path.name.startswith(".") or path.suffix != ".toml":
-            continue  # editors' and package managers' leftovers (.swp, .dpkg-old...)
-        try:
-            product, warnings = read_product(path, presets)
-        except ProductError as err:
-            warn(f"{path} is left out: {err}")
-            continue
-        for warning in warnings:
-            warn(f"{path}: {warning}")
-        products.append(product)
-    products.sort(key=lambda p: (p.order, p.name.casefold(), p.key))
-    return products
 
 
 # ----- the page ---------------------------------------------------------------------------------
@@ -432,6 +276,56 @@ def fetch_images(settings: Settings, folder: Path, names: list[str], warn, get=N
     return kept
 
 
+# ----- the private sockets' folders ----------------------------------------------------------------
+
+
+def group_of(user: str) -> str | None:
+    """The main group of this system user; None if there is no such user."""
+    try:
+        return grp.getgrgid(pwd.getpwnam(user).pw_gid).gr_name
+    except KeyError:
+        return None
+
+
+def write_sockets(products: list[Product], warn, tmpfiles: Path = TMPFILES, folder: Path = SOCKETS_DIR, *,
+                  group_of=group_of, run=subprocess.run) -> list[str]:
+    """The folder of each application that uses the shared login: only its system user enters it, only cisco-apps
+    writes in it. Returns these applications. A folder no longer wanted is removed."""
+    lines, keys = [f"d {folder} 0755 root root -"], []
+    if group_of(OWN) is None:
+        warn(f"no system user {OWN}: the applications cannot use the shared login (run cisco-apps' deploy/install.sh)")
+        return keys
+    for product in products:
+        if not product.shared_login:
+            continue
+        group = group_of(product.key)
+        if group is None:
+            warn(f"{product.key} uses the shared login, but there is no system user {product.key}: its installer makes it, "
+                 "then runs this command again")
+            continue
+        lines.append(f"d {folder / product.key} 0750 {OWN} {group} -")
+        keys.append(product.key)
+    tmpfiles.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    head = "# Written by cisco-apps-update: the applications' private sockets to cisco-apps' service. Do not edit it.\n"
+    _write(tmpfiles, (head + "\n".join(lines) + "\n").encode())
+    try:
+        done = run(["systemd-tmpfiles", "--create", str(tmpfiles)], check=False).returncode == 0
+    except OSError as err:
+        warn(f"systemd-tmpfiles: {err}")
+        done = False
+    if not done:
+        warn(f"the folders of {tmpfiles} are not all there: the applications cannot use the shared login before the next "
+             "start")
+    for path in folder.iterdir() if folder.is_dir() else ():
+        if path.name not in keys:
+            try:
+                (path / "apps.sock").unlink(missing_ok=True)
+                path.rmdir()
+            except OSError as err:
+                warn(f"{path} (an application no longer there) cannot be removed: {err.strerror}")
+    return keys
+
+
 # ----- the command ------------------------------------------------------------------------------
 
 
@@ -445,10 +339,11 @@ def _images_line(settings: Settings | None, folder: Path) -> str:
 
 
 def update(apps_dir: Path, page_dir: Path, share: Path, check: bool, out=print, warn=None, *,
-           settings_path: Path | None = None, images: str = "missing", get=None) -> int:
-    """Fetches CUCM's images (images: "missing" or "all"; none without settings_path), then rebuilds
-    the page; with check, fetches and writes nothing and says what the page would list. Returns the
-    exit code: 1 if the page cannot be written, or if images "all" leaves one missing."""
+           settings_path: Path | None = None, images: str = "missing", get=None, sockets=None) -> int:
+    """Fetches CUCM's images (images: "missing" or "all"; none without settings_path), then writes the
+    private sockets' folders (sockets: write_sockets; none without it) and the page; with check, fetches
+    and writes nothing and says what the page would list. Returns the exit code: 1 if they cannot be
+    written, or if images "all" leaves one missing."""
     warn = warn or (lambda message: print(f"warning: {message}", file=sys.stderr))
     try:
         template = (share / "index.html").read_text(encoding="utf-8")
@@ -467,6 +362,7 @@ def update(apps_dir: Path, page_dir: Path, share: Path, check: bool, out=print, 
             warn(f"{err}: no CUCM image is fetched")
     if check:
         out(f"the page would list {len(products)} application(s): {names}")
+        out(f"the shared login: {', '.join(p.key for p in products if p.shared_login) or 'no application uses it yet'}")
         if settings_path is not None:
             out(_images_line(settings, folder))
         return 0
@@ -474,6 +370,7 @@ def update(apps_dir: Path, page_dir: Path, share: Path, check: bool, out=print, 
         print(f"error: {page_dir} is not there (deploy/install.sh makes it)", file=sys.stderr)
         return 1
     code = 0
+    shared = None
     try:
         with open(page_dir / ".lock", "a") as lock:
             if fcntl:
@@ -487,23 +384,27 @@ def update(apps_dir: Path, page_dir: Path, share: Path, check: bool, out=print, 
                 warn("no CUCM publisher is set: run cisco-apps' deploy/install.sh to set one")
             if settings_path is not None and images == "all" and missing_images(folder):
                 code = 1
+            if sockets is not None:
+                shared = sockets(products, warn)
             logo, favicon = (folder / "ciscologo.gif").is_file(), (folder / "favicon.ico").is_file()
             page = render(products, template, logo, favicon).encode("utf-8")
             _write(page_dir / "root.css", css)
             _write(page_dir / "index.html", page)
     except OSError as err:
-        print(f"error: cannot write in {page_dir}: {err}", file=sys.stderr)
+        print(f"error: cannot write {err.filename or f'in {page_dir}'}: {err.strerror or err}", file=sys.stderr)
         return 1
     out(f"the page lists {len(products)} application(s): {names}")
     if settings_path is not None:
         out(_images_line(settings, folder))
+    if shared is not None:
+        out(f"the shared login: {', '.join(shared) or 'no application uses it yet'}")
     out(f"written: {page_dir / 'index.html'}")
     return code
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="cisco-apps-update", description="The host's root page and CUCM's images, for the installed applications."
+        prog="cisco-apps-update", description="CUCM's images and the shared login's sockets, for the installed applications."
     )
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--check", action="store_true", help="check the product files and images, write nothing")
@@ -548,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"not trusted by this system: {why}", file=sys.stderr)
         return 0
     return update(args.apps, args.page, SHARE, args.check, settings_path=args.settings,
-                  images="all" if args.images else "missing")
+                  images="all" if args.images else "missing", sockets=write_sockets)
 
 
 if __name__ == "__main__":

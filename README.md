@@ -1,53 +1,77 @@
 # Cisco Apps
 
-cisco-apps: the foundation of a host of Cisco applications, and its root page, `https://<host>/`, a copy of CUCM's own root page that lists the applications installed on that host (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, Cisco STM and the ones to come).
+cisco-apps: the foundation of a host of Cisco applications (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, Cisco STM and the
+ones to come). It gives them:
 
-cisco-apps is installed first, and every application requires it: it installs every Debian package
-the applications need (their installers install none) and sets up their prerequisites (Apache, its
-modules, the host's two sites and their `.d` folders, Python, CUCM's images), so that each
-application's installer adds only its own pieces (see "For applications"). The applications are
-optional and independent of each other: each one is installed after cisco-apps, from its own public
-repository, with its own `deploy/install.sh` (Cisco PDM: `https://github.com/darkponay/cisco-pdm`;
-Cisco UMB: `.../cisco-umb`; Cisco PRC: `.../cisco-prc`; Cisco CLM: `.../cisco-clm`; Cisco STM:
-`.../cisco-stm`).
+- **one login page**, `https://<host>/`, with the look of CUCM's: a user name, a password, and the application to open
+  ("Navigation"). One login opens every application that uses it, and one logout closes them all;
+- **one place for CUCM's settings**, "Cisco Apps Administration" (`https://<host>/cisco-apps/`): the publisher, its
+  certificate, the CUCM account, who may log in, the time zone;
+- **the host's prerequisites**: every Debian package the applications need, Apache with the host's two sites, Python,
+  CUCM's images.
 
-CUCM's `https://<publisher>/` lists its "Installed Applications", each a link to its own pages, and a
-Notice. This page does the same for the host's applications. Each application's installer writes one
-product file, `/etc/cisco-apps.d/<application>.toml`, and runs `cisco-apps-update`, which rebuilds the
-page. The page is static: Apache serves it whatever runs on the host, and it lists an application
-whether its service is up or not.
+cisco-apps is installed first, and every application requires it: each application's installer adds only its own pieces
+(see "For applications"). The applications are optional and independent of each other: each one is installed after
+cisco-apps, from its own public repository, with its own `deploy/install.sh` (Cisco PDM:
+`https://github.com/darkponay/cisco-pdm`; Cisco UMB: `.../cisco-umb`; Cisco PRC: `.../cisco-prc`; Cisco CLM:
+`.../cisco-clm`; Cisco STM: `.../cisco-stm`).
 
-> Status: in use. Cisco PDM, Cisco UMB and Cisco PRC require level 3, Cisco CLM level 4,
-> Cisco STM level 5.
+> Status: level 6 is new. Cisco PDM, Cisco UMB and Cisco PRC require level 3, Cisco CLM level 4,
+> Cisco STM level 5: until they use the shared login, each keeps its own login page and CUCM settings, and the shared
+> login page simply opens it.
 
-## How the page is made
+## The login
 
-- `cisco-apps-update` reads every `/etc/cisco-apps.d/*.toml`, checks it (see "Product files"), and
-  writes `/var/www/cisco-apps/index.html` and `root.css` from `share/`. A file it cannot use is left
-  out, with a warning: one application's mistake never takes the page away from the others.
-- The applications are listed by `order`, then by name. Each one's notice is a paragraph of the
-  Notice box, followed by the same last line as CUCM-style pages: "The Cisco images on these pages
-  come from the CUCM publisher's own theme files."
-- Its logo and favicon are CUCM's own (see "CUCM's images"). While they are missing (no publisher
-  set, CUCM out of reach), the logo's place stays empty, of the logo's size.
-- Every text is HTML-escaped, and every address must be a path of this host (it starts with one
-  "/"): no other host, no `javascript:`. The page holds no script and no inline style, under the
-  same security headers as Cisco PDM's pages (`deploy/apache/cisco-apps-ssl.conf`).
-- It writes each file atomically (a temporary file, then a rename), one installer after the other
-  (a lock): two installers may run it at once.
+- **Who**: CUCM's own accounts, application users and end users, with their CUCM password. Those who may log in are the
+  members of the CUCM groups chosen (by default "Standard CCM Super Users"), and the accounts named beside them. The list
+  is read in CUCM every minute: who leaves a group is logged out. They are the administrators of every application.
+- **How the password is checked**: by CUCM, at each login: AXL for an application user, UDS for an end user (who needs
+  the role "Standard CCM End Users"). It is never stored.
+- **Wrong passwords**: after 3 for a user (2 for cisco-apps' own CUCM account) or 10 from an address, nothing more is sent
+  to CUCM for 30 minutes, so that nobody can lock a CUCM account from here.
+- **The session**, for all the applications together: 30 minutes without a click (a box asks 5 minutes before), 8 hours at
+  most. Restarting cisco-apps ends the sessions; restarting an application does not.
+- **When CUCM does not answer**: the sessions go on for 15 minutes with the last list read, then the pages say so.
+- **When cisco-apps does not run**: `https://<host>/` says so, and nobody can open the administration pages of the
+  applications that use the shared login. Their work goes on (the phones' directories, the trunks, the voice messages...).
+
+## CUCM setup
+
+One CUCM account for cisco-apps and the applications. In Cisco Unified CM Administration:
+
+1. **Cisco Unified Serviceability** > Tools > Service Activation: "Cisco AXL Web Service" is activated on the publisher.
+2. **User Management > Application User** > Add New: an account for this host only (for example `cisco-apps-api`), in an
+   access control group that holds "Standard AXL API Access" (and what the applications you install ask for: see their
+   README.md; Cisco PDM and Cisco PRC are the two that use this account for their own work).
+3. Each end user who should log in: their group holds "Standard CCM End Users".
+
+Then the setup wizard asks for this account, once (see "Install on Debian 13").
+
+- cisco-apps keeps the password in its database, `/var/lib/cisco-apps/cisco-apps.db`, readable by its system user only. No
+  page and no command shows it. Only Cisco PDM and Cisco PRC may read it (`cucm_password`, see "Product files").
+- CUCM's certificate is always checked: with this system's authorities, or else with the certificate pasted in the
+  settings ("Get Certificate from CUCM" shows the one it presents: compare its SHA-256 with the one Cisco Unified OS
+  Administration shows). When Cisco CLM renews it, it tells cisco-apps: the new one is then trusted too.
+- **When nobody can log in any more** (the account's password changed in CUCM, say), on the server:
+  `sudo -u cisco-apps cisco-apps setup-code` prints a one-time code that opens the wizard again, with the present settings.
 
 ## Product files
 
 One file per application, written by its installer, `/etc/cisco-apps.d/<application>.toml`, mode 0644,
 owned by root. Its name is the application's own (`cisco-pdm.toml`), in lower case. The application is
-listed while its file is there: an uninstall removes it.
+listed (in "Navigation", on "Installed Applications") while its file is there: an uninstall removes it.
 
 | Key | | |
 |---|---|---|
 | `name` | required | The application's full name, as the list shows it (up to 100 characters). |
 | `url` | required | Its link: a path of this host, e.g. `/pdm/about` (as CUCM's link opens its administration's home page, through its login page). |
 | `order` | optional | Its place in the list, 0 to 9999 (default 100); then by name. |
-| `notice` | optional | Its paragraph in the Notice box (up to 2000 characters, one line). |
+| `notice` | optional | What it is, in a few words (up to 2000 characters, one line). |
+| `shared_login` | optional | `true`: it uses the shared login (level 6). Without it, it has its own login page. Written by its installer, once its code does. |
+| `cucm_password` | optional | `true`: it may read the CUCM account and its password (it needs CUCM for its own work). |
+| `cucm_certificate` | optional | `true`: it may say that CUCM's certificate was renewed. |
+
+The file's name is also the name of the application's system user and of its systemd service.
 
 Any other key is ignored, with a warning (`logo` and `favicon` included: the images are cisco-apps'
 own).
@@ -57,8 +81,9 @@ cisco-apps knows its applications: `share/products/` holds a preset for Cisco PD
 Unified Messaging Bridge", `/umb/about`, order 20), from level 2, Cisco PRC (`cisco-prc.toml`: "Cisco
 Phone Remote Control", `/prc/about`, order 30), from level 4, Cisco CLM (`cisco-clm.toml`: "Cisco
 Certificate Lifecycle Manager", `/clm/about`, order 40) and, from level 5, Cisco STM (`cisco-stm.toml`:
-"Cisco SIP Trunk Manager", `/stm/about`, order 50), with their notices. Their product files then need no
-key; a key they set wins over the preset's. Cisco PDM's, for example:
+"Cisco SIP Trunk Manager", `/stm/about`, order 50), with their notices, and from level 6 what each may read:
+`cucm_password` for Cisco PDM and Cisco PRC, `cucm_certificate` for Cisco CLM. Their product files then need no
+key, but `shared_login`; a key they set wins over the preset's. Cisco PDM's, for example:
 
 ```toml
 # Cisco PDM on the host's root page (cisco-apps' preset). Written by Cisco PDM's deploy/install.sh.
@@ -131,6 +156,9 @@ Debian packages Cisco STM's installer compiles Asterisk with (Debian 13 has no `
 `build-essential`, `pkg-config`, `patch`, `bzip2`, `libedit-dev`, `libjansson-dev`, `libsqlite3-dev`,
 `libssl-dev`, `libsrtp2-dev`, `libxml2-dev` and `uuid-dev`. They take about 400 MB.
 
+**Level 6** (cisco-apps 1.0.0): level 5, the shared login and CUCM settings, and the library to use them (see "Using the
+shared login"). Everything the levels before give is still there: an application that needs level 5 or less works as before.
+
 An application's installer:
 
 1. stops, before any change, unless cisco-apps is there and gives the level it needs:
@@ -180,6 +208,52 @@ An application's installer:
 
 An uninstall removes its snippets and its product file, then runs `cisco-apps-update` again.
 
+### Using the shared login
+
+An application asks cisco-apps' service on a Unix socket of its own, `/run/cisco-apps.d/<application>/apps.sock`, that
+only its system user can reach. The library `ciscoapps_client` does it (`client/`: one file; it needs `httpx`):
+
+```python
+from ciscoapps_client import COOKIE, CiscoApps, LoginNeeded, Unavailable
+
+apps = CiscoApps("cisco-pdm")
+
+# At every page:
+try:
+    session = await apps.session(request.cookies.get(COOKIE))
+except LoginNeeded as need:         # nobody logged in: the shared login page, with this application chosen
+    return RedirectResponse(need.location, 303)
+except Unavailable as problem:      # cisco-apps or CUCM does not answer: its text is for the page
+    return PlainTextResponse(str(problem), 503)
+session.userid, session.csrf, session.apps   # who; its forms' token; the "Navigation" menu
+
+# CUCM's settings, now and each time they change, in a task of its own:
+await apps.watch(changed)           # changed(settings): publisher, axl_version, tls_context(), timezone...
+```
+
+- `session.csrf` is this application's own: a form's token is worth nothing in another one. The caller checks it
+  (`session.check_csrf`) and the request's `Origin`, for every form, logout included (`await apps.logout(cookie)` returns
+  the page to open).
+- `apps.session(cookie, refresh=False)` only asks how long is left (the inactivity box): it does not keep the session alive.
+- An application that works without its pages (phones, trunks...) keeps the last settings (`settings.dump()`,
+  `Settings.load()`) in its own database, and starts with them when cisco-apps does not answer.
+- It never keeps an answer about a session: it asks at each page. The rights are checked there.
+
+Its installer, besides the steps above:
+
+1. requires level 6;
+2. installs the library in its own environment: `<venv>/bin/pip install /opt/cisco-apps/src/client`;
+3. makes its system user, named as the application, then writes its product file with `shared_login = true`, then runs
+   `cisco-apps-update`, which makes the socket's folder; the service opens the socket within seconds;
+4. lets the login's cookie through to its pages, in its HTTPS snippet: Apache removes it from the requests to every other
+   application:
+
+   ```apache
+   <Location /pdm/>
+       SetEnvIf Request_URI "" cisco_apps_login
+   </Location>
+   ```
+
 ## Install on Debian 13 (behind Apache)
 
 First, before any application. As root (`su -` or `sudo -i` first if you log in with another
@@ -202,26 +276,33 @@ none), then:
    root's umask), and links the command `/usr/local/sbin/cisco-apps-update` to it (run from a copy of
    the repository elsewhere, `bash path/to/cisco-apps/deploy/install.sh`, it copies that copy there
    instead, owned by root);
-3. makes `/etc/cisco-apps.d/` (the product files) and `/var/www/cisco-apps/` (the page, and `cucm/`
-   for CUCM's images);
+3. makes `/etc/cisco-apps.d/` (the product files) and `/var/www/cisco-apps/` (`cucm/` for CUCM's
+   images);
 4. reads the certificate the publisher presents on port 8443. If this system's authorities do not
    trust it, it shows its SHA-256 fingerprint: compare it with the one Cisco Unified OS Administration >
    Security > Certificate Management shows ("tomcat" certificate), and accept it only if they are
    identical. It is then the only certificate trusted for CUCM's images;
 5. writes its settings, `/etc/cisco-apps/cisco-apps.toml` (the host's name, the publisher, the accepted
    fingerprint; no secret);
-6. Apache: enables the modules of level 1 and places the host's two sites, named after the host's first
+6. installs the service `cisco-apps`: its system user, its Python environment (`/opt/cisco-apps/venv`, from PyPI), its
+   database's folder (`/var/lib/cisco-apps/`), its systemd unit; fetches CUCM's images (`cisco-apps-update --images`);
+   starts it. If it does not start, the installer stops there: Apache keeps what it served;
+7. Apache: enables the modules of level 1 and places the host's two sites, named after the host's first
    label: `sites-available/svc.conf` (80) and `svc-ssl.conf` (443) for `svc.example.net`, with their
    folders `svc.d/` and `svc-ssl.d/`, and its own two snippets, `svc.d/cisco-apps.conf` (port 80 sends
-   `/` to HTTPS) and `svc-ssl.d/cisco-apps-ssl.conf` (the page at `/`, the images at `/cisco-apps/cucm/`).
-   An Apache file that differs is shown and replaced (kept as `.bak`) only if you say so. It warns if
+   `/` to HTTPS) and `svc-ssl.d/cisco-apps-ssl.conf` (the login page at `/`, its pages and the images under
+   `/cisco-apps/`). A site file that differs is shown and replaced (kept as `.bak`) only if you say so; its own two
+   snippets are replaced unless you say no (your additions belong in a file of your own in these folders). It warns if
    another site answers for the host's name, or Debian's `000-default` would answer first, and offers
    to disable it; enables the two sites; `apache2ctl configtest`, then a restart; says which
    certificate the HTTPS site uses (Debian's self-signed one makes browsers warn);
-7. fetches CUCM's images and rebuilds the page (`cisco-apps-update --images`).
+8. prints a one-time setup code.
+
+Then open `https://<host>/`: the setup wizard asks for the code, CUCM's address and account (see "CUCM setup"), and who may
+log in. It tests each step with CUCM, and saves nothing before its last page. The login page is then in service.
 
 Then install the applications you want, in any order, each with its own `deploy/install.sh` (its
-README.md): Cisco PDM, Cisco UMB, Cisco PRC.
+README.md).
 
 ## Upgrade
 
@@ -247,31 +328,53 @@ rm -rf /opt/cisco-apps/src.copy   # once the installer is done
 
 The host's name is the one saved (another one is refused); the publisher is asked again, with the
 saved one as default, and its certificate checked again (a new one, after a CUCM certificate renewal,
-is shown to be accepted). The product files are left as they are; the images are fetched again and the
-page rebuilt. Before any change, it reads the applications' snippets: while one sets its HTTPS marker
+is shown to be accepted). The product files, the database and the settings made on the pages are left as they are; the
+images are fetched again, and the service restarted: everybody has to log in again. Before any change, it reads the applications' snippets: while one sets its HTTPS marker
 and the snippets do not remove the one clients send (see "For applications"), it stops; update that
 application first. It warns, and goes on, when two snippets of a site proxy to the same backend host
 through different sockets: one application would answer for the other (update the one whose URL does
 not have its own host name).
 
+From level 5 or less: the setup wizard asks once for CUCM's address and account, as at a first install, and the login
+page takes the place of the page that listed the applications. Until the wizard is done, the applications are reached
+with "Navigation", or at their own addresses (`https://<host>/pdm/`...), as before.
+
 ## Commands
 
+The service's, as its system user (`sudo -u cisco-apps cisco-apps ...`):
+
 ```bash
-cisco-apps-update               # fetch the missing CUCM images, rebuild the page (as root: installers run it)
-cisco-apps-update --images      # fetch all of CUCM's images again, rebuild the page
-cisco-apps-update --check       # check the product files and images, say what the page would list; writes nothing
-cisco-apps-update --require 5   # exit 0 if this cisco-apps gives level 5 or later (for installers)
+cisco-apps setup-code           # a one-time code that opens the setup wizard (an hour), when nobody can log in
+cisco-apps settings             # every setting, and where it comes from (never the password)
+cisco-apps check                # test CUCM and the database
+cisco-apps admins               # who may log in, and how each password is checked
+cisco-apps admins test USER     # check one password with CUCM, as the login page does (asks for it)
+```
+
+The host's, for the installers (as root, but the ones that only print):
+
+```bash
+cisco-apps-update               # fetch the missing CUCM images, make the private sockets' folders
+cisco-apps-update --images      # fetch all of CUCM's images again
+cisco-apps-update --check       # check the product files and images; writes nothing
+cisco-apps-update --require 6   # exit 0 if this cisco-apps gives level 6 or later (for installers)
 cisco-apps-update --site        # svc: the host's Apache sites (for installers)
 cisco-apps-update --host        # svc.example.net
 cisco-apps-update --probe NAME  # "trusted" or "untrusted", then the SHA-256 of NAME's certificate (port 8443)
-cisco-apps-update --version     # cisco-apps 0.5.0 (level 5)
+cisco-apps-update --version     # cisco-apps 1.0.0 (level 6)
 ```
+
+`cisco-apps-update` also writes `/var/www/cisco-apps/index.html`, a copy of CUCM's own root page with the applications'
+list: Apache shows it at `https://<host>/` only while the service does not run.
+
+The log: `journalctl -u cisco-apps` (logins, refusals, each setting changed and by whom; never a password).
 
 ## Development
 
 ```bash
-python3 -m pytest
+python3 -m venv .venv && .venv/bin/pip install -e .[test]
+.venv/bin/python -m pytest
 ```
 
-The command uses Python's standard library only (3.11 or later); the tests need pytest (and `openssl`
-for the certificate tests, skipped without it).
+`cisco-apps-update` uses Python's standard library only (3.11 or later). The tests use a fake CUCM (`tests/fakes.py`); they
+need bash for the installer's and `openssl` for the certificates' (skipped without them).

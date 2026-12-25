@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,6 +34,7 @@ def _load():
 
 
 cau = _load()
+read_product = cau.sys.modules["ciscoapps.products"].read_product
 
 PDM_NOTICE = ("Cisco PDM gives the Cisco IP phones of this CUCM cluster their directories: a directory for each line, "
               "and additional directories. It is not a Cisco product.")
@@ -116,7 +118,7 @@ def test_one_application_is_listed_from_its_preset(dirs):
 <div class="root-logo"><div class="root-logo-empty"></div></div>
 <div class="root-content">
   <div class="root-content-header">Installed Applications</div>
-  <p></p>
+  <p>The login page of this server does not answer: its service, cisco-apps, is not running (on the server: systemctl status cisco-apps). The applications below may be running.</p>
   <ul>
     <li><a href="/pdm/about">Cisco Phone Directories Manager</a></li>
   </ul>
@@ -136,15 +138,16 @@ def test_one_application_is_listed_from_its_preset(dirs):
 def test_the_presets_are_the_five_applications():
     presets = {p.name: p for p in (SHARE / "products").iterdir()}
     assert sorted(presets) == ["cisco-clm.toml", "cisco-pdm.toml", "cisco-prc.toml", "cisco-stm.toml", "cisco-umb.toml"]
-    pdm, _ = cau.read_product(presets["cisco-pdm.toml"])
-    umb, _ = cau.read_product(presets["cisco-umb.toml"])
-    prc, _ = cau.read_product(presets["cisco-prc.toml"])
-    clm, _ = cau.read_product(presets["cisco-clm.toml"])
-    stm, warnings = cau.read_product(presets["cisco-stm.toml"])
-    assert pdm == cau.Product("cisco-pdm", "Cisco Phone Directories Manager", "/pdm/about", 10, PDM_NOTICE)
+    pdm, _ = read_product(presets["cisco-pdm.toml"])
+    umb, _ = read_product(presets["cisco-umb.toml"])
+    prc, _ = read_product(presets["cisco-prc.toml"])
+    clm, _ = read_product(presets["cisco-clm.toml"])
+    stm, warnings = read_product(presets["cisco-stm.toml"])
+    assert pdm == cau.Product("cisco-pdm", "Cisco Phone Directories Manager", "/pdm/about", 10, PDM_NOTICE, cucm_password=True)
     assert umb == cau.Product("cisco-umb", "Cisco Unified Messaging Bridge", "/umb/about", 20, UMB_NOTICE)
-    assert prc == cau.Product("cisco-prc", "Cisco Phone Remote Control", "/prc/about", 30, PRC_NOTICE)
-    assert clm == cau.Product("cisco-clm", "Cisco Certificate Lifecycle Manager", "/clm/about", 40, CLM_NOTICE)
+    assert prc == cau.Product("cisco-prc", "Cisco Phone Remote Control", "/prc/about", 30, PRC_NOTICE, cucm_password=True)
+    assert clm == cau.Product("cisco-clm", "Cisco Certificate Lifecycle Manager", "/clm/about", 40, CLM_NOTICE,
+                              cucm_certificate=True)
     assert stm == cau.Product("cisco-stm", "Cisco SIP Trunk Manager", "/stm/about", 50, STM_NOTICE)
     assert warnings == []
 
@@ -316,7 +319,8 @@ def test_check_writes_nothing(dirs):
     apps, page = dirs
     (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
     code, out, _ = run(apps, page, check=True)
-    assert code == 0 and out == ["the page would list 1 application(s): Cisco Phone Directories Manager"]
+    assert code == 0 and out == ["the page would list 1 application(s): Cisco Phone Directories Manager",
+                                 "the shared login: no application uses it yet"]
     assert list(page.iterdir()) == []
 
 
@@ -482,7 +486,7 @@ def test_check_says_which_images_are_missing_and_fetches_nothing(dirs, tmp_path)
     asked = []
     code, out, _ = run(apps, page, check=True, settings_path=settings_file(tmp_path), get=cucm(asked))
     assert code == 0 and asked == [] and list(page.iterdir()) == []
-    assert out[1].startswith(f"CUCM images: 0 of 25 in {page / 'cucm'} (from cucm-pub.example.net); missing: ")
+    assert out[2].startswith(f"CUCM images: 0 of 25 in {page / 'cucm'} (from cucm-pub.example.net); missing: ")
 
 
 # ----- CUCM's certificate: the system's authorities, or the fingerprint the admin accepted ---------
@@ -526,7 +530,7 @@ def tls_cucm(tmp_path_factory):
 
 def test_probe_says_whether_the_system_trusts_cucm_and_gives_its_fingerprint(tls_cucm):
     port, cafile, sha = tls_cucm
-    assert re.fullmatch(cau.SHA256_RE, sha)
+    assert re.fullmatch(cau.sys.modules["ciscoapps.host"].SHA256_RE, sha)
     trusted, seen, why = cau.probe("127.0.0.1", port, cafile=cafile)
     assert (trusted, seen, why) == (True, sha, "")
     trusted, seen, why = cau.probe("127.0.0.1", port)  # the system's authorities do not know it
@@ -567,12 +571,12 @@ def test_version(capsys):
 
 def test_require_level(capsys):
     """Applications' installers stop unless cisco-apps gives the level they need."""
-    assert (cau.VERSION, cau.LEVEL) == ("0.5.0", 5)  # Cisco PDM, UMB and PRC require 3, Cisco CLM 4, Cisco STM 5
-    for level in ("0", "1", "2", "3", "4", "5"):
+    assert (cau.VERSION, cau.LEVEL) == ("1.0.0", 6)  # Cisco PDM, UMB and PRC require 3, Cisco CLM 4, Cisco STM 5
+    for level in ("0", "1", "2", "3", "4", "5", "6"):
         assert cau.main(["--require", level]) == 0, level
     assert capsys.readouterr().err == ""
-    assert cau.main(["--require", "6"]) == 1
-    assert "this cisco-apps gives level 5, level 6 is needed: update cisco-apps" in capsys.readouterr().err
+    assert cau.main(["--require", "7"]) == 1
+    assert "this cisco-apps gives level 6, level 7 is needed: update cisco-apps" in capsys.readouterr().err
 
 
 def test_the_readme_gives_this_version_and_level():
@@ -580,7 +584,7 @@ def test_the_readme_gives_this_version_and_level():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert f"cisco-apps-update --version     # cisco-apps {cau.VERSION} (level {cau.LEVEL})\n" in readme
     assert f"**Level {cau.LEVEL}** (cisco-apps {cau.VERSION}): level {cau.LEVEL - 1}," in readme
-    assert "> Status: in use. Cisco PDM, Cisco UMB and Cisco PRC require level 3, Cisco CLM level 4,\n> Cisco STM level 5.\n" in readme
+    assert "> Status: level 6 is new. Cisco PDM, Cisco UMB and Cisco PRC require level 3, Cisco CLM level 4,\n> Cisco STM level 5: until they use" in readme
     assert "git clone https://github.com/darkponay/cisco-apps.git /opt/cisco-apps/src\n" in readme
     assert "git -C /opt/cisco-apps/src pull --ff-only\n" in readme
 
@@ -599,8 +603,76 @@ def test_main_check(dirs, tmp_path, capsys):
     assert cau.main(["--check", "--apps", str(apps), "--page", str(page), "--settings", str(path)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "the page would list 1 application(s): Cisco Unified Messaging Bridge"
-    assert out[1].startswith("CUCM images: 0 of 25")
+    assert out[2].startswith("CUCM images: 0 of 25")
 
 
 def test_probe_refuses_what_is_not_a_host_name(capsys):
     assert cau.main(["--probe", "cucm pub"]) == 2 and "not a host name" in capsys.readouterr().err
+
+
+# ----- the applications' private sockets --------------------------------------------------------------
+
+
+def sockets(tmp_path, products, groups, code=0):
+    """write_sockets with these product files' texts and system users (user: its group)."""
+    apps = tmp_path / "apps"
+    apps.mkdir(exist_ok=True)
+    for path in apps.iterdir():
+        path.unlink()
+    for key, text in products.items():
+        (apps / f"{key}.toml").write_text(text, encoding="utf-8")
+    ran, warnings = [], []
+
+    def tool(command, check):
+        ran.append(command)
+        return SimpleNamespace(returncode=code)
+
+    keys = cau.write_sockets(cau.read_products(apps, warnings.append, SHARE / "products"), warnings.append,
+                             tmp_path / "tmpfiles.d" / "cisco-apps.conf", tmp_path / "run", group_of=groups.get, run=tool)
+    return keys, ran, warnings
+
+
+def test_an_application_with_the_shared_login_gets_a_folder_only_it_enters(tmp_path):
+    groups = {"cisco-apps": "cisco-apps", "cisco-clm": "cisco-clm", "cisco-pdm": "cisco-pdm"}
+    keys, ran, warnings = sockets(tmp_path, {"cisco-clm": "shared_login = true\n", "cisco-pdm": PDM}, groups)
+    conf = tmp_path / "tmpfiles.d" / "cisco-apps.conf"
+    folder = tmp_path / "run"
+    assert keys == ["cisco-clm"] and warnings == [] and ran == [["systemd-tmpfiles", "--create", str(conf)]]
+    assert conf.read_text(encoding="utf-8").splitlines()[1:] == [
+        f"d {folder} 0755 root root -", f"d {folder / 'cisco-clm'} 0750 cisco-apps cisco-clm -"]
+
+
+def test_the_folder_of_an_application_removed_goes(tmp_path):
+    for key in ("cisco-clm", "cisco-gone", "cisco-other"):
+        (tmp_path / "run" / key).mkdir(parents=True)
+        (tmp_path / "run" / key / "apps.sock").touch()
+    (tmp_path / "run" / "cisco-other" / "kept").touch()  # not ours: never deleted
+    groups = {"cisco-apps": "cisco-apps", "cisco-clm": "cisco-clm"}
+    _, _, warnings = sockets(tmp_path, {"cisco-clm": "shared_login = true\n"}, groups)
+    assert sorted(p.name for p in (tmp_path / "run").iterdir()) == ["cisco-clm", "cisco-other"]
+    assert (tmp_path / "run" / "cisco-clm" / "apps.sock").exists() and (tmp_path / "run" / "cisco-other" / "kept").exists()
+    assert len(warnings) == 1 and "cisco-other" in warnings[0]
+
+
+def test_what_prevents_the_shared_login_is_said(tmp_path):
+    clm = {"cisco-clm": "shared_login = true\n"}
+    keys, ran, warnings = sockets(tmp_path, clm, {})
+    assert keys == [] and ran == [] and "no system user cisco-apps" in warnings[0]
+    keys, _, warnings = sockets(tmp_path, clm, {"cisco-apps": "cisco-apps"})
+    assert keys == [] and "there is no system user cisco-clm" in warnings[0]
+    _, _, warnings = sockets(tmp_path, clm, {"cisco-apps": "cisco-apps", "cisco-clm": "cisco-clm"}, code=1)
+    assert "cannot use the shared login before the next start" in warnings[0]
+
+
+def test_an_update_writes_the_sockets_and_says_so(dirs):
+    apps, page = dirs
+    code, out, _ = run(apps, page, sockets=lambda products, warn: ["cisco-clm", "cisco-pdm"])
+    assert code == 0 and "the shared login: cisco-clm, cisco-pdm" in out
+
+
+def test_the_images_the_pages_use_are_fetched():
+    used = set()
+    for folder in ("templates", "static"):
+        for path in (ROOT / "src" / "ciscoapps" / "web" / folder).rglob("*.*"):
+            used |= set(re.findall(r"cucm/([A-Za-z0-9_-]+\.[a-z]+)", path.read_text(encoding="utf-8")))
+    assert len(used) > 15 and used <= set(cau.CUCM_IMAGES)

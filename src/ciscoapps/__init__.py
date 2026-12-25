@@ -1,0 +1,15 @@
+"""Cisco Apps: the foundation of a host of Cisco applications, with their common login and CUCM settings."""
+
+__version__ = "1.0.0"
+
+# What an application may rely on, raised when that changes (README.md, "For applications"):
+# 1  Apache with proxy, proxy_http, headers, setenvif, ssl and alias; the host's sites with their .d folders, named by
+#    cisco-apps-update --site; python3 (3.11 or later) and python3-venv; CUCM's images in /var/www/cisco-apps/cucm/ (any
+#    of them may be missing); /etc/cisco-apps.d/ and cisco-apps-update; the presets of Cisco PDM and Cisco UMB.
+# 2  Cisco PRC's preset.
+# 3  the Debian packages git, ca-certificates, curl and sudo: the applications' installers install no package at all.
+# 4  Cisco CLM's preset.
+# 5  Cisco STM's preset, and the Debian packages that compile Asterisk.
+# 6  the shared login and CUCM settings: the service cisco-apps, a private socket per application, and the library the
+#    applications use it with (client/).
+LEVEL = 6

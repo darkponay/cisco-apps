@@ -1,0 +1,25 @@
+<h2>Administrator Access</h2>
+<p>System > Administrator Access sets who may log in to the applications of this server. The page works as every settings
+page: see <a href="{{ help_url }}/cucm-settings">CUCM Settings</a>.</p>
+
+<h3>Fields</h3>
+<dl>
+  <dt>Administration Groups</dt>
+  <dd>The CUCM access control groups whose members (application users or active end users) administer the applications, one
+    per line ("Standard CCM Super Users" by default).</dd>
+  <dt>Administrator Accounts</dt>
+  <dd>CUCM accounts that administer the applications whatever their groups, one per line.</dd>
+  <dt>Administrator Refresh (seconds)</dt>
+  <dd>The interval between two readings of the administrators in CUCM (30 to 300 seconds, 60 by default). Someone removed
+    from the groups in CUCM loses access within this time.</dd>
+</dl>
+
+<h3>Save</h3>
+<p>A change of the groups or accounts is read in CUCM before it is saved: it is refused if nobody could log in any more, and
+you are warned if your own account would no longer be an administrator.</p>
+
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="{{ help_url }}/administrators">Administrators</a></li>
+  <li><a href="{{ help_url }}/login">Login and Sessions</a></li>
+</ul>

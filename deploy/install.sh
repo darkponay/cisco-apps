@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Install or update cisco-apps on Debian 13: the host's foundation and its root page. As root:
+# Install or update cisco-apps on Debian 13: the host's foundation and its login page. As root:
 #
 #   bash deploy/install.sh [--dry-run] [--host svc.example.net] [--publisher cucm-pub.example.net] [--repo URL]
 #
 # cisco-apps comes first, before any application (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, Cisco STM, each optional): it
 # installs every Debian package the applications need (git, curl, sudo...: their installers install
 # none), sets up their prerequisites (Apache, its modules, the host's two sites and their .d folders,
-# Python, CUCM's images), and the root page that lists them. Each application's installer checks it
-# (cisco-apps-update --require), and adds only its own Apache snippets (in the folders
-# cisco-apps-update --site names) and its product file.
+# Python, CUCM's images), and the service cisco-apps: the login page, https://<host>/, and the CUCM
+# settings all of them share. Each application's installer checks it (cisco-apps-update --require), and
+# adds only its own Apache snippets (in the folders cisco-apps-update --site names) and its product file.
 #
 # It asks for the host's name (--host) and for the CUCM publisher whose images the pages show
 # (--publisher; --publisher "" for none). When this system's authorities do not trust the publisher's
@@ -24,10 +24,17 @@
 #     application's snippet sets its HTTPS marker header and its snippets do not remove the one
 #     clients send (README.md, "For applications");
 #   - the product files of /etc/cisco-apps.d/ (the installed applications') are left as they are;
-#   - an Apache file that differs from cisco-apps' is shown, and replaced (kept as .bak) only if you
-#     say so; without a terminal, it is kept;
-#   - apache2 is restarted (the applications behind it are unreachable for a moment), CUCM's images
-#     are fetched again and the page is rebuilt (cisco-apps-update --images).
+#   - a site file of Apache that differs from cisco-apps' is shown, and replaced (kept as .bak) only if
+#     you say so; without a terminal, it is kept. cisco-apps' own two snippets are replaced (kept as
+#     .bak) unless you say no: the login page needs this version's;
+#   - CUCM's images are fetched again (cisco-apps-update --images); the service cisco-apps is restarted
+#     (everybody has to log in again), then apache2 (the applications behind it are unreachable for a
+#     moment);
+#   - a setup code is printed only while CUCM is not set up: https://<host>/ then opens the setup
+#     wizard, which asks for it.
+#
+# No secret file at any point: CUCM's address, cisco-apps' CUCM account and its password are set in the
+# setup wizard, then on its pages ("cisco-apps setup-code" opens the wizard again if nobody can log in).
 #
 # --dry-run: says what each step would do, changes nothing (it may be run as any user).
 
@@ -36,6 +43,10 @@ set -euo pipefail
 REPO_URL="https://github.com/darkponay/cisco-apps.git"
 PREFIX=/opt/cisco-apps
 SRC=$PREFIX/src
+VENV=$PREFIX/venv
+STATE=/var/lib/cisco-apps
+UNIT=/etc/systemd/system/cisco-apps.service
+SOCKET=/run/cisco-apps/http.sock         # where Apache reaches the service
 APPS=/etc/cisco-apps.d
 PAGE=/var/www/cisco-apps
 COMMAND=/usr/local/sbin/cisco-apps-update
@@ -175,7 +186,7 @@ ask_host() {
     fi
     default=$(lower "$default")
     if [ -z "$HOST" ] && [ "$DRY_RUN" = 0 ] && [ -t 0 ]; then
-        read -r -p "Host name of the services host (its root page, its applications) [$default]: " answer || answer=""
+        read -r -p "Host name of the services host (its login page, its applications) [$default]: " answer || answer=""
         HOST=${answer:-$default}
     else
         HOST=$default
@@ -421,7 +432,7 @@ command_link() {
 }
 
 folders() {
-    say "The product files: $APPS; the page: $PAGE; CUCM's images: $PAGE/cucm"
+    say "The product files: $APPS; CUCM's images: $PAGE/cucm"
     run install -d -m 755 "$APPS" "$PAGE" "$PAGE/cucm"
     local files
     files=$(find "$APPS" -maxdepth 1 -name '*.toml' -printf '%f ' 2>/dev/null || true)
@@ -515,11 +526,86 @@ settings_file() {
     fi
 }
 
-# ----- 4. Apache ----------------------------------------------------------------
+# ----- 4. the service -----------------------------------------------------------
 
-# place FILE DEST: deploy/apache/FILE for $HOST and $SITE at DEST; a different DEST is replaced only if the admin says so.
+system_user() {
+    say "The cisco-apps system user"
+    if getent passwd cisco-apps >/dev/null 2>&1; then
+        note "cisco-apps exists"
+    else
+        run useradd --system --user-group --home-dir "$STATE" --no-create-home --shell /usr/sbin/nologin cisco-apps
+    fi
+}
+
+python_env() {
+    say "The Python environment: $VENV"
+    [ -x "$VENV/bin/python" ] || run python3 -m venv "$VENV"
+    # pip builds in $SRC, the long-lived git clone: setuptools reuses its build/ and never removes
+    # from it, so a file deleted upstream would stay in the wheel after a git pull. The same for client/,
+    # which the applications' installers install in their own environments.
+    run rm -rf "$SRC/build" "$SRC/client/build"
+    run "$VENV/bin/pip" install --quiet --disable-pip-version-check --upgrade "$SRC"
+    run ln -sfn "$VENV/bin/cisco-apps" /usr/local/bin/cisco-apps
+    note "the command line: sudo -u cisco-apps cisco-apps ... (as the cisco-apps user)"
+}
+
+state_dir() {
+    say "The database folder: $STATE (0700, cisco-apps)"
+    run install -d -m 700 -o cisco-apps -g cisco-apps "$STATE"
+}
+
+unit() {
+    local file=$CODE/deploy/systemd/cisco-apps.service
+    say "The systemd unit: $UNIT"
+    if [ ! -f "$file" ]; then
+        note "would install $file (not there yet: the code is cloned first)"
+    elif [ -f "$UNIT" ] && cmp -s "$file" "$UNIT"; then
+        note "unchanged"
+    else
+        if [ -f "$UNIT" ]; then
+            note "replaced by this version's; the old one is kept as $UNIT.old"
+            note "(local changes belong in a drop-in: systemctl edit cisco-apps)"
+            run cp -p "$UNIT" "$UNIT.old"
+        fi
+        run install -m 644 "$file" "$UNIT"
+    fi
+}
+
+service() {
+    unit
+    run systemctl daemon-reload
+    run systemctl enable cisco-apps
+    run systemctl restart cisco-apps
+    if [ "$DRY_RUN" = 1 ]; then
+        return
+    fi
+    local i
+    for i in $(seq 1 30); do
+        [ -S "$SOCKET" ] && break
+        sleep 0.5
+    done
+    if [ ! -S "$SOCKET" ] || ! systemctl is-active --quiet cisco-apps; then
+        journalctl -u cisco-apps -n 30 --no-pager || true
+        die "cisco-apps did not start (above: its last log lines; systemctl status cisco-apps): Apache was not changed"
+    fi
+    note "running, listening on $SOCKET"
+}
+
+setup_code() {
+    say "CUCM's settings, shared by the applications"
+    if [ "$DRY_RUN" = 1 ]; then
+        note "would run: runuser -u cisco-apps -- $VENV/bin/cisco-apps setup-code --if-needed"
+    else
+        (cd / && runuser -u cisco-apps -- "$VENV/bin/cisco-apps" setup-code --if-needed) || die "no setup code (see above)"
+    fi
+}
+
+# ----- 5. Apache ----------------------------------------------------------------
+
+# place FILE DEST [DEFAULT]: deploy/apache/FILE for $HOST and $SITE at DEST; a different DEST is replaced only if the
+# admin says so (DEFAULT, y or n: the answer without a terminal; n if not given).
 place() {
-    local file=$CODE/deploy/apache/$1 dest=$2 new
+    local file=$CODE/deploy/apache/$1 dest=$2 default=${3:-n} new
     new=$TMP/$(basename "$dest")
     if [ ! -f "$file" ]; then
         note "would write $dest (not there yet: the code is cloned first)"
@@ -536,7 +622,7 @@ place() {
     else
         note "$dest differs from cisco-apps' version:"
         diff -u "$dest" "$new" | sed 's/^/      /' | head -n 80 || true
-        if ask "Replace $dest (kept as $dest.bak)?" n; then
+        if ask "Replace $dest (kept as $dest.bak)?" "$default"; then
             run cp -p "$dest" "$dest.bak"
             run install -m 644 "$new" "$dest"
         else
@@ -546,14 +632,19 @@ place() {
 }
 
 apache() {
-    say "Apache: the host's sites, https://$HOST/ (the root page; http://$HOST/ sends browsers there)"
+    say "Apache: the host's sites, https://$HOST/ (the login page; http://$HOST/ sends browsers there)"
     run a2enmod -q "${MODULES[@]}"
     run install -d -m 755 "$APACHE/$SITE.d" "$APACHE/$SITE-ssl.d"
     note "each application adds its own snippets to $APACHE/$SITE.d/ and $APACHE/$SITE-ssl.d/"
     place svc.conf "$APACHE/sites-available/$SITE.conf"
-    place cisco-apps.conf "$APACHE/$SITE.d/cisco-apps.conf"
+    place cisco-apps.conf "$APACHE/$SITE.d/cisco-apps.conf" y
     place svc-ssl.conf "$APACHE/sites-available/$SITE-ssl.conf"
-    place cisco-apps-ssl.conf "$APACHE/$SITE-ssl.d/cisco-apps-ssl.conf"
+    place cisco-apps-ssl.conf "$APACHE/$SITE-ssl.d/cisco-apps-ssl.conf" y
+    if id -nG www-data 2>/dev/null | tr ' ' '\n' | grep -x cisco-apps >/dev/null; then
+        note "www-data is in the cisco-apps group (it opens the service's socket)"
+    else
+        run usermod -aG cisco-apps www-data
+    fi
 
     local others enable=1 host_re
     host_re=$(printf '%s' "$HOST" | sed 's/\./\\./g')
@@ -575,7 +666,7 @@ apache() {
         run a2ensite -q "$SITE" "$SITE-ssl"
     fi
     run apache2ctl configtest
-    run systemctl restart apache2   # a restart, not a reload: modules may be new
+    run systemctl restart apache2   # a restart, not a reload: modules, or www-data's group, may be new
     certificate
 }
 
@@ -595,10 +686,10 @@ certificate() {
     fi
 }
 
-# ----- 5. CUCM's images and the page --------------------------------------------------
+# ----- 6. CUCM's images, the applications' private sockets and the page -----------------
 
 page() {
-    say "CUCM's images ($PAGE/cucm) and the page ($PAGE/index.html)"
+    say "CUCM's images ($PAGE/cucm), the applications' private sockets, and the page shown while the service is down"
     if [ "$DRY_RUN" = 1 ]; then
         if command -v python3 >/dev/null 2>&1 && [ -f "$CODE/bin/cisco-apps-update" ]; then
             python3 "$CODE/bin/cisco-apps-update" --check --apps "$APPS" --page "$PAGE" --settings "$SETTINGS" || true
@@ -624,10 +715,15 @@ main() {
     folders
     publisher
     settings_file
+    system_user
+    python_env
+    state_dir
+    page        # the private sockets' folders: before the service, which cannot see a /run/cisco-apps.d made after it
+    service     # before Apache: if it does not start, what Apache served stays
     apache
-    page
+    setup_code
     say "Done"
-    note "https://$HOST/ lists each application that wrote a product file in $APPS (README.md, \"Product files\")"
+    note "https://$HOST/ is the login page of each application that wrote a product file in $APPS"
     note "Next: install the applications you want (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, Cisco STM, each optional) with their own"
     note "deploy/install.sh (each one's README.md): this host now has every Debian package they need"
 }
