@@ -98,8 +98,6 @@ ROOT = "/cisco-apps"  # the administration pages' path
 # __Host-: Secure, Path=/ and no Domain, so no other host (or the plain-HTTP side of this one) can plant a session
 # cookie in the browser. Path=/ also brings it to the applications.
 COOKIE = "__Host-cisco-apps"
-LAST_COOKIE = "__Host-cisco-apps-last"  # the application last opened, chosen again on the login page
-LAST_SECONDS = 365 * 86400
 HTTPS_HEADER = "x-cisco-apps-https"
 SMALL_BODY = 16 * 1024  # forms other than a settings page's or the setup wizard's CUCM step
 MAX_UPLOAD = max(SETTINGS_BODY, SETUP_BODY)
@@ -502,28 +500,19 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
 
     # ----- the login page --------------------------------------------------------------
 
-    def _chosen(self, *keys: str | None) -> Product:
-        """The application the login page opens: the first of `keys` that is one, else the first one that shares this
-        login."""
-        menu = access.navigation(self.state)
-        by_key = {p.key: p for p in menu}
+    def _chosen(self, key: str | None) -> Product:
+        """The application asked for; Cisco Apps Administration when it is none, or no longer one: the server's address
+        alone always chooses it."""
+        by_key = {p.key: p for p in access.navigation(self.state)}
         if self.ccmadmin_url:
             by_key[access.CCMADMIN] = Product(key=access.CCMADMIN, name=access.CCMADMIN_NAME, url="")
-        found = next((by_key[k] for k in keys if k in by_key), None)
-        return found or next(p for p in menu if p.shared_login)
+        return by_key.get(key or "", OWN_PAGES)
 
     def _open(self, app: Product) -> Response:
         """To the application (its home page, or its own login page)."""
         if app.key == access.CCMADMIN:
             return RedirectResponse(self.ccmadmin_url, status_code=303, headers=self._headers)
-        return self._remember(self._goto(app.url), app)
-
-    @staticmethod
-    def _remember(response: Response, app: Product) -> Response:
-        """The next login page has this application chosen."""
-        response.set_cookie(LAST_COOKIE, app.key, max_age=LAST_SECONDS, path="/", secure=True, httponly=True,
-                            samesite="strict")
-        return response
+        return self._goto(app.url)
 
     def _login_page(self, app: Product, status: int = 200, *, error: str = "", notice: str = "", username: str = "",
                     ) -> Response:
@@ -531,9 +520,8 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
             notice = OWN_LOGIN.format(name=app.name)
         page = self._env.get_template("login.html").render(
             **{**self._common(), "app": app.key, "app_name": app.name},
-            session=None, notices=[app.notice] if app.notice else [], error=error, notice=notice, username=username,
+            session=None, about=app.notice, error=error, notice=notice, username=username,
             own_login=[p.name for p in self.state.installed.products() if not p.shared_login],
-            user_failures=USER_FAILURES,
         )
         return HTMLResponse(page, status_code=status, headers=self._headers)
 
@@ -583,7 +571,7 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
 
     def _login_shown(self, request: Request) -> Response:
         """GET /: the login page, or, logged in, the application."""
-        app = self._chosen(request.query_params.get("app"), request.cookies.get(LAST_COOKIE))
+        app = self._chosen(request.query_params.get("app"))
         cookie = request.cookies.get(COOKIE)
         expired = request.query_params.get("expired") == "1"
         left = self.state.sessions.peek(cookie)
@@ -672,7 +660,7 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
                 via = ", ".join(_admin_values(admin, "group"))
                 log.info("login %s (%s, %s, %s) from %s, to %s", admin.userid, admin.kind, via, admin.check, ip, app.key)
                 if app.key == OWN and await self._installation_of(admin.userid):
-                    response = self._remember(self._redirect(STATUS_PATH), app)
+                    response = self._redirect(STATUS_PATH)
                 else:
                     response = self._open(app)
                 response.set_cookie(COOKIE, session.id, path="/", secure=True, httponly=True, samesite="strict")
@@ -769,7 +757,7 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
         target = request.query_params.get("to", "")
         if target in RELATED:
             return self._redirect(RELATED[target])
-        return self._open(self._chosen(target, OWN))
+        return self._open(self._chosen(target))
 
     # ----- forms and long operations ---------------------------------------------------
 

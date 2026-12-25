@@ -21,7 +21,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-OWN_PAGES = Product(key=OWN, name="Cisco Apps Administration", url="/cisco-apps/about", shared_login=True)
+OWN_PAGES = Product(key=OWN, name="Cisco Apps Administration", url="/cisco-apps/about", shared_login=True,
+                    notice="Cisco Apps gives the applications of this server one login and one CUCM configuration, "
+                           "and installs them.")
 
 CCMADMIN = "ccmadmin"  # Cisco Unified CM Administration, in the Navigation menu
 CCMADMIN_NAME = "Cisco Unified CM Administration"

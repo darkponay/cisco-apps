@@ -66,7 +66,7 @@ listed (in "Navigation", on "Installed Applications") while its file is there: a
 | `name` | required | The application's full name, as the list shows it (up to 100 characters). |
 | `url` | required | Its link: a path of this host, e.g. `/pdm/about` (as CUCM's link opens its administration's home page, through its login page). |
 | `order` | optional | Its place in the list, 0 to 9999 (default 100); then by name. |
-| `notice` | optional | What it is, in a few words (up to 2000 characters, one line). |
+| `notice` | optional | What it is, in one short sentence: the first line under the login page's fields. Its About page says the same. |
 | `shared_login` | optional | `true`: it uses the shared login (level 6). Without it, it has its own login page. Written by its installer, once its code does. |
 | `cucm_password` | optional | `true`: it may read the CUCM account and its password (it needs CUCM for its own work). |
 | `cucm_certificate` | optional | `true`: it may say that CUCM's certificate was renewed. |

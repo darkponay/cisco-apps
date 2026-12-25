@@ -84,7 +84,7 @@ IMAGES_DIR = "cucm"  # in the page's folder: /var/www/cisco-apps/cucm/, served a
 # The page's template and style sheet, and the presets.
 SHARE = ROOT / "share"
 # The last line of CUCM's root page's second box.
-IMAGES_NOTICE = "The Cisco images on these pages come from the CUCM publisher's own theme files."
+IMAGES_NOTICE = "Not Cisco products. The Cisco images come from the CUCM publisher."
 
 # CUCM's images: name kept -> path on the publisher (port 8443, but ROOT_IMAGES on port 443). The
 # names the applications' pages use (Cisco PDM's and Cisco UMB's /<app>/static/cucm/<name>).

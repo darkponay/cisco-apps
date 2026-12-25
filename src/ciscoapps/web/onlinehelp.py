@@ -25,6 +25,7 @@ from starlette.responses import HTMLResponse, Response
 
 import ciscoapps
 from ciscoapps.plural import plural
+from ciscoapps.web.access import OWN_PAGES
 from ciscoapps.web.sessions import API_USER_FAILURES, IP_FAILURES, USER_FAILURES
 
 if TYPE_CHECKING:
@@ -139,6 +140,7 @@ class HelpPages:
             "about.html",
             session,
             title=APP_TITLE,
+            about=OWN_PAGES.notice,
             version=ciscoapps.__version__,
             system=system(),
             python=platform.python_version(),

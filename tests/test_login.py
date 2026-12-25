@@ -3,13 +3,14 @@
 import asyncio
 import re
 import time
+from pathlib import Path
 
 import httpx
 import pytest
 
 from ciscoapps.cucm import admins as admins_module
 from ciscoapps.web import sessions
-from ciscoapps.web.views import COOKIE, LAST_COOKIE, AdminViews, public_origin
+from ciscoapps.web.views import COOKIE, AdminViews, public_origin
 from tests.fakes import (
     API_PASSWORD,
     API_USER,
@@ -35,14 +36,15 @@ def selected(response):
 def test_the_login_page_is_cucms_with_the_application_chosen_in_navigation(web):
     page = web.browser.get("/")
     assert page.status_code == 200
-    # The first application that shares the login, at first; its name in the title, the header and the band.
-    assert selected(page) == "cisco-pdm" and page.text.count("Cisco PDM Administration") == 4
+    # The server's address alone: Cisco Apps Administration; its name in the title, the header, the menu and the band.
+    assert selected(page) == "cisco-apps" and page.text.count("Cisco Apps Administration") == 4
     assert re.findall(r'<option value="([^"]+)"', page.text) == ["cisco-pdm", "cisco-clm", "cisco-old", "cisco-apps",
                                                                  "ccmadmin"]
-    assert "Phone directories." in page.text and "Cisco Old Administration still has its own login page" in text_of(page)
+    assert "One login opens all the applications of this server, except Cisco Old Administration." in text_of(page)
+    assert "Phone directories." not in page.text and "Phone directories." in web.browser.get("/?app=cisco-pdm").text
     chosen = web.browser.get("/?app=cisco-clm")
     assert selected(chosen) == "cisco-clm" and "<title>Cisco CLM Administration</title>" in chosen.text
-    assert selected(web.browser.get("/?app=nothing")) == "cisco-pdm"
+    assert selected(web.browser.get("/?app=nothing")) == "cisco-apps"
     csp = page.headers["content-security-policy"]
     assert "frame-ancestors 'none'" in csp and f"form-action 'self' https://{PUBLISHER}:8443;" in csp
     assert page.headers["cache-control"] == "no-store" and "<script" not in page.text and "style=" not in page.text
@@ -64,17 +66,19 @@ def test_login_opens_the_application_chosen(web, app, url):
     cookies = response.headers.get_list("set-cookie")
     session = next(c for c in cookies if c.startswith(COOKIE + "="))
     assert "Secure" in session and "HttpOnly" in session and "SameSite=strict" in session and "Path=/;" in session
-    assert any(c.startswith(f"{LAST_COOKIE}={app};") for c in cookies)
-    # Logged in: the server's address opens the application last opened, or the one asked for.
-    assert web.browser.get("/").headers["location"] == SITE + url
+    assert len(cookies) == 1
+    # Logged in: the server's address opens Cisco Apps Administration, or the application asked for.
+    assert web.browser.get("/").headers["location"] == SITE + "/cisco-apps/about"
     assert web.browser.get("/?app=cisco-clm").headers["location"] == SITE + "/clm/ui/about"
     assert web.browser.get("/cisco-apps/about").status_code == 200
 
 
-def test_the_application_last_opened_is_chosen_again(web):
+def test_the_servers_address_always_chooses_cisco_apps(web):
+    """Whatever was opened before, and whatever an older version remembered in the browser."""
     web.login(app="cisco-clm")
     web.post("/cisco-apps/logout")
-    assert selected(web.browser.get("/")) == "cisco-clm"
+    web.browser.cookies.set("__Host-cisco-apps-last", "cisco-clm")
+    assert selected(web.browser.get("/")) == "cisco-apps"
 
 
 def test_go_shows_the_applications_login_page_and_sends_nothing_to_cucm(web):
@@ -265,9 +269,21 @@ def test_a_monitoring_check_gets_the_login_page(web):
     assert head.status_code == 200 and head.text == ""
 
 
-def test_what_the_application_is_not_is_said_once(web):
-    write_products(web.installed.folder, {
-        "cisco-pdm": 'name = "PDM"\nurl = "/pdm/"\nnotice = "PDM. It is not a Cisco product."\n'})
+def test_the_texts_are_short_and_the_same_for_every_application(web):
+    """Under the login's fields: what the application is, in one sentence (also on its About page), then the same lines for
+    all. The online help says the rest."""
+    web.installed.presets = Path(__file__).resolve().parents[1] / "share" / "products"
+    keys = [path.stem for path in sorted(web.installed.presets.glob("*.toml"))]
+    assert len(keys) >= 5
+    write_products(web.installed.folder, {key: "shared_login = true\n" for key in keys})
     web.clock[0] += 60
-    for app in ("cisco-pdm", "cisco-apps"):
-        assert text_of(web.browser.get(f"/?app={app}")).lower().count("not a cisco product") == 1, app
+    others = set()
+    for key in ("cisco-apps", *keys):
+        page = web.browser.get(f"/?app={key}")
+        assert selected(page) == key
+        texts = re.findall(r"<p>(.*?)</p>", page.text[page.text.index('<div class="login-text">'):], re.DOTALL)
+        name = "Cisco Apps" if key == "cisco-apps" else "Cisco " + key.removeprefix("cisco-").upper()
+        assert texts[0].startswith(name + " ") and texts[0].endswith(".") and texts[0].count(". ") == 0
+        assert len(texts[0]) < 120 and len(texts) == 4
+        others.add(tuple(texts[1:]))
+    assert len(others) == 1 and others.pop()[-1] == "Not a Cisco product. The Cisco images come from the CUCM publisher."

@@ -3,4 +3,4 @@
 name = "Cisco SIP Trunk Manager"
 url = "/stm/about"
 order = 50
-notice = "Cisco STM registers SIP trunks to telephone providers and hands each one to this CUCM cluster as a SIP trunk of its own. It is not a Cisco product."
+notice = "Cisco STM registers SIP trunks to telephone providers and connects them to CUCM."

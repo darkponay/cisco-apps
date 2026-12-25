@@ -41,17 +41,16 @@
   {% with flash = [("warning", notice)] %}{% include "_status.html" %}{% endwith %}
   {% endif %}
   <div class="login-text">
-    <p>Log in with your CUCM administration account, the same as for Cisco Unified CM Administration. You log in once for the applications of this server
-      {%- if own_login %}; {{ own_login|join(", ") }} still {{ plural("has its own login page", "have their own login pages", own_login|length) }}{% endif %}.</p>
-    <p>The password is checked only once, by Cisco Unified Communications Manager; it is neither saved nor kept here.</p>
-    <p>After {{ user_failures }} refused passwords, this server stops trying the account for 30 minutes, so that CUCM does not lock it (CUCM locks an account after 5 failures in 30 minutes). If CUCM requires a password change, make it first in Cisco Unified CM Administration.</p>
+    {#- Two or three short lines, the same for every application but the first (its notice, also on its About page): the
+        online help says the rest. -#}
+    {%- if about %}
+    <p>{{ about }}</p>
+    {%- endif %}
+    <p>Log in with your Cisco Unified CM Administration account. One login opens all the applications of this server
+      {%- if own_login %}, except {{ own_login|join(", ") }}{% endif %}.</p>
     {#- Recovery: the setup wizard, opened by a code only someone on the server can get. #}
-    <p>Nobody can log in any more (for example after the password of the AXL account was changed)? Open
-      <a href="{{ base }}/setup">the setup</a> with a code given on the server by “sudo -u cisco-apps cisco-apps setup-code”.</p>
-    {%- for text in notices %}
-    <p>{{ text }}</p>
-    {%- endfor %}
-    <p>{% if not notices %}Not a Cisco product. {% endif %}The Cisco images on these pages come from the CUCM publisher's own theme files.</p>
+    <p>Nobody can log in any more? Open <a href="{{ base }}/setup">the setup</a> with the code given on the server by “sudo -u cisco-apps cisco-apps setup-code”.</p>
+    <p>Not a Cisco product. The Cisco images come from the CUCM publisher.</p>
   </div>
 </main>
 </body>

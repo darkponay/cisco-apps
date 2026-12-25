@@ -36,18 +36,11 @@ def _load():
 cau = _load()
 read_product = cau.sys.modules["ciscoapps.products"].read_product
 
-PDM_NOTICE = ("Cisco PDM gives the Cisco IP phones of this CUCM cluster their directories: a directory for each line, "
-              "and additional directories. It is not a Cisco product.")
-UMB_NOTICE = ("Cisco UMB delivers the voice messages of Cisco Unity Connection to the users' Stalwart mailboxes "
-              "(Single Inbox), and sends the WAV files they email to voicemail as voice messages. It is not a Cisco "
-              "product.")
-PRC_NOTICE = ("Cisco PRC shows the screens of this CUCM cluster's Cisco IP phones and presses their keys from the web, "
-              "through the phones' own XML API. It is not a Cisco product.")
-CLM_NOTICE = ("Cisco CLM keeps the certificates of this collaboration environment's Cisco servers valid: it renews them with "
-              "Let's Encrypt or an internal certificate authority, installs them, and puts them in service. It is not a "
-              "Cisco product.")
-STM_NOTICE = ("Cisco STM registers SIP trunks to telephone providers and hands each one to this CUCM cluster as a SIP trunk "
-              "of its own. It is not a Cisco product.")
+PDM_NOTICE = "Cisco PDM gives Cisco IP phones their line directories and additional directories."
+UMB_NOTICE = "Cisco UMB synchronizes voice messages between Cisco Unity Connection and the users' Stalwart mailboxes."
+PRC_NOTICE = "Cisco PRC shows the screen of Cisco IP phones and presses their keys, from the web."
+CLM_NOTICE = "Cisco CLM renews the certificates of Cisco Unified Communications servers and puts them in service."
+STM_NOTICE = "Cisco STM registers SIP trunks to telephone providers and connects them to CUCM."
 # What the applications' installers write: a comment, the entry is cisco-apps' preset.
 PDM = "# Cisco PDM on the host's root page (cisco-apps' preset). Written by Cisco PDM's deploy/install.sh.\n"
 UMB = "# Cisco UMB on the host's root page (cisco-apps' preset). Written by Cisco UMB's deploy/install.sh.\n"
@@ -128,7 +121,7 @@ def test_one_application_is_listed_from_its_preset(dirs):
 <div class="root-content">
   <div class="root-content-header">Notice</div>
   <p>{PDM_NOTICE}</p>
-  <p>The Cisco images on these pages come from the CUCM publisher&#x27;s own theme files.</p>
+  <p>Not Cisco products. The Cisco images come from the CUCM publisher.</p>
 </div>
 </body>
 </html>

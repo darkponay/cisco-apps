@@ -3,4 +3,4 @@
 name = "Cisco Unified Messaging Bridge"
 url = "/umb/about"
 order = 20
-notice = "Cisco UMB delivers the voice messages of Cisco Unity Connection to the users' Stalwart mailboxes (Single Inbox), and sends the WAV files they email to voicemail as voice messages. It is not a Cisco product."
+notice = "Cisco UMB synchronizes voice messages between Cisco Unity Connection and the users' Stalwart mailboxes."

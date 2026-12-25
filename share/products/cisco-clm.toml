@@ -3,5 +3,5 @@
 name = "Cisco Certificate Lifecycle Manager"
 url = "/clm/about"
 order = 40
-notice = "Cisco CLM keeps the certificates of this collaboration environment's Cisco servers valid: it renews them with Let's Encrypt or an internal certificate authority, installs them, and puts them in service. It is not a Cisco product."
+notice = "Cisco CLM renews the certificates of Cisco Unified Communications servers and puts them in service."
 cucm_certificate = true
