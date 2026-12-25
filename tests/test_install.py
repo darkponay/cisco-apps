@@ -263,13 +263,17 @@ def test_a_dry_run_over_an_earlier_clone_says_it_and_goes_on(tmp_path):
 # ----- level 3: the Debian packages, and the code from the public repository ------------------
 
 LEVEL_3 = ("python3", "python3-venv", "apache2", "ssl-cert", "git", "ca-certificates", "curl", "sudo")
+# Level 5: what compiles Cisco STM's Asterisk.
+LEVEL_5 = ("build-essential", "pkg-config", "patch", "bzip2", "libedit-dev", "libjansson-dev", "libsqlite3-dev",
+           "libssl-dev", "libsrtp2-dev", "libxml2-dev", "uuid-dev")
+PACKAGES = LEVEL_3 + LEVEL_5
 
 
-def test_the_packages_are_level_3s():
-    """The applications' installers install no package: cisco-apps installs every one of level 3."""
+def test_the_packages_are_level_3s_and_5s():
+    """The applications' installers install no package: cisco-apps installs every one of levels 3 and 5."""
     script = INSTALL.read_text(encoding="utf-8")
-    assert f"\nPACKAGES=({' '.join(LEVEL_3)})\n" in script
-    assert cau.LEVEL >= 3
+    assert tuple(re.search(r"\nPACKAGES=\(([^)]*)\)\n", script).group(1).split()) == PACKAGES
+    assert cau.LEVEL >= 5
 
 
 @needs_bash
@@ -279,23 +283,23 @@ def test_every_package_is_installed_whichever_way_the_code_comes(tmp_path, sourc
     # A system with none of them: dpkg-query finds none.
     result = bash(tmp_path, f"DRY_RUN=1; FROM={source}; dpkg-query() {{ return 1; }}; packages")
     assert result.returncode == 0, result.stderr
-    assert f"to install: {' '.join(LEVEL_3)}\n" in result.stdout
-    assert ("would run: env DEBIAN_FRONTEND=noninteractive apt-get install -y " + " ".join(LEVEL_3) + "\n"
+    assert f"to install: {' '.join(PACKAGES)}\n" in result.stdout
+    assert ("would run: env DEBIAN_FRONTEND=noninteractive apt-get install -y " + " ".join(PACKAGES) + "\n"
             in result.stdout)
     # A system with all of them: nothing to install.
     result = bash(tmp_path, f"DRY_RUN=1; FROM={source}; dpkg-query() {{ printf 'install ok installed'; }}; packages")
     assert result.returncode == 0, result.stderr
-    assert f"already installed: {' '.join(LEVEL_3)}\n" in result.stdout and "apt-get" not in result.stdout
+    assert f"already installed: {' '.join(PACKAGES)}\n" in result.stdout and "apt-get" not in result.stdout
 
 
 @needs_bash
-@pytest.mark.parametrize("installed", [(), ("git",), tuple(p for p in LEVEL_3 if p != "sudo")])
+@pytest.mark.parametrize("installed", [(), ("git",), tuple(p for p in PACKAGES if p != "sudo")])
 def test_only_the_missing_packages_are_installed(tmp_path, installed):
     have = " ".join(installed)
     result = bash(tmp_path, f'DRY_RUN=1; dpkg-query() {{ case " {have} " in *" ${{!#}} "*) printf "install ok installed";; '
                             f'*) return 1;; esac; }}; packages')
     assert result.returncode == 0, result.stderr
-    missing = " ".join(p for p in LEVEL_3 if p not in installed)
+    missing = " ".join(p for p in PACKAGES if p not in installed)
     assert f"to install: {missing}\n" in result.stdout
 
 
@@ -532,6 +536,7 @@ OWN_NAMES = {
     "svc-ssl.d/cisco-umb-ssl.conf": proxy("/umb/", "cisco-umb", "http://cisco-umb/ui/"),
     "svc-ssl.d/cisco-prc-ssl.conf": "ProxyPass /prc/static/cucm/ !\n" + proxy("/prc/", "cisco-prc", "http://cisco-prc/ui/"),
     "svc-ssl.d/cisco-clm-ssl.conf": "ProxyPass /clm/static/cucm/ !\n" + proxy("/clm/", "cisco-clm", "http://cisco-clm/ui/"),
+    "svc-ssl.d/cisco-stm-ssl.conf": "ProxyPass /stm/static/cucm/ !\n" + proxy("/stm/", "cisco-stm", "http://cisco-stm/ui/"),
 }
 
 
@@ -541,7 +546,7 @@ OWN_NAMES = {
     [
         # No application yet.
         {},
-        # The four applications as shipped.
+        # The five applications as shipped.
         OWN_NAMES,
         # One application giving the same URL twice, with its one socket.
         {"svc-ssl.d/cisco-pdm-ssl.conf": proxy("/pdm/", "cisco-pdm", "http://cisco-pdm/ui/")

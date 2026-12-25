@@ -1,6 +1,6 @@
 # Cisco Apps
 
-cisco-apps: the foundation of a host of Cisco applications, and its root page, `https://<host>/`, a copy of CUCM's own root page that lists the applications installed on that host (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM and the ones to come).
+cisco-apps: the foundation of a host of Cisco applications, and its root page, `https://<host>/`, a copy of CUCM's own root page that lists the applications installed on that host (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, Cisco STM and the ones to come).
 
 cisco-apps is installed first, and every application requires it: it installs every Debian package
 the applications need (their installers install none) and sets up their prerequisites (Apache, its
@@ -8,7 +8,8 @@ modules, the host's two sites and their `.d` folders, Python, CUCM's images), so
 application's installer adds only its own pieces (see "For applications"). The applications are
 optional and independent of each other: each one is installed after cisco-apps, from its own public
 repository, with its own `deploy/install.sh` (Cisco PDM: `https://github.com/darkponay/cisco-pdm`;
-Cisco UMB: `.../cisco-umb`; Cisco PRC: `.../cisco-prc`; Cisco CLM: `.../cisco-clm`).
+Cisco UMB: `.../cisco-umb`; Cisco PRC: `.../cisco-prc`; Cisco CLM: `.../cisco-clm`; Cisco STM:
+`.../cisco-stm`).
 
 CUCM's `https://<publisher>/` lists its "Installed Applications", each a link to its own pages, and a
 Notice. This page does the same for the host's applications. Each application's installer writes one
@@ -16,7 +17,8 @@ product file, `/etc/cisco-apps.d/<application>.toml`, and runs `cisco-apps-updat
 page. The page is static: Apache serves it whatever runs on the host, and it lists an application
 whether its service is up or not.
 
-> Status: in use. Cisco PDM, Cisco UMB and Cisco PRC require level 3, Cisco CLM level 4.
+> Status: in use. Cisco PDM, Cisco UMB and Cisco PRC require level 3, Cisco CLM level 4,
+> Cisco STM level 5.
 
 ## How the page is made
 
@@ -53,8 +55,9 @@ own).
 cisco-apps knows its applications: `share/products/` holds a preset for Cisco PDM (`cisco-pdm.toml`:
 "Cisco Phone Directories Manager", `/pdm/about`, order 10), Cisco UMB (`cisco-umb.toml`: "Cisco
 Unified Messaging Bridge", `/umb/about`, order 20), from level 2, Cisco PRC (`cisco-prc.toml`: "Cisco
-Phone Remote Control", `/prc/about`, order 30) and, from level 4, Cisco CLM (`cisco-clm.toml`: "Cisco
-Certificate Lifecycle Manager", `/clm/about`, order 40), with their notices. Their product files then need no
+Phone Remote Control", `/prc/about`, order 30), from level 4, Cisco CLM (`cisco-clm.toml`: "Cisco
+Certificate Lifecycle Manager", `/clm/about`, order 40) and, from level 5, Cisco STM (`cisco-stm.toml`:
+"Cisco SIP Trunk Manager", `/stm/about`, order 50), with their notices. Their product files then need no
 key; a key they set wins over the preset's. Cisco PDM's, for example:
 
 ```toml
@@ -122,6 +125,11 @@ installer then installs no package at all:
 **Level 4** (cisco-apps 0.4.0): level 3, and Cisco CLM's preset, `share/products/cisco-clm.toml`. Cisco
 CLM needs no Debian package and no image that level 3 lacks: its installer requires level 4 for its
 entry on the page, as Cisco PRC's does level 2.
+
+**Level 5** (cisco-apps 0.5.0): level 4, Cisco STM's preset, `share/products/cisco-stm.toml`, and the
+Debian packages Cisco STM's installer compiles Asterisk with (Debian 13 has no `asterisk` package):
+`build-essential`, `pkg-config`, `patch`, `bzip2`, `libedit-dev`, `libjansson-dev`, `libsqlite3-dev`,
+`libssl-dev`, `libsrtp2-dev`, `libxml2-dev` and `uuid-dev`. They take about 400 MB.
 
 An application's installer:
 
@@ -252,11 +260,11 @@ not have its own host name).
 cisco-apps-update               # fetch the missing CUCM images, rebuild the page (as root: installers run it)
 cisco-apps-update --images      # fetch all of CUCM's images again, rebuild the page
 cisco-apps-update --check       # check the product files and images, say what the page would list; writes nothing
-cisco-apps-update --require 4   # exit 0 if this cisco-apps gives level 4 or later (for installers)
+cisco-apps-update --require 5   # exit 0 if this cisco-apps gives level 5 or later (for installers)
 cisco-apps-update --site        # svc: the host's Apache sites (for installers)
 cisco-apps-update --host        # svc.example.net
 cisco-apps-update --probe NAME  # "trusted" or "untrusted", then the SHA-256 of NAME's certificate (port 8443)
-cisco-apps-update --version     # cisco-apps 0.4.0 (level 4)
+cisco-apps-update --version     # cisco-apps 0.5.0 (level 5)
 ```
 
 ## Development

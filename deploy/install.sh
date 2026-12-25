@@ -3,7 +3,7 @@
 #
 #   bash deploy/install.sh [--dry-run] [--host svc.example.net] [--publisher cucm-pub.example.net] [--repo URL]
 #
-# cisco-apps comes first, before any application (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, each optional): it
+# cisco-apps comes first, before any application (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, Cisco STM, each optional): it
 # installs every Debian package the applications need (git, curl, sudo...: their installers install
 # none), sets up their prerequisites (Apache, its modules, the host's two sites and their .d folders,
 # Python, CUCM's images), and the root page that lists them. Each application's installer checks it
@@ -46,7 +46,7 @@ SITE=""                                  # the host's sites: $SITE (80) and $SIT
                                          # its first label (svc.example.net: svc); set by find_host
 EXAMPLE_HOST_RE='svc\.example\.net'      # the host name written in deploy/apache/*.conf
 EXAMPLE_SITE_RE='\bsvc\b'                # and its sites' name, there too (svc.d/, svc-ssl.conf...)
-# The applications' Debian packages (README.md, "For applications": level 3), all of them, however
+# The applications' Debian packages (README.md, "For applications": levels 3 and 5), all of them, however
 # this script is run: the applications' installers install none. ssl-cert: Debian's self-signed
 # certificate for this host's name, until a real one. git: every application (cisco-apps too) is
 # installed and upgraded by cloning its public GitHub repository. ca-certificates: HTTPS to GitHub,
@@ -54,7 +54,10 @@ EXAMPLE_SITE_RE='\bsvc\b'                # and its sites' name, there too (svc.d
 # checks the READMEs give. sudo: the "sudo -u <app> <app> ..." commands the applications print and
 # document (their command line names the actor from SUDO_USER); Debian's sudo lets the members of
 # group sudo become root, and this script adds nobody to it.
-PACKAGES=(python3 python3-venv apache2 ssl-cert git ca-certificates curl sudo)
+# From build-essential on (level 5): the compiler and the libraries Cisco STM's Asterisk is built with.
+PACKAGES=(python3 python3-venv apache2 ssl-cert git ca-certificates curl sudo
+          build-essential pkg-config patch bzip2 libedit-dev libjansson-dev libsqlite3-dev
+          libssl-dev libsrtp2-dev libxml2-dev uuid-dev)
 # setenvif: on by default in Debian; the applications' snippets mark requests with it
 # (SetEnvIf ... no_query_log).
 MODULES=(alias headers proxy proxy_http setenvif ssl)
@@ -625,7 +628,7 @@ main() {
     page
     say "Done"
     note "https://$HOST/ lists each application that wrote a product file in $APPS (README.md, \"Product files\")"
-    note "Next: install the applications you want (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, each optional) with their own"
+    note "Next: install the applications you want (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, Cisco STM, each optional) with their own"
     note "deploy/install.sh (each one's README.md): this host now has every Debian package they need"
 }
 
