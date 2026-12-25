@@ -41,15 +41,13 @@
   {% with flash = [("warning", notice)] %}{% include "_status.html" %}{% endwith %}
   {% endif %}
   <div class="login-text">
-    {#- Two or three short lines, the same for every application but the first (its notice, also on its About page): the
-        online help says the rest. -#}
+    {#- Three short lines, the same for every application but the first (its notice, also on its About page): the online
+        help and README.md say the rest (when nobody can log in any more: cisco-apps setup-code). -#}
     {%- if about %}
     <p>{{ about }}</p>
     {%- endif %}
     <p>Log in with your Cisco Unified CM Administration account. One login opens all the applications of this server
       {%- if own_login %}, except {{ own_login|join(", ") }}{% endif %}.</p>
-    {#- Recovery: the setup wizard, opened by a code only someone on the server can get. #}
-    <p>Nobody can log in any more? Open <a href="{{ base }}/setup">the setup</a> with the code given on the server by “sudo -u cisco-apps cisco-apps setup-code”.</p>
     <p>Not a Cisco product. The Cisco images come from the CUCM publisher.</p>
   </div>
 </main>

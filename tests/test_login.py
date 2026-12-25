@@ -284,6 +284,6 @@ def test_the_texts_are_short_and_the_same_for_every_application(web):
         texts = re.findall(r"<p>(.*?)</p>", page.text[page.text.index('<div class="login-text">'):], re.DOTALL)
         name = "Cisco Apps" if key == "cisco-apps" else "Cisco " + key.removeprefix("cisco-").upper()
         assert texts[0].startswith(name + " ") and texts[0].endswith(".") and texts[0].count(". ") == 0
-        assert len(texts[0]) < 120 and len(texts) == 4
+        assert len(texts[0]) < 120 and len(texts) == 3
         others.add(tuple(texts[1:]))
     assert len(others) == 1 and others.pop()[-1] == "Not a Cisco product. The Cisco images come from the CUCM publisher."

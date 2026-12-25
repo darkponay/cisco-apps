@@ -53,7 +53,8 @@ Then the setup wizard asks for this account, once (see "Install on Debian 13").
   leaves the field empty): a pasted one is the only one trusted, and a renewal by another tool would then stop every
   application. When Cisco CLM renews it, it tells cisco-apps: the new one is then trusted too.
 - **When nobody can log in any more** (the account's password changed in CUCM, say), on the server:
-  `sudo -u cisco-apps cisco-apps setup-code` prints a one-time code that opens the wizard again, with the present settings.
+  `sudo -u cisco-apps cisco-apps setup-code` prints a one-time code that opens the wizard again,
+  with the present settings, and the address to open.
 
 ## Product files
 
