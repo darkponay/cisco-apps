@@ -1,11 +1,11 @@
 """The pages, as a browser behind Apache sees them. FakeCiscoApps, of Cisco Apps' library, answers in the place of Cisco
 Apps' login: these tests need no server and no CUCM."""
 
-import re
 from pathlib import Path
 
 import pytest
 from ciscoapps_client import COOKIE
+from ciscoapps_client.reading import read
 from ciscoapps_client.testing import FakeCiscoApps
 from starlette.testclient import TestClient
 
@@ -39,12 +39,6 @@ def log_in(browser, fake):
     browser.cookies.set(COOKIE, fake.log_in("bjones", "Bob Jones"))
 
 
-def form_of(page):
-    """The hidden fields of the page's own form (Logout, in the header, has one too)."""
-    form = page.text.split('id="pageform"', 1)[1]
-    return dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]+)">', form))
-
-
 def test_without_a_session_every_page_leads_to_the_login_page(browser):
     for path in ("/ui/about", "/ui/greeting"):
         page = browser.get(path)
@@ -58,34 +52,36 @@ def test_nothing_is_shown_over_plain_http(browser, fake):
 
 def test_the_about_page(browser, fake):
     log_in(browser, fake)
-    page = browser.get("/ui/about")
-    assert page.status_code == 200 and "Bob Jones" in page.text and "Greeting: not set yet" in page.text
+    answer = browser.get("/ui/about")
+    page = read(answer)  # the page as its reader sees it: its title, its menus, its buttons, its fields
+    assert answer.status_code == 200 and "Greeting: not set yet" in answer.text and page.toolbar == []
+    assert list(page.menus) == ["System", "Help"]
+    assert [word for word, _ in page.menus["Help"]] == ["Contents", "This Page", "About"]
 
 
 def test_a_greeting_is_saved_and_shown(browser, fake, state):
     log_in(browser, fake)
-    fields = {**form_of(browser.get("/ui/greeting")), "greeting": "  Good <b>morning</b> ", "action": "save"}
-    answer = browser.post("/ui/greeting/save", data=fields, headers=ORIGIN)
-    assert (answer.status_code, answer.headers["location"]) == (303, f"{SITE}/ui/greeting")
-    page = browser.get("/ui/greeting")
-    assert "Update successful" in page.text and 'value="Good &lt;b&gt;morning&lt;/b&gt;"' in page.text
+    page = read(browser.get("/ui/greeting"))
+    assert page.title == "Greeting Configuration" and page.toolbar == page.bottom == ["Save"]
+    assert page.press(browser, "Save", headers=ORIGIN, greeting="  Good <b>morning</b> ").status_code == 303  # to the same page
+    shown = read(browser.get("/ui/greeting"))
+    assert shown.status == [("info", "Update successful")] and shown.values == {"Greeting": "Good <b>morning</b>"}
     assert (state.store.greeting().text, state.store.greeting().set_by) == ("Good <b>morning</b>", "bjones")
-    # The same page sent again (a second click): nothing is done.
-    again = browser.post("/ui/greeting/save", data={**fields, "greeting": "Twice"}, headers=ORIGIN)
-    assert again.status_code == 303 and state.store.greeting().text == "Good <b>morning</b>"
+    # The first page sent again (a second click): nothing is done.
+    page.press(browser, "Save", headers=ORIGIN, greeting="Twice")
+    assert "already sent" in read(browser.get("/ui/greeting")).status[0][1]
+    assert state.store.greeting().text == "Good <b>morning</b>"
     # A new page, saved as it is.
-    browser.post("/ui/greeting/save", data={**fields, **form_of(browser.get("/ui/greeting"))}, headers=ORIGIN)
-    assert "No changes were specified" in browser.get("/ui/greeting").text
+    read(browser.get("/ui/greeting")).press(browser, "Save", headers=ORIGIN)
+    assert read(browser.get("/ui/greeting")).status == [("info", "No changes were specified")]
 
 
 def test_a_greeting_that_cannot_be_used_is_shown_again_with_the_reason(browser, fake, state):
     log_in(browser, fake)
     for text, reason in (("", "Greeting - is Required."), ("x" * 101, "Greeting cannot contain more than 100 characters.")):
-        fields = {**form_of(browser.get("/ui/greeting")), "greeting": text}
-        page = browser.post("/ui/greeting/save", data=fields, headers=ORIGIN)
-        assert page.status_code == 200 and f'value="{text}"' in page.text
-        assert f"<td>Update failed. {reason}" in page.text  # in the Status box, and again under the field
-        assert f'id="greeting-problem">{reason}' in page.text
+        page = read(browser.get("/ui/greeting")).press(browser, "Save", headers=ORIGIN, greeting=text)
+        assert page.status_code == 200 and page.values == {"Greeting": text} and page.focus == "greeting"
+        assert page.status[0][1].startswith(f"Update failed. {reason}") and page.problems["greeting"].startswith(reason)
     assert state.store.greeting() is None
 
 
@@ -94,9 +90,18 @@ def test_a_greeting_that_cannot_be_used_is_shown_again_with_the_reason(browser, 
 ])
 def test_a_form_that_is_not_ours_is_refused(browser, fake, state, change, headers):
     log_in(browser, fake)
-    fields = {**form_of(browser.get("/ui/greeting")), "greeting": "Good morning", **change}
+    _method, _address, fields = read(browser.get("/ui/greeting")).form()  # its fields, the hidden ones too
+    fields = {**dict(fields), "greeting": "Good morning", **change}
     assert browser.post("/ui/greeting/save", data=fields, headers=headers).status_code == 403
     assert state.store.greeting() is None
+
+
+def test_the_online_help(browser, fake):
+    log_in(browser, fake)
+    for path in ("/ui/help/", "/ui/help/greeting", "/ui/help/troubleshooting"):
+        assert browser.get(path).status_code == 200
+    assert "This is a required field." in browser.get("/ui/help/greeting").text  # from the description of the field
+    assert browser.get("/ui/help/another").status_code == 404
 
 
 def test_health_answers_with_and_without_cisco_apps(state, browser, fake):

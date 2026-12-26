@@ -1,0 +1,31 @@
+{% extends "ciscoapps/page.html" %}
+{#- The page after the login, which Help > About opens again, as CUCM's: an empty title bar, no toolbar, an empty line, the
+    band with what is installed, the previous login, then what the application is.
+    `facts`: the lines of the band; `about`: sentences, the first one is the notice of the product file, word for word. The
+    Status box is there only with a message (messages, notices()). -#}
+{% block status %}{% if messages or notices %}{{ super() }}{% endif %}{% endblock %}
+{% block content %}
+<div class="homeband">
+  <div class="home-facts">
+    <div class="cuesLoginProductName">{{ app_name }}</div>
+    {%- for fact in facts|default([]) %}
+    <div class="cuesLoginVersionInfo">{{ fact }}</div>
+    {%- endfor %}
+  </div>
+  <div class="band-picture"></div>
+  <div class="band-stripe-a"></div>
+  <div class="band-stripe-b"></div>
+</div>
+<div>User {{ session.userid }}
+  {%- if session.previous_login %} last logged in to this server on {{ session.previous_login[0]|long_when }}, from {{ session.previous_login[1] }} using HTTPS
+  {%- else %} has no earlier login to this server on record.{% endif %}</div>
+<div class="home-notice">
+  {%- for sentence in about|default([]) %}
+  <p>{{ sentence }}</p>
+  {%- endfor %}
+  <p>Not a Cisco product. The Cisco images come from the CUCM publisher.</p>
+  {%- if has_help %}
+  <p>For information about {{ short_name|default(app_name) }} please see its <a href="{{ base }}/help/" target="HelpSystem">Online Help</a>.</p>
+  {%- endif %}
+</div>
+{% endblock %}

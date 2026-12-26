@@ -7,10 +7,12 @@ import ssl
 import httpx
 import pytest
 import uvicorn
+from ciscoapps_client import texts
+from ciscoapps_client.reading import read
 
 from ciscoapps import cli, server
 from ciscoapps.store import Store
-from ciscoapps.web import certs, sessions, setup
+from ciscoapps.web import certs, fields, sessions, setup
 from ciscoapps.web.setup import SETUP_COOKIE
 from tests.fakes import (
     API_PASSWORD,
@@ -23,8 +25,6 @@ from tests.fakes import (
     SITE,
     SUPER,
     FakeCucm,
-    hidden,
-    text_of,
 )
 
 SETUP = "/cisco-apps/setup"
@@ -35,23 +35,39 @@ def open_wizard(service, browser=None, code=None):
     return (browser or service.browser).post(SETUP, data={"code": code}, headers=ORIGIN)
 
 
-def step(service, path, **data):
-    page = service.browser.get(SETUP + path)
-    return service.browser.post(SETUP + path, headers=ORIGIN,
-                                data={"csrf": hidden(page, "csrf"), "form": hidden(page, "form"), **data})
+def show(service, path=""):
+    return read(service.browser.get(SETUP + path))
+
+
+def step(service, path, word="Next", **typed):
+    """This button of the step as it is now, with these fields typed."""
+    return show(service, path).press(service.browser, word, headers=ORIGIN, **typed)
+
+
+def twice(password):
+    return {"password": password, "password_confirm": password}
 
 
 def cucm(**more):
-    return {"cucm-publisher": PUBLISHER, "cucm-api-user": API_USER, "cucm-axl-version": "15.0", "cucm-ca-pem": "",
-            "password": API_PASSWORD, "action": "next", **more}
+    """What is typed in the step “CUCM”."""
+    return {"cucm_publisher": PUBLISHER, "cucm_api_user": API_USER, "cucm_axl_version": "15.0", "cucm_ca_pem": "",
+            **twice(API_PASSWORD), **more}
+
+
+def at(service, path):
+    """Where this step sends a browser that may not see it yet."""
+    return service.browser.get(SETUP + path).headers["location"].removeprefix(BASE)
 
 
 def test_before_the_setup_every_page_opens_the_wizard(fresh):
     for path in ("/", "/?app=cisco-pdm", "/cisco-apps/about", "/cisco-apps/settings/cucm", "/cisco-apps/help/"):
         assert fresh.browser.get(path).headers["location"] == BASE + "/setup", path
     assert fresh.login().headers["location"] == BASE + "/setup"
-    page = fresh.browser.get(SETUP)
-    assert page.status_code == 200 and "not linked to CUCM yet" in page.text and '<nav class="menubar"' not in page.text
+    page = show(fresh)
+    assert page.status_code == 200 and "not linked to CUCM yet" in page.root.text and page.menus == {}
+    assert page.toolbar == page.bottom == ["Next"] and page.focus == "code"
+    # Nobody has a session: the form has nothing but the code.
+    assert page.form()[2] == [("code", "")]
     assert fresh.browser.get("/health").json()["setup_mode"] is True
 
 
@@ -61,16 +77,22 @@ def test_the_whole_setup_then_log_in(fresh, caplog):
     opened = open_wizard(fresh, code=code)
     assert opened.headers["location"] == BASE + "/setup/cucm" and SETUP_COOKIE in opened.headers["set-cookie"]
     # The publisher the installer was given (for CUCM's images) is proposed.
-    assert 'value="proposed.example.test"' in fresh.browser.get(SETUP + "/cucm").text
-    assert step(fresh, "/cucm", **cucm()).headers["location"] == BASE + "/setup/admins"
-    read = step(fresh, "/admins", **{"web-admin-groups": SUPER, "web-admin-users": "", "action": "read"})
-    assert "2 accounts can log in." in read.text and "Bob Jones" in read.text
-    done = step(fresh, "/admins", **{"web-admin-groups": SUPER, "web-admin-users": "", "action": "next"})
-    assert done.headers["location"] == BASE + "/setup/finish"
+    page = show(fresh, "/cucm")
+    assert page.values["CUCM Publisher"] == "proposed.example.test" and page.menus == {}
+    assert page.toolbar == page.bottom == ["Cancel", "Test Connection", "Next"]
+    assert step(fresh, "/cucm", **cucm()).status_code == 303 and show(fresh, "/admins").status[0][0] == "info"
+    page = step(fresh, "/admins", "Read from CUCM", web_admin_groups=SUPER)
+    assert page.status == [("info", "2 accounts can log in.")] and "Bob Jones" in page.root.text
+    assert page.toolbar == page.bottom == ["Cancel", "Back", "Read from CUCM", "Next"]
+    assert step(fresh, "/admins", web_admin_groups=SUPER).status_code == 303
     assert fresh.state.setup_mode and fresh.store.settings() == {}  # nothing before “Finish”
-    finished = step(fresh, "/finish")
-    assert finished.status_code == 200 and "Setup Complete" in finished.text
-    assert "Software Upgrades > Install/Upgrade" in finished.text  # where the applications are installed
+    page = show(fresh, "/finish")
+    assert ("warning", setup.TO_FINISH) in page.status and page.toolbar == page.bottom == ["Cancel", "Back", "Finish"]
+    assert page.values["AXL Account"] == API_USER and page.values["AXL Account Password"] == "Typed during the setup"
+    finished = step(fresh, "/finish", "Finish")
+    assert finished.status_code == 200 and "Setup Complete" in finished.groups
+    assert "Software Upgrades > Install/Upgrade" in finished.root.text  # where the applications are installed
+    assert finished.toolbar == ["Log In"] and finished.link("Log In") == BASE + "/about"
     # In service at once: no restart.
     assert not fresh.state.setup_mode and len(fresh.state.admins) == 2
     assert fresh.store.settings()["cucm.publisher"] == PUBLISHER
@@ -80,6 +102,42 @@ def test_the_whole_setup_then_log_in(fresh, caplog):
     assert open_wizard(fresh, code=code).status_code == 401
     for secret in (*SECRETS, code):
         assert secret not in caplog.text
+
+
+def test_enter_is_next_on_every_step(fresh):
+    """Enter presses the first button of a form that is in the page: not “Test Connection”, nor the certificate's."""
+    assert "enter" not in [form.attrs.get("id") for form in show(fresh).root.all("form")]
+    open_wizard(fresh)
+    for path in ("/cucm", "/admins", "/finish"):
+        page = show(fresh, path)
+        first = next(b for b in page.root.all("button") if "name" in b.attrs and b.attrs.get("form", "pageform") == "pageform")
+        assert (first.attrs["name"], first.attrs["value"]) == ("action", "finish" if path == "/finish" else "next"), path
+        if path == "/cucm":
+            step(fresh, path, **cucm())
+        elif path == "/admins":
+            step(fresh, path, web_admin_groups=SUPER)
+
+
+def test_the_steps_are_in_the_title_and_a_password_is_in_no_page(fresh):
+    open_wizard(fresh)
+    pages = [show(fresh, "/cucm"), step(fresh, "/cucm", "Test Connection", **cucm()), show(fresh, "/cucm")]
+    step(fresh, "/cucm", **cucm())
+    pages += [show(fresh, "/admins"), step(fresh, "/admins", "Read from CUCM", web_admin_groups=SUPER)]
+    step(fresh, "/admins", web_admin_groups=SUPER)
+    pages += [show(fresh, "/finish")]
+    assert [page.title.split(" - ")[1].split(":")[0] for page in pages] == [*["Step 2 of 4"] * 3, *["Step 3 of 4"] * 2,
+                                                                           "Step 4 of 4"]
+    for page in pages:
+        assert not any(secret in page.html for secret in SECRETS)
+
+
+def test_a_browsers_whole_form_is_within_the_limits(fresh):
+    """The most fields each step can send, the button's included: 12, 6 and 4 (read_form)."""
+    open_wizard(fresh)
+    limits = {"/cucm": 12, "/admins": 6, "/finish": 4}
+    for path, most in limits.items():
+        assert len(show(fresh, path).form()[2]) + 1 <= most, path
+        step(fresh, path, **(cucm() if path == "/cucm" else {"web_admin_groups": SUPER})) if path != "/finish" else None
 
 
 def test_a_wrong_code_opens_nothing_and_is_limited(fresh):
@@ -104,20 +162,19 @@ def test_the_wizard_ends_when_idle_and_when_quit(fresh):
     open_wizard(fresh)
     (session,) = fresh.views.setup_sessions._sessions.values()
     session.seen -= sessions.IDLE_SECONDS + 1
-    assert fresh.browser.get(SETUP + "/cucm").headers["location"] == BASE + "/setup?ended=1"
+    assert at(fresh, "/cucm") == "/setup?ended=1"
     open_wizard(fresh)
-    page = fresh.browser.get(SETUP + "/cucm")
-    left = fresh.browser.post(SETUP + "/quit", headers=ORIGIN,
-                              data={"csrf": hidden(page, "csrf"), "form": hidden(page, "form")})
-    assert left.headers["location"] == BASE + "/setup" and fresh.views._wizard is None and fresh.store.settings() == {}
+    step(fresh, "/cucm", **cucm())
+    left = step(fresh, "/admins", "Cancel")
+    assert left.status_code == 303 and fresh.views._wizard is None and fresh.store.settings() == {}
+    assert at(fresh, "/admins").startswith("/setup") and show(fresh).title.endswith("Step 1 of 4: Code")
 
 
 def test_steps_cannot_be_skipped(fresh):
     open_wizard(fresh)
-    assert fresh.browser.get(SETUP + "/admins").headers["location"] == BASE + "/setup/cucm"
-    assert fresh.browser.get(SETUP + "/finish").headers["location"] == BASE + "/setup/cucm"
+    assert at(fresh, "/admins") == at(fresh, "/finish") == "/setup/cucm"
     step(fresh, "/cucm", **cucm())
-    assert fresh.browser.get(SETUP + "/finish").headers["location"] == BASE + "/setup/admins"
+    assert at(fresh, "/finish") == "/setup/admins"
 
 
 @pytest.mark.parametrize("fail, text", [({"axl": httpx.ConnectError("x")}, "cannot reach"), ({"axl": 403}, "refuses AXL")])
@@ -125,37 +182,70 @@ def test_a_connection_that_does_not_work_goes_no_further(fresh, fail, text):
     open_wizard(fresh)
     fresh.cucm.fail = fail
     refused = step(fresh, "/cucm", **cucm())
-    assert refused.status_code == 400 and text in text_of(refused) and "Nothing was kept." in refused.text
-    assert API_PASSWORD not in refused.text
+    assert refused.status_code == 400 and text in refused.status[0][1] and "Nothing was kept." in refused.status[0][1]
+    assert API_PASSWORD not in refused.html and at(fresh, "/admins") == "/setup/cucm"
     fresh.cucm.fail = {}
     # The password typed for this account and publisher is kept (server side): no need to type it again.
-    assert step(fresh, "/cucm", **cucm(password="")).status_code == 303
+    assert step(fresh, "/cucm", **cucm(**twice(""))).status_code == 303
+
+
+@pytest.mark.parametrize("word", ["Next", "Test Connection"])
+@pytest.mark.parametrize("typed", [("One-Pa55word!", "Other-Pa55word!"), ("One-Pa55word!", ""), ("", "One-Pa55word!")])
+def test_two_different_passwords_are_never_sent_to_cucm(fresh, word, typed):
+    open_wizard(fresh)
+    page = step(fresh, "/cucm", word, **cucm(password=typed[0], password_confirm=typed[1]))
+    assert page.status_code == 400 and page.problems == {"password": texts.not_the_same("AXL Account Password")}
+    assert fresh.cucm.requests == [] and fresh.views._wizard.password is None and "Pa55word!" not in page.html
+
+
+def test_two_different_passwords_are_said_beside_the_certificate_too(fresh, monkeypatch):
+    """The certificate is read all the same; but nobody may believe that the new password is kept."""
+    async def presented(host):
+        return [], ""
+    monkeypatch.setattr(fresh.views, "_fetch_chain", presented)
+    open_wizard(fresh)
+    step(fresh, "/cucm", "Test Connection", **cucm())  # a first password is kept
+    page = step(fresh, "/cucm", fields.FETCH, **cucm(password="One-Pa55word!", password_confirm="Other-Pa55word!"))
+    assert page.status_code == 200 and page.problems == {"password": texts.not_the_same("AXL Account Password")}
+
+
+def test_a_form_that_is_not_complete_is_refused(fresh):
+    open_wizard(fresh)
+    for path, missing in (("/cucm", "password"), ("/cucm", "cucm-ca-pem"), ("/admins", "web-admin-users")):
+        sent = {**dict(show(fresh, path).form()[2]), "action": "next"}
+        del sent[missing]
+        answer = fresh.browser.post(SETUP + path, headers=ORIGIN, data=sent)
+        assert (answer.status_code, answer.text) == (400, fields.INCOMPLETE), missing
+        if missing == "cucm-ca-pem":
+            step(fresh, "/cucm", **cucm())
 
 
 def test_a_refused_password_is_typed_again_and_counted(fresh):
     open_wizard(fresh)
     for _ in range(2):
-        assert step(fresh, "/cucm", **cucm(password="Wr0ng!")).status_code == 400
-        assert "Type the password" in step(fresh, "/cucm", **cucm(password="")).text
+        assert step(fresh, "/cucm", **cucm(**twice("Wr0ng!"))).status_code == 400
+        assert "Type the password" in step(fresh, "/cucm", **cucm(**twice(""))).problems["password"]
     assert step(fresh, "/cucm", **cucm()).status_code == 429
     assert len(fresh.cucm.sent("axl")) == 2
 
 
 def test_the_password_is_only_sent_where_it_was_typed_for(fresh):
     open_wizard(fresh)
-    step(fresh, "/cucm", **cucm(action="test"))
-    other = step(fresh, "/cucm", **cucm(password="", **{"cucm-publisher": "other.example.test"}))
-    assert other.status_code == 400 and "Type the password" in other.text
+    step(fresh, "/cucm", "Test Connection", **cucm())
+    for other in ({"cucm_publisher": "other.example.test"}, {"cucm_api_user": "other"}):
+        page = step(fresh, "/cucm", **cucm(**twice(""), **other))
+        assert page.status_code == 400 and "Type the password" in page.problems["password"]
     assert {r[3] for r in fresh.cucm.requests} == {PUBLISHER}
 
 
 def test_nobody_could_log_in_is_refused(fresh):
     open_wizard(fresh)
     step(fresh, "/cucm", **cucm())
-    refused = step(fresh, "/admins", **{"web-admin-groups": "No Such Group", "web-admin-users": "", "action": "next"})
-    assert refused.status_code == 400 and "Nobody could log in" in refused.text
-    empty = step(fresh, "/admins", **{"web-admin-groups": "", "web-admin-users": "", "action": "next"})
-    assert empty.status_code == 400
+    refused = step(fresh, "/admins", web_admin_groups="No Such Group")
+    assert refused.status_code == 400 and "Nobody could log in" in refused.status[0][1]
+    empty = step(fresh, "/admins", web_admin_groups="")
+    assert empty.status_code == 400 and empty.problems == {"web-admin-groups": fields.NOBODY_CHOSEN}
+    assert at(fresh, "/finish") == "/setup/admins"
 
 
 def test_the_presented_certificate_fills_the_field(fresh, certificate, monkeypatch):
@@ -172,29 +262,34 @@ def test_the_presented_certificate_fills_the_field(fresh, certificate, monkeypat
     monkeypatch.setattr(certs, "presented_chain", chain)
     monkeypatch.setattr(certs, "trusted_already", trusted)
     open_wizard(fresh)
-    shown = step(fresh, "/cucm", **cucm(action="fetch"))
-    assert "already trust the certificate" in shown.text and "BEGIN CERTIFICATE" not in shown.text
+    fetch = "Use the Certificate Presented by CUCM"
+    shown = step(fresh, "/cucm", fetch, **cucm())
+    assert "already trust the certificate" in shown.status[0][1] and "BEGIN CERTIFICATE" not in shown.html
     known.clear()
-    shown = step(fresh, "/cucm", **cucm(action="fetch"))
-    assert made.sha256 in shown.text and fresh.cucm.sent() == []
-    assert step(fresh, "/cucm", **cucm(**{"cucm-ca-pem": made.pem})).status_code == 303
-    step(fresh, "/admins", **{"web-admin-groups": SUPER, "web-admin-users": "", "action": "next"})
-    assert "1 certificate pasted" in fresh.browser.get(SETUP + "/finish").text
-    step(fresh, "/finish")
-    assert fresh.state.cfg.cucm.ca_pem == made.pem
+    shown = step(fresh, "/cucm", fetch, **cucm())
+    assert shown.values["CUCM Certificate"].split() == made.pem.split() and fresh.cucm.sent() == []
+    lines = [tr.text for tr in shown.groups[f"Certificates Presented by {PUBLISHER} (Not Yet Trusted)"].all("tr")][1:]
+    assert len(lines) == 1 and lines[0].startswith("To compare") and made.sha256 in lines[0]
+    assert "Leave both fields empty to keep it" in shown.root.text  # the password typed meanwhile is kept, server side
+    assert shown.press(fresh.browser, "Next", headers=ORIGIN).status_code == 303
+    step(fresh, "/admins", web_admin_groups=SUPER)
+    assert show(fresh, "/finish").values["CUCM Certificate"] == "1 certificate pasted"
+    step(fresh, "/finish", "Finish")
+    assert fresh.state.cfg.cucm.ca_pem == made.pem.strip()
 
 
 def test_recovery_when_the_password_changed_in_cucm_keeps_the_sessions(web):
     web.login()
     web.cucm.apps[API_USER] = "N3w-Pa55word!"
     helper = web.new_browser("192.0.2.66")
-    assert "This server is already set up" in helper.get(SETUP).text
+    first = read(helper.get(SETUP))
+    assert "This server is already set up" in first.root.text and first.toolbar == ["Cancel", "Next"]
     web.browser, admin = helper, web.browser
     open_wizard(web)
-    assert f'value="{PUBLISHER}"' in helper.get(SETUP + "/cucm").text  # from the current settings
-    assert step(web, "/cucm", **cucm(password="N3w-Pa55word!")).status_code == 303
-    step(web, "/admins", **{"web-admin-groups": SUPER, "web-admin-users": "", "action": "next"})
-    assert "Setup Complete" in step(web, "/finish").text
+    assert show(web, "/cucm").values["CUCM Publisher"] == PUBLISHER  # from the current settings
+    assert step(web, "/cucm", **twice("N3w-Pa55word!")).status_code == 303
+    step(web, "/admins")
+    assert "Setup Complete" in step(web, "/finish", "Finish").groups
     assert web.store.secret(server.CUCM_PASSWORD) == "N3w-Pa55word!"
     assert admin.get("/cisco-apps/about").status_code == 200
 

@@ -1,0 +1,131 @@
+{% extends "ciscoapps/page.html" %}
+{#- Find and List (ciscoapps_client.lists). `listing`: the list; `rows`: its ListRow; `name`: what the title row says
+    ("SIP Trunks"); `object`: "Find <object> where"; `empty`: said when there is no record at all. With check boxes:
+    `selected`: the address that the form of the ticked rows is posted to ("/trunks/delete"); its buttons have
+    form="listform". `groups`: drawn after the list; with fields, `save` is the address of their form, as in form.html. -#}
+{% import "ciscoapps/fields.html" as kit with context %}
+{% import "ciscoapps/buttons.html" as kit_buttons with context %}
+{% block content %}
+{%- set selected = selected|default("") %}
+{%- set object = object|default(name) %}
+{%- if selected %}
+<form method="post" action="{{ base }}{{ selected }}" id="listform">{{ kit_buttons.tokens() }}
+</form>
+{%- endif %}
+{%- if save|default("") %}
+{{ kit_buttons.page_form(save, hidden|default({}), digest|default(""), upload|default(false)) }}
+{%- endif %}
+<div class="findlist">
+<form method="get" action="{{ base }}{{ listing.path }}" id="findform">
+  <input type="hidden" name="sort" value="{{ listing.sort }}">
+  <input type="hidden" name="dir" value="{{ listing.dir }}">
+</form>
+<div class="cuesTableTitleBg">
+  <div class="cuesTableTitleButtonRow">
+    <span class="cuesTableTitle" role="heading" aria-level="3">{{ name }}</span>
+    <span class="cuesTableTitleItem">{{ listing.counts }}</span>
+  </div>
+  {%- if listing.search or listing.found > ROWS_PER_PAGE[0] %}
+  <div class="cuesTableTitleButtonRow">
+    <label class="cuesTableTitleItem" for="rowsPerPageControl">Rows per Page</label>
+    <select id="rowsPerPageControl" name="rows" form="findform">
+      {%- for n in ROWS_PER_PAGE %}
+      <option value="{{ n }}"{% if n == listing.rows %} selected{% endif %}>{{ n }}</option>
+      {%- endfor %}
+    </select>
+    <noscript><button type="submit" form="findform">Go</button></noscript>
+  </div>
+  {%- endif %}
+</div>
+{%- if listing.search %}
+<div class="cuesTableFilterArea">
+  <table id="cuesTableFilter" role="presentation">
+    {%- for condition in listing.conditions %}
+    {%- set i = loop.index0 %}
+    <tr id="filterRow{{ i }}">
+      <td>{% if loop.first %}Find {{ object }} where&nbsp;{% endif %}</td>
+      <td>
+        {%- if listing.search|length == 1 %}{{ listing.words[listing.search[0]] }}<input type="hidden" name="field" value="{{ listing.search[0] }}" form="findform">
+        {%- else %}<select id="searchField{{ i }}" name="field" form="findform" aria-label="Find {{ object }} where">
+          {%- for key in listing.search %}
+          <option value="{{ key }}"{% if key == condition.field %} selected{% endif %}>{{ listing.words[key] }}</option>
+          {%- endfor %}
+        </select>{% endif %}</td>
+      <td><select id="searchLimit{{ i }}" name="op" form="findform" aria-label="Condition">
+          {%- for key, word in CONDITIONS.items() %}
+          <option value="{{ key }}"{% if key == condition.op %} selected{% endif %}>{{ word }}</option>
+          {%- endfor %}
+        </select></td>
+      <td><input id="searchString{{ i }}" name="q" type="text" value="{{ condition.text }}" maxlength="64" form="findform" aria-label="Search Text" autocomplete="off"{% if loop.last and listing.cursor == "search" %} autofocus{% endif %}></td>
+      {%- if loop.last %}
+      <td><button type="submit" form="findform" class="cuesButton">Find</button></td>
+      <td><a href="{{ base }}{{ listing.clear_url() }}" class="cuesButton">Clear Filter</a></td>
+      <td><button type="submit" form="findform" name="conditions" value="{{ [i + 2, MOST_CONDITIONS]|min }}" class="cuesButton searchRow" title="Add Search Parameter"><img src="{{ static }}/cucm/Add16T.gif" width="16" height="16" alt="Add Search Parameter"></button></td>
+      <td><button type="submit" form="findform" name="conditions" value="{{ [i, 1]|max }}" class="cuesButton searchRow" title="Remove Search Parameter"><img src="{{ static }}/cucm/Subtract16T.gif" width="16" height="16" alt="Remove Search Parameter"></button></td>
+      {%- endif %}
+    </tr>
+    {%- endfor %}
+  </table>
+</div>
+{%- endif %}
+<div class="scroll">
+<table class="cuesTableBg"{% if not listing.columns|selectattr("sort")|list %} aria-label="{{ name }}"{% endif %}>
+  {%- if rows %}
+  <tr>
+    {%- if selected %}
+    <th class="check"><input type="checkbox" name="masterCheckBox" aria-label="Select all rows"></th>
+    {%- endif %}
+    {%- for column in listing.columns %}
+    {%- if not column.sort %}
+    <th scope="col">{{ column.word }}</th>
+    {%- elif column.key == listing.sort %}
+    <th scope="col" aria-sort="{{ "descending" if listing.dir == "desc" else "ascending" }}"><a id="sortId" class="cuesToolbarLink cuesTableColumnHeaderSorted" href="{{ base }}{{ listing.sort_url(column.key) }}"{% if listing.cursor == "sort" %} autofocus{% endif %}>{{ column.word }}</a><span class="ci-{{ listing.dir }}"></span></th>
+    {%- else %}
+    <th scope="col"><a class="cuesToolbarLink" href="{{ base }}{{ listing.sort_url(column.key) }}">{{ column.word }}</a></th>
+    {%- endif %}
+    {%- endfor %}
+  </tr>
+  {%- for row in rows %}
+  <tr class="{{ loop.cycle("cuesTableRowEven", "cuesTableRowOdd") }}">
+    {%- if selected %}
+    <td class="check">{% if row.key %}<input type="checkbox" name="selected" value="{{ row.key }}" form="listform" aria-label="Select this row"{% if listing.select %} checked{% endif %}>{% endif %}</td>
+    {%- endif %}
+    {%- for cell in row.cells %}
+    <td>{{ kit.value(cell) }}</td>
+    {%- endfor %}
+  </tr>
+  {%- endfor %}
+  {%- else %}
+  <tr><th id="message">{% if listing.total %}No record matches the search. Please enter your search criteria using the options above.{% else %}{{ empty|default("There is no record.") }}{% endif %}</th></tr>
+  {%- endif %}
+</table>
+</div>
+{%- set shown = buttons|selectattr("bottom")|list %}
+{%- if shown or listing.pages > 1 %}
+<div class="cuesTableButtonArea">
+  <div>
+    {%- for b in shown %}
+    {{ kit_buttons.draw(b) }}
+    {%- endfor %}
+  </div>
+  {%- if listing.pages > 1 %}
+  <form method="get" action="{{ base }}{{ listing.path }}" class="content-pageflipper">
+    {%- for key, text in listing.hidden() %}
+    <input type="hidden" name="{{ key }}" value="{{ text }}">
+    {%- endfor %}
+    <a class="content-pageflipper-button" href="{{ base }}{{ listing.page_url(1) }}"><img src="{{ static }}/cucm/FirstOn.gif" width="16" height="16" alt="First Page"></a>
+    <a class="content-pageflipper-button" href="{{ base }}{{ listing.page_url(listing.page - 1) }}"><img src="{{ static }}/cucm/PrevOn.gif" width="16" height="16" alt="Previous Page"></a>
+    <button type="submit" id="GoButton" class="content-pageflipper-button" accesskey="m">Go</button>
+    <input type="text" id="pageNumber" class="content-pageflipper-button" name="p" value="{{ listing.page }}" size="5" maxlength="5" inputmode="numeric" autocomplete="off" aria-label="Page Number">
+    of {{ listing.pages }}
+    <a class="content-pageflipper-button" href="{{ base }}{{ listing.page_url(listing.page + 1) }}"><img src="{{ static }}/cucm/NextOn.gif" width="16" height="16" alt="Next Page"></a>
+    <a class="content-pageflipper-button" href="{{ base }}{{ listing.page_url(listing.pages) }}"><img src="{{ static }}/cucm/LastOn.gif" width="16" height="16" alt="Last Page"></a>
+  </form>
+  {%- endif %}
+</div>
+{%- endif %}
+</div>
+{%- block after %}{{ kit.draw_groups(groups) }}{% endblock %}
+{% endblock %}
+{#- The buttons are under the list: only the notes are left. #}
+{% block bottom %}{{ kit_buttons.bottom([], required|default(false), notes|default([])) }}{% endblock %}

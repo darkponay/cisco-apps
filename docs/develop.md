@@ -45,9 +45,9 @@ modes, locks.
 | `src/ciscoapps/products.py`, `installed.py` | the product files, and the applications installed |
 | `src/ciscoapps/cli.py` | the command `cisco-apps` |
 | `src/ciscoapps/cucm/` | the requests to CUCM. `soap.py` keeps a refused password from being sent again |
-| `src/ciscoapps/web/` | the pages. `sessions.py` holds the sessions and the count of wrong passwords |
+| `src/ciscoapps/web/` | the pages: what is in them, and what their forms do. `sessions.py` holds the sessions and the count of wrong passwords |
 | `src/ciscoapps/web/templates/help/` | the online help, a file per topic. The table of contents is in `web/onlinehelp.py` |
-| `client/` | `ciscoapps_client`, the library that each application installs |
+| `client/` | `ciscoapps_client`, the library that each application installs. Its page kit draws the pages of every application, and those of Cisco Apps |
 | `bin/cisco-apps-update` | CUCM's images, the private sockets, the level |
 | `bin/cisco-apps-install` | the installations, the copies and the way back |
 | `deploy/` | the installer, the systemd units, the Apache files |
@@ -57,6 +57,12 @@ modes, locks.
 
 `bin/cisco-apps-update` and `bin/cisco-apps-install` use Python's standard library only: they run before the Python
 environment exists, or while it is replaced.
+
+**The pages** are described in Python: a title, buttons, fields. The page kit of the library draws them, with its own
+templates, its style sheet and its script. How it does, and which words the pages use:
+[Make pages as CUCM does](developers/pages.md). Only the login page and the texts of the online help are templates here.
+The kit has its own tests, `tests/test_page_kit.py`. The other tests read a page with `ciscoapps_client.reading`: its
+words, its fields and its buttons, not its HTML.
 
 **The database.** `MIGRATIONS` in `store.py` holds one entry for each version of the tables. Add an entry at the end.
 Never change one that was published.

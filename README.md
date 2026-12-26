@@ -81,5 +81,5 @@ The pages have their own help: **Help > Contents**, and **Help > This Page**.
 
 ## Status
 
-> Cisco Apps 1.2.0. It gives level 7 to the applications ([what a level is](docs/developers/contract.md#levels)).
+> Cisco Apps 1.3.0. It gives level 8 to the applications ([what a level is](docs/developers/contract.md#levels)).
 > For Debian 13. See [what was not tested](docs/develop.md#not-tested).

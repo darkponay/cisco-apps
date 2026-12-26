@@ -25,7 +25,7 @@ The tables say how each rule is checked:
 1. The repository is public on GitHub, `https://github.com/<owner>/cisco-xyz`. The server allows its owner.
 2. `pyproject.toml` holds `name = "cisco-xyz"` and `version = "1.2.3"`.
 3. The tag `v1.2.3` is on the commit whose version is 1.2.3.
-4. `deploy/install.sh` holds the line `CISCO_APPS_LEVEL=7`. It asks nothing. It ends with 0 only when all is done, else
+4. `deploy/install.sh` holds the line `CISCO_APPS_LEVEL=8`. It asks nothing. It ends with 0 only when all is done, else
    with a line `error: ` and one sentence.
 5. It leaves the code in `/opt/cisco-xyz/src` (a new folder), the Python environment in `/opt/cisco-xyz/venv`, the
    service, two Apache files and the product file, each with its exact name.
@@ -98,9 +98,9 @@ Nothing else of the file is read. Python on the server is 3.11 or later.
 | Rule | Checked | When it is not kept |
 |---|---|---|
 | The file is there. Its mode does not matter | before | `This repository is not an application of this server: it has no deploy/install.sh.` |
-| It holds the line `CISCO_APPS_LEVEL=7`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
+| It holds the line `CISCO_APPS_LEVEL=8`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
 | The level is 6 or more: 6 is the first one with the shared login | before | `<name> 1.2.3 does not use this server's login: a newer version is needed.` |
-| The level is the server's or less | before | `<name> 1.2.3 needs cisco-apps level 8: upgrade Cisco Apps first.` |
+| The level is the server's or less | before | `<name> 1.2.3 needs cisco-apps level 9: upgrade Cisco Apps first.` |
 
 The first such line counts. What each level gives: [Levels](#levels).
 
@@ -126,7 +126,7 @@ removed a Python environment without `bin/pip`, and moved a `.git` out of `/opt/
 
 | Command | What it does |
 |---|---|
-| `cisco-apps-update --require 7` | Ends with 0 when Cisco Apps gives this level. Else with 1 and `error: this cisco-apps gives level 6, level 7 is needed: update cisco-apps` |
+| `cisco-apps-update --require 8` | Ends with 0 when Cisco Apps gives this level. Else with 1 and `error: this cisco-apps gives level 7, level 8 is needed: update cisco-apps` |
 | `cisco-apps-update --site` | Prints `<site>`, the name of Apache's two sites. Never work it out yourself |
 | `cisco-apps-update --host` | Prints the server's name: `svc.example.net` |
 | `cisco-apps-update` | Makes the private socket's folder, fetches CUCM's missing images. Run it after writing the product file |
@@ -510,29 +510,32 @@ Other rules:
 
 The Cisco logo, the icons and the header's pictures are Cisco's. They are never in a repository. Cisco Apps fetches them
 from the CUCM publisher's public files, which any browser loads without logging in, into `/var/www/cisco-apps/cucm/`.
-Your pages name them at `/xyz/static/cucm/<name>`.
+Your pages have them at `/xyz/static/cucm/<name>`: the style sheet of [the kit](#ciscoapps_clientpages) names them
+there.
 
 | Images | What they are for |
 |---|---|
 | `HeaderBegLTR.gif`, `HeaderMidLTR.gif`, `HeaderEndLTR.gif`, `ciscoLogo12pxMargin.gif` | the header |
 | `menuItemBg.gif`, `down-arrow.gif` | the menus |
-| `toolbarGradient.gif`, `Save24.gif`, `New24.gif`, `Delete24.gif`, `RowDelete24.gif`, `Back24.gif`, `RowSelectAll24.gif`, `Unlock24.gif`, `Play24.gif`, `Next24.gif` | the toolbar |
-| `Information24.gif`, `Warning24.gif`, `Stop24.gif` | the Status box |
-| `About24.gif`, `required.gif`, `SortAscending16.gif`, `directory_number.gif` | the forms and the lists |
+| `toolbarGradient.gif`, `Save24.gif`, `New24.gif`, `Copy24.gif`, `Delete24.gif`, `RowDelete24.gif`, `RowSelectAll24.gif`, `RowClearAll24.gif`, `Reset24.gif`, `Restart24.gif`, `appconf24.gif`, `ResetFacDefaults24T.gif`, `Refresh24.gif`, `Submit24.gif`, `Deploy24T.gif`, `Unlock24.gif`, `Play24.gif`, `Back24.gif`, `Next24.gif` | the toolbar |
+| `Information24.gif`, `Warning24.gif`, `Stop24.gif` | the Status box; `Stop24.gif` is Cancel too |
+| `About24.gif`, `required.gif`, `directory_number.gif`, `wait.gif` | the forms, the lists, a work that goes on |
+| `SortAscending16.gif`, `SortDescending16.gif`, `FirstOn.gif`, `PrevOn.gif`, `NextOn.gif`, `LastOn.gif`, `Add16T.gif`, `Subtract16T.gif` | the sort, the pages and the search of a list |
 | `masthead.jpg` | the band of the login page and of the About page |
 | `favicon.ico` | the browser's tab |
 | `ciscologo.gif` | the page that Apache shows while Cisco Apps is stopped |
 
-- **Any of the 26 may be missing**: no publisher is set, CUCM did not answer, or it no longer has the file. Every page
-  must look right without them. Draw the same colors in your style sheet, under each image.
+- **Any of the 43 may be missing**: no publisher is set, CUCM did not answer, or it no longer has the file. Every page
+  must look right without them. The kit has the same colors under each image: do so too in a style sheet of your own.
 - `cisco-apps-update`, which your installer runs, fetches the missing ones. `cisco-apps-update --images` fetches them
   all again, after an upgrade of CUCM for example.
-- They come from CUCM's folder `/ccmadmin/themes/VtgBlaf/`, on port 8443. Four come from elsewhere: `masthead.jpg` and
-  `directory_number.gif` from `/ccmadmin/images/`, `favicon.ico` from `/`, and `ciscologo.gif` from `/` on port 443.
+- They come from CUCM's folder `/ccmadmin/themes/VtgBlaf/`, on port 8443. Six come from elsewhere: `masthead.jpg`,
+  `directory_number.gif`, `Add16T.gif` and `Subtract16T.gif` from `/ccmadmin/images/`, `favicon.ico` from `/`, and
+  `ciscologo.gif` from `/` on port 443.
 - Each file is checked before it is kept: a GIF, a JPEG or an ICO by its first bytes, 128 KB at most.
 - CUCM's certificate is checked too: by the server's authorities, or by the fingerprint accepted at the installation of
   Cisco Apps.
-- No level gives `Next24.gif`: a Cisco Apps of level 7 may be without it.
+- Level 8 gives them all. At level 7 there are 26 or fewer: `Next24.gif` for example may be missing.
 - You need another image: see [Changing Cisco Apps](#changing-cisco-apps-for-an-application).
 
 ## The shared login
@@ -603,7 +606,8 @@ Python environment, before your own package:
 /opt/cisco-xyz/venv/bin/pip install --upgrade /opt/cisco-apps/src/client
 ```
 
-It brings `httpx` only. For `ciscoapps_client.web`, your `dependencies` name these three:
+It brings `httpx` only. For the pages (`ciscoapps_client.web` and `ciscoapps_client.pages`), your `dependencies` name
+these three:
 
 ```toml
 dependencies = ["starlette>=1.10,<2", "jinja2>=3.1.6", "python-multipart>=0.0.18"]
@@ -673,8 +677,9 @@ install your application again for that.
 
 ### ciscoapps_client.web
 
-What is the same on the pages of every application, for Starlette and Jinja2: the header, the **Navigation** menu, the
-checks of each page, **Logout** and the inactivity box. Your class of pages takes the mixin `CommonPages`.
+What is behind the pages of every application, for Starlette and Jinja2: the checks of each page, **Logout**, the
+inactivity box, the security headers. Your class of pages takes the mixin `CommonPages`, after the kit's `PageKit`:
+`class Views(PageKit, CommonPages)`. How the pages look and work is in [the next section](#ciscoapps_clientpages).
 
 What your class gives:
 
@@ -683,9 +688,8 @@ What your class gives:
 | A call of `set_up_common(apps, base, *, name, scripts=(), calls=())` in `__init__` | `base` is the address the browser shows, `https://svc.example.net/xyz`, without a last `/`. `name` is the header's title. `scripts` and `calls` are the paths, under `base`, of your own scripts and of what they call |
 | `_https(request)` | True only when your marker header says `1` |
 | The page `/ui/about` | The application's address leads there, and so does **About** in the header |
-| A Jinja2 environment with `autoescape` | Its loader has your templates and `common_templates()` |
-| A style sheet | The library has none |
 | `http_error` as Starlette's handler of `HTTPException` | Else the answers 404 and 405 have no security headers |
+| `server_error` as the handler of `Exception`, with the kit | Else an error of your code shows a line without a page |
 | `app.router.redirect_slashes = False` | Else Starlette sends the browser to `http://cisco-xyz/` |
 
 What it gives:
@@ -702,7 +706,8 @@ What it gives:
 | `ROOT` | `"/ui"`, where the routes begin |
 
 These names are taken too, do not use them in your class: `apps`, `base`, `app_name`, `origin`, `site`, `_csp_scripts`,
-`_csp_calls`, `_idle_js`, `_idle_js_url`, `_same_origin`, `_to_login`, `_forget`, `_seconds_left`, `_session_over`.
+`_csp_calls`, `_idle_js`, `_idle_js_url`, `_same_origin`, `_to_login`, `_forget`, `_seconds_left`, `_session_over`,
+`_timezone`.
 
 `_guard` answers in your place:
 
@@ -714,6 +719,8 @@ These names are taken too, do not use them in your class: `apps`, `base`, `app_n
 | 503 `The rights cannot be checked: the list of administrators could not be read from CUCM for 15 minutes. Try again later.` | CUCM does not answer Cisco Apps |
 | 403 `Form refused (wrong origin).` | With `post=True`: the form comes from another address |
 
+With the kit, a person gets these sentences on a page, and a program gets the line alone.
+
 `_headers` allows the style sheets and the images of this server, and exactly the scripts and the calls you named. So a
 page has **no script and no style inside it, no font, no frame**, and nothing from another site.
 
@@ -721,7 +728,56 @@ The rest of the module: `common_templates()`, `public_origin(url)`, `csp_path(pa
 `SECURITY_HEADERS`, `WARNING_SECONDS` (300: the inactivity box opens 5 minutes before the end), `IDLE_SCRIPT`,
 `SESSION_PATH`, `CSRF_HEADER`, `SMALL_BODY`.
 
+### ciscoapps_client.pages
+
+The *kit*: it draws the pages from what you give it, as CUCM's own. It came with level 8. How to use it is in
+[pages.md](pages.md#the-kit). Here is what it asks of your class, and what it adds to it.
+
+What your class gives:
+
+| | |
+|---|---|
+| A call of `set_up_pages(templates=None, *, sheet=None, static="/static", calls=())`, after `set_up_common` | `templates` is the loader of your own templates: the texts of your online help, in `help/`. `sheet` is a style sheet of your own, (its path, its text): most applications have none. `calls` are the paths of the pages that load themselves again |
+| `*self.page_routes()` among the routes | `/ui/go`, `/ui/help`, `/ui/help/`, `/ui/help/{topic}`, `/ui/static/ciscoapps.css`, `/ui/static/ciscoapps.js`, and your own sheet |
+| `help`, a `Help` | The table of contents of the online help. Without it, the menu **Help** has only **About** |
+| `menus(session)` | The menus. The kit adds **Help** at the end |
+| `targets()` | The pages that Related Links open, by name. Nothing without it |
+| `notices(session)` | What every page says while it lasts. Nothing without it |
+| `help_context(topic)` | What the texts of the online help use. Nothing without it |
+
+What it gives:
+
+| Name | What it does |
+|---|---|
+| `page(template, session, status=200, *, title, buttons, groups...)` | A page |
+| `question(...)`, `missing(...)` | The question before what cannot be undone; the page of a record that is gone |
+| `await read_form(request, session, *, back, max_fields=300, max_files=0, max_part_size, max_size, keep_token=False)` | The form of a post, once its tokens are checked: the form and `None`, or `None` and the answer to send. A field has 64 KB at most, the whole 256 KB |
+| `await bounded(session, work, busy="", seconds=20)` | Waits for a work, 20 seconds at most, and lets it go on after that. Apache gives up after 30 |
+| `refusal(request, status, text="", *, heading="")` | A page that says no; one line of text for a program |
+| `when(iso)`, `long_when(iso)` | A stored time, as a page writes it |
+
+Do not use these names for something else in your class, nor these: `wants_page`, `go`, `help_home`, `help_contents`,
+`help_topic`, `kit_scripts`, `kit_calls`, `_env`, `_files`, `_file`, `_static`, `_sheets`, `_script`, `_live`, `_works`,
+`_help`, `_kit_context`, `_say_no`, `_zone`.
+
+`read_form` answers in your place:
+
+| Answer | When |
+|---|---|
+| 413, `At most 256 KB.` | The form is larger than `max_size`. If the route's own `max_body_size` is smaller, it answers first: `Content Too Large` |
+| 400, `Too many fields. Maximum number of fields is 300.` | It has more fields than `max_fields` |
+| 403, `The attempted action was a violation of security protocols and will not be allowed.` and the rest of CUCM's text | The token `csrf` is not the session's |
+| 303 to `back`, with a warning in the Status box of that page | The token `form` was used already, or is too old |
+
+The modules beside it are `forms`, `lists`, `texts`, `onlinehelp`, and `reading` for the tests: see
+[The kit](pages.md#the-kit).
+
 ### The templates
+
+With the kit, there is nothing to include: its page `ciscoapps/page.html` has all of this.
+
+An application that draws its pages itself, as those of level 7 did, needs a Jinja2 environment with `autoescape`, whose
+loader has its templates and `common_templates()`. It includes these three:
 
 | Template | Where to include it |
 |---|---|
@@ -729,19 +785,17 @@ The rest of the module: `common_templates()`, `public_origin(url)`, `csp_path(pa
 | `ciscoapps/header.html` | at the top of the page |
 | `ciscoapps/idle.html` | at the end of the page |
 
-- Your page has an element with `id="navskip"`: **Skip to Content** leads there. In the example, it is an empty link at
-  the start of the part that scrolls.
-- **Navigation** lists the installed applications, then Cisco Apps Administration, then Cisco Unified CM
-  Administration. Its **Go** asks Cisco Apps, at `/cisco-apps/go`: an application installed later is there at once.
-- Your style sheet gives their look to these classes: `cuesheader`, `hdr-beg`, `hdr-home`, `hdr-logo`, `hdr-titles`,
-  `hdr-title`, `hdr-subtitle`, `hdr-mid`, `hdr-end`, `hdr-nav`, `hdr-link`, `hdr-jump`, `hdr-user`, `inline`. Two more,
-  `hdr-skip` and `hdr-sep`, need no rule.
+- Its page has an element with `id="navskip"`: **Skip to Content** leads there.
+- Its own style sheet gives their look to these classes, which the kit's sheet does not know: `cuesheader`, `hdr-beg`,
+  `hdr-home`, `hdr-logo`, `hdr-titles`, `hdr-title`, `hdr-subtitle`, `hdr-mid`, `hdr-end`, `hdr-nav`, `hdr-link`,
+  `hdr-jump`, `hdr-user`, `inline`. Two more, `hdr-skip` and `hdr-sep`, need no rule.
 - It hides `timeoutWarningDialog`, and shows it when it also has the class `active`. Inside it: `header`, `body`,
   `buttons`.
-- The [example's style sheet](example/src/ciscohello/web/static/cisco-hello.css) has all these rules, with CUCM's sizes
-  and colors. The other classes of a page are CUCM's: [their names](pages.md#names).
 - These `id` are taken: `appNav`, `logoutForm`, `timeoutWarningDialog`, `timeoutWarningTitle`, `timeoutWarningText`,
   `timeoutContinue`, `timeoutSignOut`.
+
+In both cases, **Navigation** lists the installed applications, then Cisco Apps Administration, then Cisco Unified CM
+Administration. Its **Go** asks Cisco Apps, at `/cisco-apps/go`: an application installed later is there at once.
 
 ### ciscoapps_client.testing
 
@@ -772,7 +826,7 @@ It differs from the real one in two things:
 ## Levels
 
 The level says what an application may rely on. It is raised when Cisco Apps gives something more, and nothing of a
-level goes away. `cisco-apps-update --version` prints it. A new application asks for level 7.
+level goes away. `cisco-apps-update --version` prints it. A new application asks for level 8.
 
 **Level 1**: the Debian packages `python3` (3.11 or later), `python3-venv`, `apache2` and `ssl-cert`; Apache's modules
 and its two sites, each with the folder of the applications' files; CUCM's images; the product files and
@@ -796,6 +850,10 @@ socket for each application, and the library `ciscoapps_client`. An application 
 **Level 7** (cisco-apps 1.1.0): level 6, and the library's common pages, `ciscoapps_client.web`: the same header,
 **Navigation** menu, **Logout** and inactivity box in every application.
 
+**Level 8** (cisco-apps 1.3.0): level 7, and the library's page kit, `ciscoapps_client.pages`, with its style sheet and
+its script: menus, forms, lists, questions and online help drawn as CUCM's. Also the images of CUCM that it uses: 43 in
+all.
+
 ## What Cisco Apps does not do for you
 
 | What it does not do | What follows |
@@ -812,7 +870,7 @@ socket for each application, and the library `ciscoapps_client`. An application 
 | Give a proxy to an installation from the pages | Behind a proxy, two units need `https_proxy` in their environment (not tried): `systemctl edit cisco-apps.service` for **Next**, `systemctl edit cisco-apps-install@.service` for **Install**. On the command line, root's own variables count |
 | Uninstall | Your `docs/setup.md` gives the commands. They remove the service, the two Apache files and the product file, then run `cisco-apps-update` |
 | Limit an administrator to some applications | Each one has them all |
-| Give a style sheet, a menu bar, lists, forms, an online help, an installer | Each application has its own copy. Take the example's: see [pages.md](pages.md) and the [guide](README.md) |
+| Give an installer | Each application has its own copy. Take the example's: see the [guide](README.md) |
 
 ## Changing Cisco Apps for an application
 
@@ -823,13 +881,14 @@ Most applications need no change of Cisco Apps. These do:
 | A Debian package | `PACKAGES` in `deploy/install.sh` | the list in `tests/test_install.py` |
 | An Apache module | `MODULES` in `deploy/install.sh` | none names them |
 | Another image of CUCM: a GIF, a JPEG or an ICO of 128 KB at most | `CUCM_IMAGES` in `bin/cisco-apps-update` | the number and the paths in `tests/test_update.py` |
+| Something that the page kit does not have, and that another application needs too | `client/ciscoapps_client/`, and [pages.md](pages.md) | `tests/test_page_kit.py` |
 | A preset (never required) | `share/products/cisco-xyz.toml`, `APPS` in `client/ciscoapps_client/testing.py`, the documents' tables of the applications | the list and the number of presets in `tests/test_update.py`; `tests/test_common_pages.py` compares `APPS` with the presets |
 | A second unit, or another folder of `/opt/cisco-xyz/`, saved and put back | `units()` and `files_of()` in `bin/cisco-apps-install`; `Found.restarts` in `src/ciscoapps/web/software.py`, what the page says it restarts | `tests/test_software_install.py`, `tests/test_software_pages.py` |
 | A limit of the administrators for one application | `State.admin()` in `src/ciscoapps/server.py` | `tests/test_admins.py` |
 
 Today, only Cisco STM has a second unit and another folder (its Asterisk). Both are written by name in the code.
 
-Each of the first four raises the level, so that your installer can ask for it:
+Each of the first five raises the level, so that your installer can ask for it:
 
 1. add 1 to `LEVEL` in `src/ciscoapps/__init__.py`, with its line in the comment above it;
 2. change the version in the same file, and in `client/pyproject.toml`;

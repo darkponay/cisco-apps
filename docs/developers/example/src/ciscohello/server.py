@@ -62,6 +62,6 @@ def create_app(state: State, views: Views) -> Starlette:
 
     # http_error: Starlette's own answers (404, 405...) carry the pages' security headers too.
     app = Starlette(routes=[*views.routes(), Route("/health", health)], lifespan=lifespan,
-                    exception_handlers={HTTPException: views.http_error})
+                    exception_handlers={HTTPException: views.http_error, Exception: views.server_error})
     app.router.redirect_slashes = False  # such a redirect would name the backend, http://cisco-hello/, to the browser
     return app

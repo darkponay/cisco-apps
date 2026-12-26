@@ -1,55 +1,35 @@
-<!doctype html>
-<html lang="en">
+{% extends "ciscoapps/page.html" %}
 {#- The host's login page (/), as CUCM's: the application chosen in "Navigation" gives its name to the header and to the
-    band. One login opens every application of the server that shares it (web/views.py). -#}
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ app_name }}</title>
-<link rel="stylesheet" href="{{ css }}">
-<link rel="icon" href="{{ base }}/cucm/favicon.ico">
-</head>
-<body class="login-page">
-{#- Enter in a field presses the form's first button: “Login”, not the header's “Go”. #}
-<button type="submit" form="login" class="visually-hidden" tabindex="-1" aria-hidden="true">Login</button>
-{% with login = true %}{% include "_header.html" %}{% endwith %}
-<main id="navskip" class="content login-content" tabindex="-1">
-  {#- CUCM's login band: product name, the fields, the picture, then two stripes. -#}
-  <form method="post" action="{{ site }}/" id="login" autocomplete="on">
-    <div class="loginband">
-      <div class="band-product">{{ app_name }}</div>
-      <div class="band-fields">
-        <label for="username">Username</label>
-        <input id="username" name="username" type="text" value="{{ username }}" required maxlength="200" size="20"
-               autocomplete="username" autocapitalize="none" spellcheck="false" autofocus>
-        <label for="password">Password</label>
-        <input id="password" name="password" type="password" required maxlength="200" size="20"
-               autocomplete="current-password">
-        <div class="band-buttons">
-          <button type="submit" class="login-button">Login</button>
-          <button type="reset" class="login-button">Reset</button>
-        </div>
-      </div>
-      <div class="band-picture"></div>
-      <div class="band-stripe-a"></div>
-      <div class="band-stripe-b"></div>
+    band. One login opens every application of the server that shares it (web/views.py). The list belongs to the form: Login
+    opens the application chosen there, Go shows its login page. The box "Logon Status" is there only with a message. -#}
+{% block bars %}{% endblock %}
+{% block status %}{% if messages %}{{ super() }}{% endif %}{% endblock %}
+{% block content %}
+<form method="post" action="{{ site }}/" id="login" autocomplete="on">
+  <div class="homeband login">
+    <div class="home-facts">
+      <div class="cuesLoginProductName">{{ app_name }}</div>
     </div>
-  </form>
-  {% if error %}
-  {% with flash = [("error", error)] %}{% include "_status.html" %}{% endwith %}
-  {% elif notice %}
-  {% with flash = [("warning", notice)] %}{% include "_status.html" %}{% endwith %}
-  {% endif %}
-  <div class="login-text">
-    {#- Three short lines, the same for every application but the first (its notice, also on its About page): the online
-        help and docs/troubleshoot.md say the rest (when nobody can log in any more: cisco-apps setup-code). -#}
-    {%- if about %}
-    <p>{{ about }}</p>
-    {%- endif %}
-    <p>Log in with your Cisco Unified CM Administration account. One login opens all the applications of this server
-      {%- if own_login %}, except {{ own_login|join(", ") }}{% endif %}.</p>
-    <p>Not a Cisco product. The Cisco images come from the CUCM publisher.</p>
+    <div class="login-fields">
+      <label for="username" class="cuesLoginField">Username</label>
+      <input id="username" name="username" type="text" value="{{ username }}" class="cuesLoginField" size="20" maxlength="128" required autocomplete="username" autocapitalize="none" spellcheck="false" autofocus{% if invalid %} aria-invalid="true"{% endif %}>
+      <label for="password" class="cuesLoginField">Password</label>
+      <input id="password" name="password" type="password" class="cuesLoginField" size="20" maxlength="128" required autocomplete="current-password"{% if invalid %} aria-invalid="true"{% endif %}>
+      <p><button type="submit" class="cuesLoginButton">Login</button> <button type="reset" class="cuesLoginButton">Reset</button></p>
+    </div>
+    <div class="band-picture"></div>
+    <div class="band-stripe-a"></div>
+    <div class="band-stripe-b"></div>
   </div>
-</main>
-</body>
-</html>
+</form>
+{#- Three short lines, the same for every application but the first (its notice, also on its About page): the online help and
+    docs/troubleshoot.md say the rest (when nobody can log in any more: cisco-apps setup-code). #}
+<div class="home-notice">
+  {%- if about %}
+  <p>{{ about }}</p>
+  {%- endif %}
+  <p>Log in with your Cisco Unified CM Administration account. One login opens all the applications of this server
+    {%- if own_login %}, except {{ own_login|join(", ") }}{% endif %}.</p>
+  <p>Not a Cisco product. The Cisco images come from the CUCM publisher.</p>
+</div>
+{% endblock %}

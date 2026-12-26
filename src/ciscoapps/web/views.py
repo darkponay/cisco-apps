@@ -6,23 +6,23 @@
     /cisco-apps/...               Cisco Apps Administration:
       about                       “About”: its home page, as CUCM's
       logout, go                  “Logout”; the "Navigation" and "Related Links" menus (fixed targets)
-      session, session/keepalive  the inactivity box (static/idle.js)
+      session, session/keepalive  the inactivity box (idle.js)
       admins                      who may log in (read from CUCM), read-only
       applications                “Installed Applications”
       software, software/...      Software Upgrades > Install/Upgrade, “Installation Status” (web/software.py)
       settings/<page>             CUCM Settings, Administrator Access, General Settings (web/settings.py)
       setup, setup/...            the setup wizard, opened by a one-time code (web/setup.py)
       help/, help/<topic>         the online help (web/onlinehelp.py)
-      cisco-apps.css, idle.js     the pages' style sheet and only script
+      ciscoapps.css, ciscoapps.js, idle.js     the pages' style sheet and scripts, all of them the library's
 
 Apache serves CUCM's images itself (/cisco-apps/cucm/<name>, deploy/apache/cisco-apps-ssl.conf).
 
 One login opens every application that shares it (private.py); an application that has its own login page is only a link
 here. Until CUCM is set up, every page sends to the setup wizard.
 
-The pages copy the look and the navigation of CUCM's administration pages: header, menu bar, title bar, toolbar, Status
-box. The menus open with CSS only. One script, allowed by its exact address: CUCM's inactivity box; every page works
-without it.
+The pages are drawn by the page kit of the library (client/, ciscoapps_client.pages), as those of the applications: header,
+menu bar, title bar, toolbar, Status box, groups and lists built as CUCM's. Its two scripts are allowed by their exact
+addresses; every page works without them.
 
 Apache adds "X-Cisco-Apps-Https: 1" on its HTTPS site only; requests without it are refused, so these pages are never
 served over plain HTTP.
@@ -43,39 +43,53 @@ import html
 import ipaddress
 import logging
 import math
+import platform
+import socket
 import sqlite3
 import time
-from collections.abc import Awaitable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from importlib import resources
-from typing import TYPE_CHECKING
-from urllib.parse import quote, urlsplit
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import jinja2
-from starlette.exceptions import HTTPException
+from ciscoapps_client import lists, texts
+from ciscoapps_client.forms import Cell, Fact, Group
+from ciscoapps_client.lists import Column, ListRow
+from ciscoapps_client.pages import FORM_SIZE, Button, Entry, Menu, PageKit
+from ciscoapps_client.web import (
+    CSRF_HEADER,
+    SECURITY_HEADERS,
+    SESSION_PATH,
+    SMALL_BODY,
+    WARNING_SECONDS,
+    csp_path,
+    public_origin,
+)
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 import ciscoapps
 from ciscoapps.clean import clean_text
-from ciscoapps.cucm.admins import APPLICATION, STALE, Admin
+from ciscoapps.cucm.admins import APPLICATION, STALE
 from ciscoapps.cucm.logins import ACCEPTED, NO_ROLE, REFUSED, LoginError, valid_password
 from ciscoapps.cucm.uds import UdsError, UdsNoAccess, valid_userid
 from ciscoapps.net import parse_ip
 from ciscoapps.plural import plural
 from ciscoapps.products import OWN, Product
 from ciscoapps.proxy import client_ip
-from ciscoapps.web import access, findlist
-from ciscoapps.web import fields as setting_fields
+from ciscoapps.web import access
 from ciscoapps.web.access import OWN_PAGES, login_path
 from ciscoapps.web.cucmcheck import CucmChecks, sent_key
-from ciscoapps.web.findlist import SEARCH_OPS, matches, text_key
-from ciscoapps.web.onlinehelp import HELP_PATH, HelpPages, long_date, topic_for
+from ciscoapps.web.fields import FIELDS, PASSWORD
+from ciscoapps.web.onlinehelp import HELP, system
 from ciscoapps.web.sessions import (
     API_USER_FAILURES,
     IDLE_SECONDS,
+    IP_FAILURES,
     MIN_REFUSAL_SECONDS,
     QUIET_SECONDS,
     USER_FAILURES,
@@ -83,11 +97,10 @@ from ciscoapps.web.sessions import (
     Session,
     SessionStore,
 )
+from ciscoapps.web.settings import ACCESS_KEYS, ACCOUNT_COLUMNS, SettingsPages, account_cells, account_values
 from ciscoapps.web.settings import PAGES as SETTINGS_PAGES
-from ciscoapps.web.settings import SETTINGS_BODY, SettingsPages
-from ciscoapps.web.setup import SETUP_BODY, SETUP_PATH, SetupPages, Wizard
+from ciscoapps.web.setup import SETUP_PATH, SetupPages, Wizard
 from ciscoapps.web.software import SOFTWARE_PATH, STATUS_PATH, Installer, SoftwarePages
-from ciscoapps.web.status import leading
 
 if TYPE_CHECKING:
     from ciscoapps.server import State
@@ -99,35 +112,12 @@ ROOT = "/cisco-apps"  # the administration pages' path
 # cookie in the browser. Path=/ also brings it to the applications.
 COOKIE = "__Host-cisco-apps"
 HTTPS_HEADER = "x-cisco-apps-https"
-SMALL_BODY = 16 * 1024  # forms other than a settings page's or the setup wizard's CUCM step
-MAX_UPLOAD = max(SETTINGS_BODY, SETUP_BODY)
-
-# “Administrators”: its search fields and its columns' sorts.
-ADMIN_FIELDS = {"userid": "User ID", "name": "Name", "group": "Administrator Through"}
-ADMIN_SORTS = {
-    "userid": lambda a: a.key,
-    "name": lambda a: text_key("" if a.kind == APPLICATION else a.display_name),
-    "kind": lambda a: text_key("Application User" if a.kind == APPLICATION else "End User"),
-    "groups": lambda a: text_key(", ".join(_admin_values(a, "group"))),
-    "check": lambda a: a.check,
-}
-
-
-def _admin_values(admin: Admin, field: str) -> list[str]:
-    """What “Administrators”' search looks at in a row, for a search field (ADMIN_FIELDS)."""
-    if field == "name":
-        return ["" if admin.kind == APPLICATION else admin.display_name]
-    if field == "group":
-        return [*admin.groups, *(["Administrator Accounts"] if admin.named else [])]
-    return [admin.userid]
-
-
-REFRESH_WAIT_SECONDS = 20  # a page waits this long for CUCM or GitHub (Apache's proxy gives up at 30)
-FORM_USED = ("This form was already sent, or its page is too old: nothing was done again. Check the page as it is "
-             "now, then try again if needed.")
-# The lists and pages, by the name the "Related Links" menus give them (go()).
+IDLE_SCRIPT = "/idle.js"
+# The pages, by the name that Related Links give them (go()).
 RELATED = {"admins": "/admins", "applications": "/applications", "software": SOFTWARE_PATH, "installation": STATUS_PATH,
            **{f"settings_{name}": page.path for name, page in SETTINGS_PAGES.items()}}
+APPLICATION_COLUMNS = tuple(Column(key, word, sort=False) for key, word in (
+    ("name", "Name"), ("address", "Address"), ("version", "Version"), ("service", "Service"), ("login", "Login")))
 
 # Login messages. A wrong password, an account that is not an administrator and a missing role get the same answer, so
 # the page does not tell who is an administrator.
@@ -142,43 +132,11 @@ SESSION_EXPIRED = "Your session has expired. Please log in again."
 SESSION_RESTARTED = "Cisco Apps was restarted. Please log in again."
 OWN_LOGIN = "{name} has its own login page: click Go."
 
-# The inactivity box (CUCM's “Your Session is about to expire.”): opened WARNING_SECONDS before the session ends by
-# static/idle.js, the only script of the pages (the CSP names it exactly). “Continue” posts to SESSION_PATH +
-# "/keepalive" with the session's token in CSRF_HEADER.
-WARNING_SECONDS = 5 * 60
-IDLE_SCRIPT = "/idle.js"
-SESSION_PATH = "/session"
-CSRF_HEADER = "x-csrf-token"
 
-SECURITY_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; "
-        "frame-ancestors 'none'; base-uri 'none'"
-    ),
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "same-origin",
-    "Cache-Control": "no-store",
-}
+class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, PageKit):
+    help = HELP
+    app_name = OWN_PAGES.name
 
-
-def csp_path(path: str) -> str:
-    """A path as a CSP source expression may hold it (no trailing "/"): percent-encoded where it is not a plain URL
-    path character, ";" and "," (which end a directive) included."""
-    return quote(path.rstrip("/"), safe="/-._~!$&()*+=:@%")
-
-
-def public_origin(url: str) -> str:
-    """The Origin browsers send for pages under this URL: lower-case host, no default port."""
-    parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
-    if ":" in host:
-        host = f"[{host}]"
-    default = {"https": 443, "http": 80}.get(parts.scheme)
-    return f"{parts.scheme}://{host}" + (f":{parts.port}" if parts.port not in (None, default) else "")
-
-
-class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages):
     def __init__(self, state: State, *, over_tcp: bool = False, throttle: LoginThrottle | None = None,
                  sleep=asyncio.sleep) -> None:
         """`over_tcp`: the service listens on a TCP port of this machine (a test), not on its Unix socket."""
@@ -207,30 +165,18 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
         self.base = state.url + ROOT
         self.origin = public_origin(self.site)
         self._logging_in: set[str] = set()  # user IDs with a login check in progress
-        self._cucm_tasks: set[asyncio.Task] = set()  # CUCM operations that outlived their page (see _bounded)
-        self._env = jinja2.Environment(
-            loader=jinja2.PackageLoader("ciscoapps.web", "templates"),
-            autoescape=True,
-            undefined=jinja2.StrictUndefined,
-        )
-        self._env.filters["when"] = self._when
-        self._env.filters["long_when"] = self._long_when
-        self._env.globals["plural"] = plural  # {{ n }} {{ plural("entry", "entries", n) }}
-        self._env.tests["application"] = lambda kind: kind == APPLICATION
-        # A setting's value as its form field shows it (the settings pages and the setup wizard).
-        self._env.globals["as_text"] = lambda key, value: setting_fields.as_text(setting_fields.FIELDS[key], value)
-        static = resources.files("ciscoapps.web").joinpath("static")
-        self._css = static.joinpath("cisco-apps.css").read_bytes()
-        self._idle_js = static.joinpath("idle.js").read_bytes()
-        # In their URLs: browsers keep them an hour, a new version must not wait for that.
-        self._css_url = f"{self.base}/cisco-apps.css?v={hashlib.sha256(self._css).hexdigest()[:12]}"
+        self._idle_js = resources.files("ciscoapps_client").joinpath("static/idle.js").read_bytes()
+        # In its address: browsers keep it an hour, a new version must not wait for that.
         self._idle_js_url = f"{self.base}{IDLE_SCRIPT}?v={hashlib.sha256(self._idle_js).hexdigest()[:12]}"
+        # The kit's files are beside CUCM's images (/cisco-apps/cucm/<name>, which Apache serves).
+        self.set_up_pages(jinja2.PackageLoader("ciscoapps.web"), static="", calls=(STATUS_PATH,))
 
     def routes(self) -> list[Route]:
         def page(path: str, view, **more) -> Route:
             return Route(f"{ROOT}{path}", view, **more)
 
-        def form(path: str, view, size: int = SMALL_BODY, methods=("POST",)) -> Route:
+        def form(path: str, view, methods=("POST",), size: int = FORM_SIZE) -> Route:
+            """read_form() refuses a larger form than the view takes, with a page and before it is read: `size` is above."""
             return page(path, view, methods=list(methods), max_body_size=size)
 
         both = ("GET", "POST")
@@ -239,10 +185,9 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
             page("", self.home),
             page("/", self.home),
             page("/about", self.about),
-            page("/go", self.go),
-            form("/logout", self.logout),
+            form("/logout", self.logout, size=SMALL_BODY),
             page(SESSION_PATH, self.session_left),
-            form(f"{SESSION_PATH}/keepalive", self.session_keepalive),
+            form(f"{SESSION_PATH}/keepalive", self.session_keepalive, size=SMALL_BODY),
             page("/admins", self.admins),
             page("/applications", self.applications),
             page(SOFTWARE_PATH, self.software),
@@ -250,17 +195,14 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
             form(f"{SOFTWARE_PATH}/install", self.software_install),
             page(STATUS_PATH, self.software_status),
             *(route for p in SETTINGS_PAGES.values() for route in (
-                page(p.path, self.settings_view), form(f"{p.path}/save", self.settings_save, SETTINGS_BODY))),
-            form(SETUP_PATH, self.setup_code, methods=both),
-            form(f"{SETUP_PATH}/cucm", self.setup_cucm, SETUP_BODY, both),
-            form(f"{SETUP_PATH}/admins", self.setup_admins, methods=both),
-            form(f"{SETUP_PATH}/finish", self.setup_finish, methods=both),
+                page(p.path, self.settings_view), form(f"{p.path}/save", self.settings_save))),
+            form(SETUP_PATH, self.setup_code, both, SMALL_BODY),
+            form(f"{SETUP_PATH}/cucm", self.setup_cucm, both),
+            form(f"{SETUP_PATH}/admins", self.setup_admins, both),
+            form(f"{SETUP_PATH}/finish", self.setup_finish, both),
             form(f"{SETUP_PATH}/quit", self.setup_quit),
-            page(HELP_PATH, self.redirect_help),
-            page(f"{HELP_PATH}/", self.help_contents),
-            page(f"{HELP_PATH}/{{topic}}", self.help_topic),
-            page("/cisco-apps.css", self.css),
             page(IDLE_SCRIPT, self.idle_script),
+            *self.page_routes(ROOT),
         ]
 
     # ----- the settings in service, as the pages use them -----------------------------------
@@ -273,18 +215,18 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
     @property
     def _headers(self) -> dict[str, str]:
         """The pages' security headers. Browsers apply form-action to the redirect of a form too: CUCM's origin (and
-        only it) is added for the Navigation menu. The script and the addresses it calls, each by its exact URL."""
+        only it) is added for the Navigation menu. The scripts and the addresses they call, each by its exact URL."""
         cucm = self.ccmadmin_url.removesuffix("/ccmadmin/")
         csp = SECURITY_HEADERS["Content-Security-Policy"].replace(
             "form-action 'self'", f"form-action 'self' {cucm}".rstrip()
         )
         here = self.origin + csp_path(urlsplit(self.base).path)
-        csp += (f"; script-src {here}{IDLE_SCRIPT}; "
-                f"connect-src {here}{SESSION_PATH} {here}{SESSION_PATH}/keepalive")
+        scripts = [f"{here}{IDLE_SCRIPT}", *self.kit_scripts]
+        calls = [f"{here}{SESSION_PATH}", f"{here}{SESSION_PATH}/keepalive", *self.kit_calls]
+        csp += f"; script-src {' '.join(scripts)}; connect-src {' '.join(calls)}"
         return {**SECURITY_HEADERS, "Content-Security-Policy": csp}
 
-    @property
-    def _tz(self) -> ZoneInfo | None:
+    def _zone(self) -> ZoneInfo | None:
         """The pages' time zone (None: the server's)."""
         zone = self.state.cfg.web.timezone
         return ZoneInfo(zone) if zone else None
@@ -325,38 +267,6 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
             return False
         return request.headers.get("origin") == self.origin
 
-    def _when(self, iso: str | None) -> str:
-        """A stored time (ISO, UTC) as users read it: "2026-11-19 17:30 CET", in the pages' time zone."""
-        local = self._local(iso)
-        if local is None:
-            return str(iso or "")
-        return f"{local[0]:%Y-%m-%d %H:%M} {local[1]}"
-
-    def _long_when(self, iso: str | None) -> str:
-        """A stored time as CUCM's home page writes “last logged in … on”: "Tuesday, November 24, 2026 2:10 AM CET"."""
-        local = self._local(iso)
-        return str(iso or "") if local is None else long_date(*local)
-
-    def _local(self, iso: str | None) -> tuple[datetime, str] | None:
-        """A stored time (ISO, UTC) in the pages' time zone, with the zone's short name (else its offset)."""
-        if not iso:
-            return None
-        try:
-            moment = datetime.fromisoformat(str(iso))
-        except ValueError:
-            return None
-        if moment.tzinfo is None:
-            moment = moment.replace(tzinfo=UTC)
-        try:
-            local = moment.astimezone(self._tz)
-        except (OverflowError, ValueError, OSError):  # e.g. a certificate "valid until 9999-12-31", east of UTC
-            return None
-        zone = local.strftime("%Z")
-        if not zone or " " in zone or len(zone) > 6:  # e.g. Windows' "Paris, Madrid": the offset instead
-            offset = local.strftime("%z")
-            zone = f"UTC{offset[:3]}:{offset[3:]}"
-        return local, zone
-
     # ----- answers ---------------------------------------------------------------
 
     def _goto(self, path: str) -> Response:
@@ -378,43 +288,45 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
     def _refuse(self, status: int, text: str) -> Response:
         return PlainTextResponse(text, status_code=status, headers=self._headers)
 
-    async def http_error(self, request: Request, exc: HTTPException) -> Response:
-        """What Starlette answers by itself (a path no route has, a method its route does not take), with the pages'
-        security headers too (create_app)."""
-        return PlainTextResponse(exc.detail, status_code=exc.status_code,
-                                 headers={**self._headers, **(exc.headers or {})})
+    # ----- what the kit's pages need ------------------------------------------------
 
-    def _navigation(self) -> list[tuple[str, str]]:
-        """The Navigation menu: (key, name) of each application, Cisco Apps' own pages, then CUCM's."""
-        return [(entry["key"], entry["name"]) for entry in access.menu(self.state)]
+    def common_context(self, session: Session | None) -> dict[str, Any]:
+        """What the frame shows besides the page (as CommonPages gives it in the applications)."""
+        return {
+            "site": self.site,
+            "base": self.base,
+            "app": OWN,
+            "app_name": self.app_name,
+            "session": session,
+            "navigation": access.menu(self.state),
+            "idle_js": self._idle_js_url,
+            # The seconds left as the server counts them now.
+            "session_left": None if session is None else self._seconds_left(self.state.sessions.peek(session.id)),
+            "warning_seconds": WARNING_SECONDS,
+            "login_url": self.site + login_path(OWN),
+        }
 
-    def _common(self) -> dict[str, object]:
-        """What every template needs."""
-        return {"site": self.site, "base": self.base, "css": self._css_url, "navigation": self._navigation(),
-                "app": OWN, "app_name": OWN_PAGES.name}
+    def menus(self, session: Session) -> list[Menu]:
+        return [
+            Menu("System", [Entry("Administrators", "/admins"), Entry("Installed Applications", "/applications"),
+                            *(Entry(p.title, p.path) for p in SETTINGS_PAGES.values())]),
+            Menu("Software Upgrades", [Entry("Install/Upgrade", SOFTWARE_PATH)]),  # Cisco Unified OS Administration's
+        ]
 
-    def _render(self, template: str, session: Session, status: int = 200, **context) -> Response:
-        """A page of Cisco Apps Administration."""
-        flash, session.flash = session.flash, []
+    def targets(self) -> Mapping[str, str]:
+        return RELATED
+
+    def notices(self, session: Session) -> Iterable[tuple[str, str]]:
+        """On every page, while CUCM refuses Cisco Apps' own password."""
         notice = access.cucm_notice(self.state)
-        if notice:
-            flash.insert(leading(flash), ("warning", notice))
-        # “Help > This Page”: the page's help topic (web/onlinehelp.py).
-        context.setdefault("help_topic", topic_for(template, context))
-        page = self._env.get_template(template).render(
-            **self._common(),
-            session=session,
-            flash=flash,
-            # A single-use form token: only a page with such a form uses up one of the session's.
-            form_token=session.new_form() if template in ("settings.html", "software.html") else "",
-            # The inactivity box (base.html): its script, and the seconds left as the server counts them now.
-            idle_js=self._idle_js_url,
-            session_left=self._seconds_left(self.state.sessions.peek(session.id)),
-            warning_seconds=WARNING_SECONDS,
-            login_url=self.site + login_path(OWN),
-            **context,
-        )
-        return HTMLResponse(page, status_code=status, headers=self._headers)
+        return [("warning", notice)] if notice else []
+
+    def help_context(self, topic: str) -> dict[str, Any]:
+        """The login limits, as the login page says them, and the settings, as their pages have them."""
+        return {"user_failures": USER_FAILURES, "api_user_failures": API_USER_FAILURES, "ip_failures": IP_FAILURES,
+                "fields": FIELDS, "password": PASSWORD}
+
+    # ----- who may see a page --------------------------------------------------------
 
     async def _guard(self, request: Request, *, post: bool,
                      refresh: bool = True) -> tuple[Session | None, Response | None]:
@@ -427,25 +339,20 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
         found = access.check(self.state, request.cookies.get(COOKIE, ""), OWN, refresh=refresh)
         if isinstance(found, access.Refused):
             if found.text:
-                return None, self._refuse(503, found.text)
+                return None, self._say_no(request, 503, found.text)
             return None, self._forget(request, self._goto(found.login))
         if post and not self._same_origin(request):
             log.warning("refused a form from another site for %s (Origin %r)", found.userid, request.headers.get("origin"))
-            return None, self._refuse(403, "Form refused (wrong origin).")
+            return None, self._say_no(request, 403, "Form refused (wrong origin).")
         return found, None
 
-    # ----- the page's own files -----------------------------------------------------
-
-    async def css(self, request: Request) -> Response:
-        return Response(self._css, media_type="text/css", headers={"Cache-Control": "max-age=3600"})
-
     async def idle_script(self, request: Request) -> Response:
-        """static/idle.js, the inactivity box's script: the pages' only script, which the CSP allows by this exact
-        address (its ?v= query does not count there)."""
+        """The inactivity box's script, the library's, at the address that the Content-Security-Policy allows (its ?v= does
+        not count there)."""
         return Response(self._idle_js, media_type="text/javascript",
                         headers={"Cache-Control": "max-age=3600", "X-Content-Type-Options": "nosniff"})
 
-    # ----- the inactivity box (static/idle.js) ----------------------------------------------
+    # ----- the inactivity box (the library's idle.js) ----------------------------------------------
     # As CUCM's: it opens WARNING_SECONDS before the session ends, “Continue” or “Sign Out”.
     # One deliberate difference: “Continue” really extends the session (CUCM's sends nothing).
     # The server stays the authority: a page that never calls still ends on time (SessionStore).
@@ -515,15 +422,16 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
         return self._goto(app.url)
 
     def _login_page(self, app: Product, status: int = 200, *, error: str = "", notice: str = "", username: str = "",
-                    ) -> Response:
+                    invalid: bool = False) -> Response:
+        """`invalid`: this user and this password are refused: both fields say so, never which one it is."""
         if not app.shared_login and not error:
             notice = OWN_LOGIN.format(name=app.name)
-        page = self._env.get_template("login.html").render(
-            **{**self._common(), "app": app.key, "app_name": app.name},
-            session=None, about=app.notice, error=error, notice=notice, username=username,
-            own_login=[p.name for p in self.state.installed.products() if not p.shared_login],
-        )
-        return HTMLResponse(page, status_code=status, headers=self._headers)
+        return self.page(
+            "login.html", None, status, app=app.key, app_name=app.name, navigation_form="login",
+            buttons=[Button("Login", action="login", form="login", default=True, toolbar=False, bottom=False)],
+            status_legend="Logon Status", messages=[("error", error)] if error else [("warning", notice)] if notice else [],
+            username=username, invalid=invalid, about=app.notice,
+            own_login=[p.name for p in self.state.installed.products() if not p.shared_login])
 
     async def login(self, request: Request) -> Response:
         """The login page. The password goes to CUCM only for an account in the administrators' list, exactly once, with
@@ -538,7 +446,7 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
         if request.method != "POST":  # GET, or HEAD (a monitoring check)
             return self._login_shown(request)
         if not self._same_origin(request):
-            return self._refuse(403, "Form refused (wrong origin).")
+            return self._say_no(request, 403, "Form refused (wrong origin).")
         arrived = self.throttle.now()
         form = await request.form(max_files=0, max_fields=6, max_part_size=1024)
         app = self._chosen(str(form.get("app") or ""))
@@ -551,7 +459,7 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
         ip = self._ip(request)
 
         def again(status: int, error: str) -> Response:
-            return self._login_page(app, status, error=error, username=typed)
+            return self._login_page(app, status, error=error, username=typed, invalid=error == LOGIN_REFUSED)
 
         if not typed or not password:
             return again(400, LOGIN_EMPTY)
@@ -657,7 +565,7 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
                 await self._remember_failures(key, cleared=True)
                 session = state.sessions.create(admin.userid, display_name or admin.userid, admin.kind)
                 session.previous_login = await self._record_login(admin.userid, address)
-                via = ", ".join(_admin_values(admin, "group"))
+                via = ", ".join(account_values(admin)["group"])
                 log.info("login %s (%s, %s, %s) from %s, to %s", admin.userid, admin.kind, via, admin.check, ip, app.key)
                 if app.key == OWN and await self._installation_of(admin.userid):
                     response = self._redirect(STATUS_PATH)
@@ -735,9 +643,9 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
         session = self.state.sessions.get(cookie, refresh=False)
         if session is not None:
             if not self._same_origin(request):
-                return self._refuse(403, "Form refused (wrong origin).")
+                return self._say_no(request, 403, "Form refused (wrong origin).")
             if not session.check_csrf(str(form.get("csrf") or "")):
-                return self._refuse(403, "Form refused (expired page).")
+                return self._say_no(request, 403, "Form refused (expired page).")
             self.state.sessions.end(cookie)
             log.info("logout %s", session.userid)
         # No Clear-Site-Data: browsers apply it to the whole domain (every *.example.net site).
@@ -759,66 +667,59 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
             return self._redirect(RELATED[target])
         return self._open(self._chosen(target))
 
-    # ----- forms and long operations ---------------------------------------------------
+    # ----- pages -------------------------------------------------------------------
 
-    async def _form(self, request: Request, session: Session, *, max_fields: int, back: str, max_part_size: int = 4096,
-                    once: bool = True):
-        """Size, token of the session and single-use token of a form post. Returns (form, None), or (None, the response
-        to send): an already used form goes back to `back`. once=False: a form that changes nothing may be sent again."""
-        length = request.headers.get("content-length")
-        if length is None or not length.isdigit() or int(length) > MAX_UPLOAD:
-            return None, self._refuse(413, f"Request too large (at most {MAX_UPLOAD // 1024} KB).")
-        form = await request.form(max_files=0, max_fields=max_fields, max_part_size=max_part_size)
-        if not session.check_csrf(str(form.get("csrf") or "")):
-            return None, self._refuse(403, "Form refused (expired page): reload the page and try again.")
-        if once and not session.use_form(str(form.get("form") or "")):
-            # This page's form was already sent (double click, back button): do nothing again.
-            log.info("%s sent an already used form (%s)", session.userid, back)
-            session.flash.append(("warning", FORM_USED))
-            return None, self._redirect(back)
-        return form, None
-
-    async def _bounded(self, work: Awaitable[object]) -> object | None:
-        """Run a CUCM operation, or a look at GitHub, and wait for it at most REFRESH_WAIT_SECONDS (under the proxy's
-        timeout). One that takes longer goes on, never cut half-way. Returns its result, None if still running."""
-        task = asyncio.ensure_future(work)
-        self._cucm_tasks.add(task)
-        task.add_done_callback(self._cucm_tasks.discard)
-        try:
-            return await asyncio.wait_for(asyncio.shield(task), REFRESH_WAIT_SECONDS)
-        except TimeoutError:
-            return None
-
-    # ----- system -----------------------------------------------------------
+    async def about(self, request: Request) -> Response:
+        """The first page, as CUCM's showHome.do: the version, what it is installed on, the last successful read of CUCM
+        (CUCM's: its last backup), and the previous login."""
+        session, refused = await self._guard(request, post=False)
+        if refused is not None:
+            return refused
+        state, age = self.state, self.state.admins_age()
+        if age is not None:
+            read = texts.age(0, age)
+        elif state.problem is not None:
+            read = "none yet (the reads fail: see System > CUCM Settings)"
+        else:
+            read = "none yet (the service is starting)"
+        return self.page(
+            "ciscoapps/about.html", session, topic="about", short_name="Cisco Apps",
+            about=[OWN_PAGES.notice], facts=[
+                f"System version: {ciscoapps.__version__}",
+                f"Installation: {system()}, Python {platform.python_version()}, server {socket.gethostname()}",
+                f"Last Successful CUCM Read: {read}", f"Installed Applications: {len(state.installed.products())}"])
 
     async def admins(self, request: Request) -> Response:
         """“Administrators”: who may log in, as last read from CUCM. Read-only: CUCM's access control groups decide."""
         session, refused = await self._guard(request, post=False)
         if refused is not None:
             return refused
-        state = self.state
+        state, api_user = self.state, self.state.cfg.cucm.api_user.casefold()
+        listing = lists.listing(request.query_params, session.lists, "admins", path="/admins",
+                                columns=[Column(key, word) for key, word in ACCOUNT_COLUMNS],
+                                search=("userid", "name", "group"))
+        shown = listing.show(state.admins or (), {key: lambda a, key=key: account_values(a)[key] for key, _ in ACCOUNT_COLUMNS})
+        rows = []
+        for admin in shown:
+            userid, *others = account_cells(admin)
+            also = "Also the applications' AXL account" if admin.key == api_user else ""
+            rows.append(ListRow([Cell(userid, more=also), *others]))
         age = state.admins_age()
-        read_at = None if age is None else datetime.fromtimestamp(time.time() - age, UTC).isoformat()
-        listed: list[Admin] = list(state.admins) if state.admins is not None else []
-        found = findlist.listing(request.query_params, session.lists, "admins", path="/admins", fields=ADMIN_FIELDS,
-                                 default_field="userid", sorts=ADMIN_SORTS, default_sort="userid")
-        return self._render(
-            "admins.html",
-            session,
-            title="Administrators",
-            admins=found.show(listed, lambda a: matches(_admin_values(a, found.field), found.op, found.query),
-                              ADMIN_SORTS),
-            listed=len(listed),
-            listing=found,
-            fields=ADMIN_FIELDS,
-            ops=SEARCH_OPS,
-            groups=state.cfg.web.admin_groups,
-            users=state.cfg.web.admin_users,
-            notes=[("warning", note) for note in (state.admins.notes if state.admins is not None else ())],
-            read_at=read_at,
-            api_user=state.cfg.cucm.api_user.casefold(),
-            refresh=state.cfg.web.admin_refresh_seconds,
-        )
+        if age is None:
+            read = ("warning", "The administrators have not been read in CUCM yet.")
+        else:
+            at = datetime.fromtimestamp(time.time() - age, UTC).isoformat()
+            read = ("info", f"Administrators read in CUCM on {self.when(at)}")
+        notes = [("warning", note) for note in (state.admins.notes if state.admins is not None else ())]
+        access_page = SETTINGS_PAGES["access"].path
+        named = {key: ", ".join(getattr(state.cfg.web, key.removeprefix("web."))) for key in ACCESS_KEYS}
+        return self.page(
+            "ciscoapps/findlist.html", session, title="Find and List Administrators", topic="administrators",
+            listing=listing, rows=rows, name="Administrators",
+            empty="No administrator: nobody can log in.",
+            messages=[*listing.result, read, *notes],
+            groups=[Group("Administrator Information", [
+                Fact(FIELDS[key].label, names or "None", to=access_page if names else "") for key, names in named.items()])])
 
     async def applications(self, request: Request) -> Response:
         """“Installed Applications”: each application's version, whether its service runs, and its login."""
@@ -828,9 +729,18 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, HelpPages
         products = self.state.installed.products()
         statuses = await asyncio.to_thread(self.state.installed.statuses, products)
         installation = await asyncio.to_thread(self.installer.last)
-        return self._render("applications.html", session, title="Installed Applications",
-                            applications=[(p, statuses[p.key]) for p in products],
-                            version=ciscoapps.__version__, level=ciscoapps.LEVEL, installation=installation is not None)
+        service = {None: "Unknown", True: "Running", False: Cell("Not running", icon="error")}
+        listing = lists.listing({}, {}, "applications", path="/applications", columns=APPLICATION_COLUMNS)
+        rows = [ListRow([Cell(p.name, to=self.site + p.url), p.url, statuses[p.key].version or "Unknown",
+                         service[statuses[p.key].running], "This server's login" if p.shared_login else "Its own login page"])
+                for p in listing.show(products, {})]
+        return self.page(
+            "ciscoapps/findlist.html", session, title="Installed Applications", topic="applications", listing=listing,
+            rows=rows, name="Installed Applications",
+            empty="No application is installed. Install one in Software Upgrades > Install/Upgrade.",
+            related=[*([("installation", "Installation Status")] if installation is not None else []),
+                     ("software", "Install/Upgrade")],
+            groups=[Group("Cisco Apps Information", [Fact("Version", ciscoapps.__version__), Fact("Level", ciscoapps.LEVEL)])])
 
 
 __all__ = ["COOKIE", "IDLE_SECONDS", "AdminViews"]

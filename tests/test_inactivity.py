@@ -17,7 +17,7 @@ from ciscoapps.web.views import COOKIE, WARNING_SECONDS, csp_path
 from tests.fakes import BASE, ORIGIN, PUBLISHER, SITE
 
 ROOT = Path(__file__).resolve().parents[1]
-IDLE_JS = ROOT / "src" / "ciscoapps" / "web" / "static" / "idle.js"
+IDLE_JS = ROOT / "client" / "ciscoapps_client" / "static" / "idle.js"  # the one of every application
 LOGIN = SITE + "/?app=cisco-apps"
 ASK, KEEP = "/cisco-apps/session", "/cisco-apps/session/keepalive"
 
@@ -114,13 +114,14 @@ def test_the_box_is_on_the_pages_of_a_session_only(clocked):
     # Without scripts, the page still leaves once the session has ended.
     assert f'<noscript><meta http-equiv="refresh" content="{IDLE_SECONDS + 2};url={LOGIN}&expired=1">' in text
     login = clocked.new_browser().get("/").text
-    assert "timeoutWarningDialog" not in login and "<script" not in login
+    assert "timeoutWarningDialog" not in login and "idle.js" not in login
 
 
-def test_the_csp_allows_exactly_the_script_and_its_addresses(clocked):
+def test_the_csp_allows_exactly_the_scripts_and_their_addresses(clocked):
+    """The box's, and the page kit's, which reads “Installation Status” again."""
     expected = (f"default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self' https://{PUBLISHER}:8443; "
-                f"frame-ancestors 'none'; base-uri 'none'; script-src {BASE}/idle.js; "
-                f"connect-src {BASE}/session {BASE}/session/keepalive")
+                f"frame-ancestors 'none'; base-uri 'none'; script-src {BASE}/idle.js {BASE}/ciscoapps.js; "
+                f"connect-src {BASE}/session {BASE}/session/keepalive {BASE}/software/status")
     for path in ("/cisco-apps/admins", "/", ASK):
         assert clocked.browser.get(path).headers["content-security-policy"] == expected, path
     assert csp_path("/a;b,c d'e") == "/a%3Bb%2Cc%20d%27e"  # browsers compare CSP paths percent-decoded

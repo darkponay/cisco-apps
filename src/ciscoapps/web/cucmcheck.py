@@ -242,7 +242,7 @@ async def run_check(
 
 class CucmChecks:
     """The live test, with the login page's throttle (a mixin of AdminViews: self.throttle,
-    self._logging_in, self._remember_failures, self._bounded)."""
+    self._logging_in, self._remember_failures, PageKit.bounded)."""
 
     async def _live_check(
         self, ip: str, params: CucmParams, password: str, *, who: str,
@@ -291,7 +291,7 @@ class CucmChecks:
             log.info("CUCM test by %s from %s: %s, account %s: %s", who, ip, params.publisher, user, result.detail)
             return result
 
-        result = await self._bounded(work())  # REFRESH_WAIT_SECONDS at most (under the proxy's timeout)
+        result = await self.bounded(None, work())  # pages.WAIT_SECONDS at most (under the proxy's timeout)
         if result is None:
             return CheckResult(False, CHECK_SLOW, busy=True, detail="still running")
         return result
@@ -306,7 +306,7 @@ class CucmChecks:
                 return exc
             return [] if await certs.trusted_already(host) else chain
 
-        found = await self._bounded(fetch())
+        found = await self.bounded(None, fetch())
         if found is None:
             return None, CERT_BUSY
         if isinstance(found, certs.CertError):

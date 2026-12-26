@@ -3,7 +3,7 @@
     python tests/show_pages.py        then open http://127.0.0.1:8089/ui/about
 
 For development only. Somebody is always logged in, CUCM's images are missing, and the greeting is lost at the end. After
-Logout, and after a change of the Python code or of the style sheet, start it again."""
+Logout, and after a change of the Python code, start it again."""
 
 import tempfile
 from datetime import UTC, datetime

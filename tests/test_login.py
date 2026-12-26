@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from ciscoapps_client.reading import read
 
 from ciscoapps.cucm import admins as admins_module
 from ciscoapps.web import sessions
@@ -30,7 +31,15 @@ from tests.fakes import (
 
 
 def selected(response):
-    return re.search(r'<option value="([^"]*)" selected>', response.text).group(1)
+    """The application chosen in Navigation."""
+    return read(response).root.first(id="appNav").first("option", selected=True).attrs["value"]
+
+
+def said(response):
+    """The box “Logon Status”: [(kind, text)]; [] when it is not there."""
+    box = read(response).groups.get("Logon Status")
+    return [] if box is None else [
+        (row.first("span", role="img").attrs["aria-label"].split()[0].lower(), row.all("td")[1].text) for row in box.all("tr")]
 
 
 def test_the_login_page_is_cucms_with_the_application_chosen_in_navigation(web):
@@ -38,8 +47,9 @@ def test_the_login_page_is_cucms_with_the_application_chosen_in_navigation(web):
     assert page.status_code == 200
     # The server's address alone: Cisco Apps Administration; its name in the title, the header, the menu and the band.
     assert selected(page) == "cisco-apps" and page.text.count("Cisco Apps Administration") == 4
-    assert re.findall(r'<option value="([^"]+)"', page.text) == ["cisco-pdm", "cisco-clm", "cisco-old", "cisco-apps",
-                                                                 "ccmadmin"]
+    names = [option.attrs["value"] for option in read(page).root.first(id="appNav").all("option")]
+    assert names == ["cisco-pdm", "cisco-clm", "cisco-old", "cisco-apps", "ccmadmin"]
+    assert said(page) == [] and read(page).groups == {}  # nothing to say: no box
     assert "One login opens all the applications of this server, except Cisco Old Administration." in text_of(page)
     assert "Phone directories." not in page.text and "Phone directories." in web.browser.get("/?app=cisco-pdm").text
     chosen = web.browser.get("/?app=cisco-clm")
@@ -47,15 +57,32 @@ def test_the_login_page_is_cucms_with_the_application_chosen_in_navigation(web):
     assert selected(web.browser.get("/?app=nothing")) == "cisco-apps"
     csp = page.headers["content-security-policy"]
     assert "frame-ancestors 'none'" in csp and f"form-action 'self' https://{PUBLISHER}:8443;" in csp
-    assert page.headers["cache-control"] == "no-store" and "<script" not in page.text and "style=" not in page.text
+    assert page.headers["cache-control"] == "no-store" and "style=" not in page.text
+    # The kit's script alone, for Navigation and the "Loading" box: nobody has a session, so no inactivity box.
+    assert re.findall(r"<script[^>]*src=\"([^\"?]*)", page.text) == [f"{BASE}/ciscoapps.js"]
+    assert page.text.count("<script") == 1 and "timeoutWarningDialog" not in page.text
 
 
 def test_enter_presses_login_not_go(web):
-    """The form's first button in the page is the one Enter presses."""
-    page = web.browser.get("/").text
-    buttons = [b for b in re.findall(r"<button[^>]*>", page) if 'form="login"' in b or 'class="login-button"' in b]
-    assert 'name="go"' not in buttons[0] and 'type="submit"' in buttons[0]
-    assert 'name="go"' in buttons[1] and "formnovalidate" in buttons[1]
+    """The form's first button in the page is the one Enter presses: Go, in the header, belongs to the same form."""
+    root = read(web.browser.get("/")).root
+    login = root.first("form", id="login")
+    inside = {id(node) for node in login.all("button")}
+    buttons = [b for b in root.all("button") if b.attrs.get("form") == "login" or id(b) in inside and "form" not in b.attrs]
+    assert buttons[0].attrs.get("name") != "go" and buttons[0].attrs.get("type", "submit") == "submit"
+    assert [b.text for b in buttons if b.attrs.get("name") == "go"] == ["Go"]
+    assert all("formnovalidate" in b.attrs for b in buttons if b.attrs.get("name") == "go")
+    assert [b.text for b in login.all("button", class_="cuesLoginButton")] == ["Login", "Reset"]
+
+
+def test_everything_a_browser_sends_is_taken(web):
+    """The hidden button that Enter presses sends its name too."""
+    first = next(b for b in read(web.browser.get("/")).root.all("button") if "name" in b.attrs and b.attrs["name"] != "go")
+    _method, address, sent = read(web.browser.get("/")).form("login")
+    assert address == f"{SITE}/" and sorted(name for name, _value in sent) == ["app", "password", "username"]
+    answer = web.browser.post("/", headers=ORIGIN, data={
+        **dict(sent), "username": END_USER, "password": END_PASSWORD, first.attrs["name"]: first.attrs["value"]})
+    assert answer.status_code == 303 and answer.headers["location"] == BASE + "/about"
 
 
 @pytest.mark.parametrize("app, url", [("cisco-pdm", "/pdm/about"), ("cisco-clm", "/clm/ui/about"),
@@ -115,7 +142,12 @@ def test_a_name_that_is_not_an_administrator_never_reaches_cucm_and_answers_alik
     web.state._admins_tried_at = asyncio.run(_now())  # read a moment ago: not read again
     other = web.login("clerk", "Clerk-Pa55word!")
     assert other.status_code == wrong.status_code == 401
-    assert "Wrong username or password, or account not authorized." in other.text
+    assert said(other) == [("error", "Wrong username or password, or account not authorized.")]
+    # Both fields are marked, never which one is wrong; the name typed is shown again, the password never.
+    for page, typed in ((wrong, END_USER), (other, "clerk")):
+        name, password = (read(page).root.first("input", id=field) for field in ("username", "password"))
+        assert name.attrs["aria-invalid"] == password.attrs["aria-invalid"] == "true"
+        assert name.attrs["value"] == typed and "value" not in password.attrs
     assert other.text.replace("clerk", END_USER) == wrong.text
     assert web.cucm.sent() == [] and len(web.slept) == 2
 
@@ -136,7 +168,8 @@ def test_failures_stop_before_cucms_lockout_for_all_the_applications_together(we
         assert web.login(END_USER, "wrong", app=app).status_code == 401
     assert sessions.USER_FAILURES == 3
     blocked = web.login()  # even the right password: CUCM is not asked
-    assert blocked.status_code == 429 and "Try again in 30 minutes" in blocked.text
+    assert blocked.status_code == 429 and said(blocked)[0][0] == "error" and "Try again in 30 minutes" in said(blocked)[0][1]
+    assert "aria-invalid" not in blocked.text  # nobody said that they are wrong
     assert len(web.cucm.sent("uds")) == 3
 
 
@@ -281,7 +314,7 @@ def test_the_texts_are_short_and_the_same_for_every_application(web):
     for key in ("cisco-apps", *keys):
         page = web.browser.get(f"/?app={key}")
         assert selected(page) == key
-        texts = re.findall(r"<p>(.*?)</p>", page.text[page.text.index('<div class="login-text">'):], re.DOTALL)
+        texts = [p.text for p in read(page).root.first(class_="home-notice").all("p")]
         name = "Cisco Apps" if key == "cisco-apps" else "Cisco " + key.removeprefix("cisco-").upper()
         assert texts[0].startswith(name + " ") and texts[0].endswith(".") and texts[0].count(". ") == 0
         assert len(texts[0]) < 120 and len(texts) == 3

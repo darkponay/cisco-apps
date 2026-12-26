@@ -16,7 +16,7 @@ APP=cisco-hello       # the name of the repository, the package, the system user
 NAME="Cisco Hello"    # the name in the messages
 PLACE=/hello          # the pages' address on the server, as in deploy/apache, config.example.toml and the product file
 # The level of Cisco Apps it needs. cisco-apps-install reads this line before the installation: nothing else on it.
-CISCO_APPS_LEVEL=7
+CISCO_APPS_LEVEL=8
 
 # ----- where everything goes. Cisco Apps finds the application by these paths: do not change them -----
 

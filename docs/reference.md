@@ -12,15 +12,15 @@ column.
 |---|---|---|---|
 | **System > CUCM Settings**, "CUCM Publisher" | `cucm.publisher` | none | a full name or an IP address, without `https://`, port or path. Required |
 | "AXL Account" | `cucm.api_user` | none | the user ID of a CUCM application user, 128 characters at most, without quotation marks, "\\" or ":". Required |
-| "AXL Account Password" | "the password" | none | never shown again. Required |
+| "AXL Account Password" | "the password" | none | typed twice, 200 characters at most, never shown again. Required |
 | "AXL Version" | `cucm.axl_version` | 15.0 | two numbers, such as 15.0 or 14.0 |
 | "CUCM Certificate" | `cucm.ca_pem` | empty: this server's authorities | one or more certificates in PEM format, 64 KB at most |
 | **System > Administrator Access**, "Administration Groups" | `web.admin_groups` | "Standard CCM Super Users" | exact names of CUCM access control groups, one per line, 100 at most |
 | "Administrator Accounts" | `web.admin_users` | empty | CUCM user IDs, one per line, 100 at most |
-| "Administrator Refresh (seconds)" | `web.admin_refresh_seconds` | 60 | 30 to 300: the interval between two reads of the administrators in CUCM |
+| "Administrator Refresh" | `web.admin_refresh_seconds` | 60 | 30 to 300 seconds: the interval between two reads of the administrators in CUCM |
 | **System > General Settings**, "Time Zone" | `web.timezone` | empty: the server's | an IANA name, such as Europe/Paris |
 
-- "Value: database" under a field: it was set on the page. "Value: default": it was not.
+- A value that is the default is not kept in the database. If a later version has another default, that one then counts.
 - "Also Trusted", in **System > CUCM Settings**, is not a field. It is CUCM's new certificate, given by the
   application that renewed it (Cisco CLM). A new publisher or certificate saved there removes it.
 - One of "Administration Groups" and "Administrator Accounts" must hold a name.

@@ -193,11 +193,16 @@ class CommonPages:
         except LoginNeeded as need:
             return None, self._to_login(request, need.location)
         except Unavailable as problem:
-            return None, self._refuse(503, str(problem))
+            return None, self._say_no(request, 503, str(problem))
         if foreign:
             log.warning("refused a form from another site for %s (Origin %r)", session.userid, request.headers.get("origin"))
-            return None, self._refuse(403, "Form refused (wrong origin).")
+            return None, self._say_no(request, 403, "Form refused (wrong origin).")
+        self._timezone = session.timezone  # the server's, the same for everybody
         return session, None
+
+    def _say_no(self, request: Request, status: int, text: str) -> Response:
+        """The answer to a page that is refused: a line of text; a page, with the kit (ciscoapps_client.pages)."""
+        return self._refuse(status, text)
 
     async def home(self, request: Request) -> Response:
         """The application's own address: its home page, “About” (through the login page when needed)."""
@@ -209,14 +214,14 @@ class CommonPages:
         if not self._https(request):
             return self._refuse(403, "HTTPS only.")
         if not self._same_origin(request):
-            return self._refuse(403, "Form refused (wrong origin).")
+            return self._say_no(request, 403, "Form refused (wrong origin).")
         form = await request.form(max_files=0, max_fields=2, max_part_size=1024)
         try:
             location = await self.apps.logout(request.cookies.get(COOKIE), str(form.get("csrf") or ""))
         except Refused:
-            return self._refuse(403, "Form refused (expired page).")
+            return self._say_no(request, 403, "Form refused (expired page).")
         except Unavailable as problem:  # the session goes on in cisco-apps: said, not hidden
-            return self._refuse(503, str(problem))
+            return self._say_no(request, 503, str(problem))
         # No Clear-Site-Data: browsers apply it to the whole domain (every *.example.net site).
         return self._to_login(request, location)
 

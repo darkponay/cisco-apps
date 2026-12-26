@@ -1,0 +1,10 @@
+<h2>Greeting Configuration</h2>
+<p>Use <b>System &gt; Greeting</b> to write the greeting that the About page shows.</p>
+<h3>Greeting Information</h3>
+{% import "ciscoapps/fields.html" as kit with context %}
+{{ kit.descriptions([greeting]) }}
+<h3>Buttons</h3>
+<table>
+  <tr><th>Button</th><th>Description</th></tr>
+  <tr><td>Save</td><td>Saves the greeting. "Update successful" is shown in the Status box.</td></tr>
+</table>

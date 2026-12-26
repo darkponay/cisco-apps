@@ -5,7 +5,7 @@ the one of Cisco Unified OS Administration, “Software Installation/Upgrade”;
     POST /cisco-apps/software/check     “Next”: what is at this link, the version installed now, and what restarts
     POST /cisco-apps/software/install   “Install”: asks for the installation, then “Installation Status”
     GET  /cisco-apps/software/status    “Installation Status”: the last installation, followed while it runs (?live=1: the
-                                        page loads itself again, which is no use of the session)
+                                        page reads itself again, which is no use of the session)
 
 This service installs nothing, and has no right to: /usr/local/sbin/cisco-apps-install does (bin/cisco-apps-install), in a
 unit of its own, so that an upgrade of Cisco Apps, which restarts this service, goes on. Installer asks it three things:
@@ -27,13 +27,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ciscoapps_client import forms, texts
+from ciscoapps_client.forms import Fact, Field, Group, Row
+from ciscoapps_client.pages import Button, cancel
+from ciscoapps_client.web import SMALL_BODY
 from starlette.requests import Request
 from starlette.responses import Response
 
 from ciscoapps.clean import clean_text
 from ciscoapps.products import OWN
-from ciscoapps.web import fields as setting_fields
-from ciscoapps.web.fields import Field, FieldProblem
 
 if TYPE_CHECKING:
     from ciscoapps.web.sessions import Session
@@ -49,11 +51,11 @@ STATUS_TITLE = "Installation Status"
 COMMAND = ("/usr/bin/python3", "-I", "/usr/local/sbin/cisco-apps-install")
 SOCKET = "/run/cisco-apps-install.sock"
 FOLDER = Path("/var/lib/cisco-apps-install")  # state.json and log
-SHOW_SECONDS = 60  # “--show” stops by itself long before; the page waits REFRESH_WAIT_SECONDS (views.py)
+SHOW_SECONDS = 60  # “--show” stops by itself long before; the page waits pages.WAIT_SECONDS
 ANSWER_SECONDS = 20  # the socket's answer comes before the installation
 MAX_ANSWER = 4096
 LOG_SHOWN = 64 * 1024  # the end of the log
-LIVE_SECONDS = 5  # between two loads of “Installation Status” while an installation runs
+LIVE_SECONDS = 2  # between two readings of “Installation Status” while an installation runs
 RECENT = timedelta(minutes=30)  # an installation just ended is shown again after a login
 
 RUNNING, COMPLETE, FAILED = "running", "complete", "failed"  # state.json's
@@ -62,17 +64,13 @@ STATES = {RUNNING: ("info", "Running"), COMPLETE: ("ok", "Complete"), FAILED: ("
           INTERRUPTED: ("warning", "Interrupted")}
 
 # What the pages say.
-NOT_A_LINK = "Paste the link of a GitHub repository or of one of its releases, starting with https://github.com/."
-LINK = Field("link", "Repository or Release Link", "text",
-             "The application's address on GitHub, as your browser shows it. A repository installs its latest release (its "
-             "main branch while it has none); a release's page installs that release.",
-             NOT_A_LINK, required=True, size=60)
+LINK = Field("link", "Repository or Release Link", required=True, size=60, after="(https://github.com/...)")
 LINK_CODES = {"link", "file", "owner", "missing", "release", "notapp"}  # refusals to correct in the link
 GITHUB_SLOW = "GitHub is not answering yet. Nothing was changed. Try again later."
 NO_INSTALLER = "The installer of this server does not answer ({what}). Nothing was changed."
 NO_ANSWER = ("The installer of this server did not say whether it started: look at “Installation Status” before you try "
              "again (Related Links of Installed Applications).")
-NOT_STARTED = "Yours was not started."
+NOT_STARTED = "Your installation was not started."
 FOLLOWED = "The installation is in progress: this page follows it. It goes on if you leave."
 OTHER_SESSION = "Another session is installing software (started by {by}): this page follows it."
 OWN_RESTART = "Cisco Apps restarts before the end: the login page then opens. Log in again to see the result."
@@ -117,8 +115,8 @@ class Found:
             return "warning", f"You are about to upgrade {self.name} from {self.installed} to {self.version}."
         branch = f" This repository has no release yet: its branch {self.ref} was read." if self.kind == "branch" else ""
         if self.change == "same":
-            return "warning", (f"{what} is already installed. “Install” installs the same version again; its settings and "
-                               f"data are kept.{branch}")
+            return "warning", (f"{what} is already installed. Install installs the same version again; its settings and data "
+                               f"are kept.{branch}")
         return "error", (f"{what} is older than the version installed, {self.installed}: it cannot be installed over it. "
                          f"Nothing was changed.{branch}")
 
@@ -126,17 +124,17 @@ class Found:
     def restarts(self) -> list[tuple[str, str]]:
         """What the installation restarts, and what stops meanwhile."""
         if self.app == OWN:
-            text = "every administrator is logged out of every application. Log in again to see how the installation ended."
+            text = "Every administrator is logged out of every application. Log in again to see how the installation ended."
             return [("Cisco Apps Administration", text),
-                    ("Apache", "all the applications are unreachable for a few seconds.")]
+                    ("Apache", "All the applications are unreachable for a few seconds.")]
         new = self.change == "new"
-        lines = [] if new else [(self.name, "it does not answer for a few seconds.")]
-        lines.append(("Apache", "all the applications of this server are unreachable for a few seconds." if new else
-                      "only when the application's Apache files changed: all the applications of this server are then "
+        lines = [] if new else [(self.name, "It does not answer for a few seconds.")]
+        lines.append(("Apache", "All the applications of this server are unreachable for a few seconds." if new else
+                      "Only when the application's Apache files changed: all the applications of this server are then "
                       "unreachable for a few seconds."))
         if self.app == "cisco-stm":
-            lines.append(("Asterisk", "it is compiled first (up to an hour on a small server)." if new else
-                          "only when its version changed. It is compiled first (up to an hour on a small server), then its "
+            lines.append(("Asterisk", "It is compiled first (up to an hour on a small server)." if new else
+                          "Only when its version changed. It is compiled first (up to an hour on a small server), then its "
                           "restart cuts the calls in progress."))
         return lines
 
@@ -356,11 +354,28 @@ class SoftwarePages:
 
     def _software_page(self, session: Session, status: int = 200, *, link: str = "",
                        refusal: Refusal | None = None) -> Response:
-        """The first screen, again with what is wrong: under the link when it is the link."""
+        """The first screen, again with what is wrong: under the link too when it is the link."""
         in_link = refusal is not None and refusal.code in LINK_CODES
-        return self._render("software.html", session, status, title=TITLE, field=LINK, link=link, found=None,
-                            problem=refusal.text if in_link else "",
-                            error=setting_fields.refused(1) if in_link else refusal.text if refusal is not None else "")
+        return self.page(
+            "ciscoapps/form.html", session, status, title=TITLE, topic="software", new=True, save=f"{SOFTWARE_PATH}/check",
+            buttons=[cancel(APPLICATIONS_PATH), Button("Next", "next", action="next")],
+            messages=[("error", refusal.text)] if refusal is not None else [],
+            groups=[Group("Software Location", [Row(LINK, link, refusal.text if in_link else "")])])
+
+    def _found_page(self, session: Session, found: Found) -> Response:
+        """The second screen: what is at the link, before anything is installed. What the page shows is what is installed: its
+        form holds the link and the commit, and another commit put there since is refused."""
+        older = found.change == "older"
+        facts = [Fact("Application", f"{found.name} ({found.app})"), Fact("Installed Version", found.installed or "None"),
+                 Fact("Upgrade Version", found.version), Fact("Source", found.link), Fact("Release", found.release),
+                 Fact("Commit", found.commit, fixed=True)]
+        next_one = Button("Back", "back", to=SOFTWARE_PATH) if older else Button("Install", "start", action="install")
+        return self.page(
+            "ciscoapps/form.html", session, title=TITLE, topic="software", messages=[found.status],
+            buttons=[cancel(APPLICATIONS_PATH), next_one],
+            save="" if older else f"{SOFTWARE_PATH}/install", hidden={"link": found.link, "commit": found.commit},
+            groups=[Group("Software to Install", facts),
+                    *([] if older else [Group("What Restarts", [Fact(what, text) for what, text in found.restarts])])])
 
     async def software(self, request: Request) -> Response:
         session, refused = await self._guard(request, post=False)
@@ -374,24 +389,23 @@ class SoftwarePages:
         session, refused = await self._guard(request, post=True)
         if refused is not None:
             return refused
-        form, refused = await self._form(request, session, max_fields=4, back=SOFTWARE_PATH, once=False)
+        # Its token stays good: this form changes nothing, and the browser's Back button sends it again.
+        form, refused = await self.read_form(request, session, back=SOFTWARE_PATH, max_fields=4, max_part_size=4096,
+                                             max_size=SMALL_BODY, keep_token=True)
         if refused is not None:
             return refused
-        typed = str(form.get("link") or "")
-        try:
-            link = setting_fields.parse(LINK, typed)
-            if not link:
-                raise FieldProblem(LINK.key, LINK.error)
-        except FieldProblem as problem:
-            return self._software_page(session, 400, link=setting_fields.parse_lenient(LINK, typed),
-                                       refusal=Refusal("link", problem.message))
-        found = await self._bounded(asyncio.to_thread(self.installer.show, link))
+        typed = forms.read([LINK], form)
+        link = typed.values.get(LINK.key, "")
+        if not link:
+            problem = typed.errors.get(LINK.key) or texts.required(LINK.label)
+            return self._software_page(session, 400, link=typed.texts.get(LINK.key, ""), refusal=Refusal("link", problem))
+        found = await self.bounded(None, asyncio.to_thread(self.installer.show, link))
         if found is None:
             return self._software_page(session, 503, link=link, refusal=Refusal("network", GITHUB_SLOW))
         if isinstance(found, Refusal):
             log.info("%s: %s is refused (%s)", session.userid, link, found.code)
             return self._software_page(session, 400 if found.code in LINK_CODES else 503, link=link, refusal=found)
-        return self._render("software.html", session, title=TITLE, found=found)
+        return self._found_page(session, found)
 
     async def software_install(self, request: Request) -> Response:
         """“Install”: cisco-apps-install starts, and has written that it runs when it answers."""
@@ -399,10 +413,11 @@ class SoftwarePages:
         if refused is not None:
             return refused
         async with self._asking:  # a second click is answered once the first one has started: its page then follows it
-            form, refused = await self._form(request, session, max_fields=5, back=STATUS_PATH)
+            form, refused = await self.read_form(request, session, back=STATUS_PATH, max_fields=5, max_part_size=4096,
+                                                 max_size=SMALL_BODY)
             if refused is not None:
                 return refused
-            link, commit = (clean_text(str(form.get(name) or ""))[:setting_fields.TEXT_MAX] for name in ("link", "commit"))
+            link, commit = (clean_text(str(form.get(name) or ""))[:forms.LONGEST] for name in ("link", "commit"))
             refusal = await asyncio.to_thread(self.installer.ask, link, commit, session.userid)
         if refusal is None:
             log.warning("%s started the installation of %s (commit %s)", session.userid, link, commit)
@@ -414,8 +429,9 @@ class SoftwarePages:
         return self._redirect(STATUS_PATH)
 
     async def software_status(self, request: Request) -> Response:
-        """“Installation Status”. While the installation runs, the page loads itself again every few seconds, without a
-        script; such a load does not keep the session alive."""
+        """“Installation Status”. While the installation runs, the page reads itself again every few seconds (the kit's
+        script; without scripts, the browser loads it again); such a reading does not keep the session alive. During Cisco
+        Apps' own restart, nobody answers, then the login page does: every session is lost."""
         live = request.query_params.get("live") == "1"
         session, refused = await self._guard(request, post=False, refresh=not live)
         if refused is not None:
@@ -431,9 +447,20 @@ class SoftwarePages:
                 lines.append(("info", OWN_RESTART))
         else:
             lines = [(icon, run.outcome), *(("warning", note) for note in run.notes)]
-        return self._render("installation.html", session, title=STATUS_TITLE, run=run, state=state, lines=lines,
-                            log=await asyncio.to_thread(self.installer.log_text),
-                            live_seconds=LIVE_SECONDS if run.running else 0)
+        before = f" (before: {run.from_version})" if run.from_version else ""
+        by = f", by {run.started_by}" if run.started_by else ""
+        return self.page(
+            "ciscoapps/form.html", session, title=STATUS_TITLE, topic="software", messages=lines,
+            related=[("applications", "Installed Applications"), *([] if run.running else [("software", "Install/Upgrade")])],
+            buttons=[] if run.running else [Button("Finish", "next", to=APPLICATIONS_PATH)],
+            live=(LIVE_SECONDS, f"{STATUS_PATH}?live=1") if run.running else None,
+            groups=[
+                Group(STATUS_TITLE, [
+                    Fact("Status", state, icon=icon if icon in ("warning", "error") else ""),
+                    Fact("Software", run.software + before), *([Fact("Source", run.source)] if run.source else []),
+                    Fact("Started", self.when(run.started_at) + by),
+                    *([Fact("Duration", run.duration)] if run.duration else [])]),
+                Group("Installation Log", log=await asyncio.to_thread(self.installer.log_text) or "(empty)")])
 
     async def _installation_of(self, userid: str) -> bool:
         """After a login: whether this user's own installation runs or just ended. An upgrade of Cisco Apps logs everybody

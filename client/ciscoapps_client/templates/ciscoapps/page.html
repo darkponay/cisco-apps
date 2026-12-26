@@ -1,0 +1,85 @@
+<!doctype html>
+{#- The frame of every page: the parts of CUCM's pages, in the same order, with the same ids and class names
+    (docs/developers/pages.md). The header, the menu bar, the title bar and the toolbar stay at the top; the content scrolls
+    alone. A part with nothing in it is not drawn.
+    An application's own template extends this one and fills "content"; Python gives the rest (pages.PageKit.page).
+    No script and no style inside a page: the security headers forbid them. -#}
+{% import "ciscoapps/buttons.html" as kit_buttons with context %}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title or app_name }}</title>
+{%- for sheet in sheets %}
+<link rel="stylesheet" href="{{ sheet }}">
+{%- endfor %}
+<link rel="icon" href="{{ static }}/cucm/favicon.ico">
+<script src="{{ script }}" defer></script>
+{%- include "ciscoapps/idle_head.html" %}
+{%- if live %}
+<noscript><meta http-equiv="refresh" content="{{ live[0] }};url={{ live[1] }}"></noscript>
+{%- endif %}
+{%- block head %}{% endblock %}
+</head>
+<body id="mainbody" class="layout">
+{%- for b in enter %}
+{#- Enter, in a field, does what the first button of the form does: this one, not the first of the toolbar. #}
+<button type="submit" form="{{ b.form }}" name="action" value="{{ b.action }}" tabindex="-1" class="span-hidden" aria-hidden="true"{% if b.file %} data-file{% endif %}>{{ b.word }}</button>
+{%- endfor %}
+<div id="topnavbar">
+{% include "ciscoapps/page_header.html" %}
+{%- if menus %}
+{#- A menu's title only opens its menu, with the mouse or the keyboard. System is the first menu, Help the last. #}
+<nav class="menubar" aria-label="Menu">
+  <ul id="udm" class="udm">
+    {%- for menu in menus %}
+    <li><a class="navButton" role="button" tabindex="0" aria-haspopup="true">{{ menu.word }}<span class="udmA"></span></a>
+      <ul>
+        {%- for entry in menu.entries %}
+        <li><a href="{{ kit_buttons.address(entry.to) }}"{% if entry.window %} target="{{ entry.window }}"{% endif %}>{{ entry.word }}</a></li>
+        {%- endfor %}
+      </ul></li>
+    {%- endfor %}
+  </ul>
+</nav>
+{%- endif %}
+{%- block bars %}
+<div class="titlebar">
+  {%- if title %}<h2 class="titlebar-title">{{ title }}</h2>{% endif %}
+  {%- if related %}
+  {#- Related Links: "Go" sends a name, never an address. #}
+  <form method="get" action="{{ base }}/go" class="content-jumpmenu">
+    <label class="label" for="menu1">Related Links:</label>
+    <select id="menu1" name="to">
+      {%- for key, word in related %}
+      <option value="{{ key }}">{{ word }}</option>
+      {%- endfor %}
+    </select>
+    <button type="submit">Go</button>
+  </form>
+  {%- endif %}
+</div>
+{%- block toolbar %}
+{%- if buttons|selectattr("toolbar")|list %}
+<div class="toolbar">
+  {%- for b in buttons if b.toolbar %}
+  {{ kit_buttons.draw(b, "toolbarLink", icon=true) }}
+  {%- endfor %}
+</div>
+{%- endif %}
+{%- endblock %}
+{%- endblock %}
+</div>
+<main class="content">
+<div id="contentautoscroll" class="content-auto-scroll"{% if live %} data-live="{{ live[1] }}" data-every="{{ live[0] }}"{% endif %}>
+{#- "Skip to Content", in the header, leads here: inside the part that scrolls, for the arrow keys to scroll it. #}
+<a id="navskip" tabindex="-1"></a>
+{% block status %}{% include "ciscoapps/status.html" %}{% endblock %}
+{% block content %}{% endblock %}
+{%- block bottom %}{{ kit_buttons.bottom(buttons, required|default(false), notes|default([])) }}{% endblock %}
+{%- if holder %}{{ kit_buttons.own_forms(posting) }}{% endif %}
+</div>
+</main>
+{%- include "ciscoapps/timeout.html" %}
+</body>
+</html>

@@ -12,11 +12,11 @@ Not a Cisco product.
 
 - **System > Greeting** has one field, Greeting. **Save** keeps the text in the database.
 - **Help > About** shows the greeting, the version and the CUCM publisher. This page opens after the login.
-- There is no online help: an application this small does not need one.
+- **Help > This Page** opens the online help of the page. **Help > Contents** has all of it.
 
 ## Install it
 
-The server needs Cisco Apps, level 7 or later. In **Cisco Apps Administration**, open
+The server needs Cisco Apps, level 8 or later. In **Cisco Apps Administration**, open
 **Software Upgrades > Install/Upgrade**. Paste the link of the repository, for example
 `https://github.com/your-name/cisco-hello`. Click **Next**, then **Install**.
 

@@ -288,9 +288,9 @@ def create_app(state: State, views: AdminViews, *, background: bool = True, sock
             await asyncio.gather(*tasks, return_exceptions=True)
             await state.aclose()
 
-    # Starlette's own answers (404, 405...) carry the pages' security headers too.
+    # Starlette's own answers (404, 405, an error of the program) are pages too, with the pages' security headers.
     app = Starlette(routes=[*views.routes(), Route("/health", health)], lifespan=lifespan,
-                    exception_handlers={HTTPException: views.http_error})
+                    exception_handlers={HTTPException: views.http_error, Exception: views.server_error})
     # No "add/remove the trailing slash" redirects: behind Apache they would point browsers to the backend's own address.
     app.router.redirect_slashes = False
     return app

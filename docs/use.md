@@ -23,6 +23,9 @@ The pages look like CUCM's and work like them. The **Navigation** menu, at the t
 applications and to Cisco Unified CM Administration: choose one, then **Go**. The **Status** box says what the last
 action did.
 
+**Help > This Page** says what each field takes, and its default. On **Administrator Access** and **General Settings**,
+**Set to Default** puts the defaults on the page. Nothing is saved before you click **Save**.
+
 ## The login
 
 One login opens every application of the server. **Logout**, in any of them, closes them all.
@@ -123,7 +126,7 @@ Everything is in **System > CUCM Settings**. **Test Connection** tests the value
 **To change the password of the AXL account:**
 
 1. Change it in Cisco Unified CM Administration.
-2. At once, type the new one in "AXL Account Password", then click **Save**.
+2. At once, type the new one in "AXL Account Password" and again in "Confirm AXL Account Password", then click **Save**.
 
 Do not wait between the two. As soon as CUCM refuses the old password, Cisco Apps, Cisco PDM and Cisco PRC each stop
 after one try. That is already three wrong passwords, enough to lock the account with the "Enhanced Security
@@ -221,9 +224,9 @@ The server's preparation, as root for the two that write (the first two):
 cisco-apps-update               # fetch the missing images of CUCM, make the applications' private sockets
 cisco-apps-update --images      # fetch all of CUCM's images again
 cisco-apps-update --check       # check the applications' product files and the images; writes nothing
-cisco-apps-update --require 7   # exit status 0 if this cisco-apps gives level 7 or later (for installers)
+cisco-apps-update --require 8   # exit status 0 if this cisco-apps gives level 8 or later (for installers)
 cisco-apps-update --site        # svc: the name of the Apache sites
 cisco-apps-update --host        # svc.example.net
 cisco-apps-update --probe NAME  # "trusted" or "untrusted", then the SHA-256 of NAME's certificate (port 8443)
-cisco-apps-update --version     # cisco-apps 1.2.0 (level 7)
+cisco-apps-update --version     # cisco-apps 1.3.0 (level 8)
 ```

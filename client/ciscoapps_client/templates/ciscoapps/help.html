@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+{#- The window of the online help ("HelpSystem"): the contents, by menu, at the left; the topic at the right. No menu bar and
+    no time-out box: it is a window beside the pages. A topic is a template of the application, help/<topic>.html, which may
+    use what help_context() gives and the macros of "ciscoapps/fields.html". -#}
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} - {{ help.title }}</title>
+{%- for sheet in sheets %}
+<link rel="stylesheet" href="{{ sheet }}">
+{%- endfor %}
+<link rel="icon" href="{{ static }}/cucm/favicon.ico">
+</head>
+<body class="help">
+<header class="help-header">
+  <span id="cuesHeaderLogoImage" role="img" aria-label="Cisco Logo"></span>
+  <h1>{{ help.title }}</h1>
+</header>
+<div class="help-body">
+  <nav class="help-toc" aria-label="Contents">
+    <p class="help-toc-title"><a href="{{ help_url }}/"{% if not topic and not missing %} aria-current="page"{% endif %}>Contents</a></p>
+    <ul>
+      {%- for section in help.sections %}
+      <li>
+        {%- if section.topics|length == 1 and section.topics[0].title == section.title %}
+        <a href="{{ help_url }}/{{ section.topics[0].id }}"{% if section.topics[0].id == topic %} aria-current="page"{% endif %}>{{ section.title }}</a>
+        {%- else %}
+        <span class="help-toc-section">{{ section.title }}</span>
+        <ul>
+          {%- for t in section.topics %}
+          <li><a href="{{ help_url }}/{{ t.id }}"{% if t.id == topic %} aria-current="page"{% endif %}>{{ t.title }}</a></li>
+          {%- endfor %}
+        </ul>
+        {%- endif %}
+      </li>
+      {%- endfor %}
+    </ul>
+  </nav>
+  <main class="help-topic" id="topic">
+    {%- if missing %}
+    <h2>Topic Not Found</h2>
+    <p>This help topic does not exist. Choose a topic in the contents.</p>
+    {%- elif content %}
+    {% include content %}
+    {%- else %}
+    <h2>Contents</h2>
+    {%- for section in help.sections %}
+    <h3>{{ section.title }}</h3>
+    <ul>
+      {%- for t in section.topics %}
+      <li><a href="{{ help_url }}/{{ t.id }}">{{ t.title }}</a></li>
+      {%- endfor %}
+    </ul>
+    {%- endfor %}
+    {%- endif %}
+  </main>
+</div>
+</body>
+</html>

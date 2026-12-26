@@ -46,7 +46,7 @@ def tree(app: str, version: str, *, level: int | None = 7, schema: int = 1, life
     if app == "cisco-apps":
         del files[f"deploy/cisco-apps/{app}.toml"]
         files["pyproject.toml"] = '[project]\nname = "cisco-apps"\ndynamic = ["version"]\n'
-        files["src/ciscoapps/__init__.py"] = f'"""Cisco Apps."""\n\n__version__ = "{version}"\n\nLEVEL = 7\n'
+        files["src/ciscoapps/__init__.py"] = f'"""Cisco Apps."""\n\n__version__ = "{version}"\n\nLEVEL = 8\n'
         files["share/products/cisco-pdm.toml"] = 'name = "Cisco PDM"\nurl = "/pdm/about"\n'
     return files
 

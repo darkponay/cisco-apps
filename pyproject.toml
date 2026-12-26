@@ -27,10 +27,13 @@ cisco-apps = "ciscoapps.cli:main"
 version = { attr = "ciscoapps.__version__" }
 
 [tool.setuptools.packages.find]
-where = ["src"]
+# client/ is the library of the common login and pages: Cisco Apps draws its own pages with it too.
+where = ["src", "client"]
+include = ["ciscoapps*"]
 
 [tool.setuptools.package-data]
-"ciscoapps.web" = ["templates/*.html", "templates/help/*.html", "static/*"]
+"ciscoapps.web" = ["templates/*.html", "templates/help/*.html"]
+ciscoapps_client = ["templates/ciscoapps/*.html", "static/*.js", "static/*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

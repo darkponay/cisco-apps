@@ -1,59 +1,116 @@
-"""What the pages have in common: the lists (web/findlist.py), the toolbar's icons, English texts."""
+"""What the pages of Cisco Apps Administration have in common. The page kit that draws them has its own tests
+(test_page_kit.py); here: that each page is whole, says where it is, and has what the kit cannot know."""
 
 import ast
 import re
 from pathlib import Path
 
+import pytest
+from ciscoapps_client.reading import read
+
 from ciscoapps.plural import plural
-from ciscoapps.web import findlist
+from ciscoapps.web import onlinehelp
+from ciscoapps.web.views import RELATED
+from tests.fakes import BASE, PRODUCTS, hidden
 
-SRC = Path(__file__).resolve().parents[1] / "src" / "ciscoapps"
-TEMPLATES = SRC / "web" / "templates"
-CSS = SRC / "web" / "static" / "cisco-apps.css"
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src" / "ciscoapps"
+SHEET = (ROOT / "client" / "ciscoapps_client" / "static" / "ciscoapps.css").read_text(encoding="utf-8")
 
-
-def test_a_listing_reads_only_its_own_values():
-    memory = {}
-    state = findlist.listing({"field": "x", "op": "y", "q": " a\x00b ", "sort": "z", "dir": "up", "rows": "99"},
-                             memory, "l", path="/l", fields=("f",), default_field="f", sorts=("s",), default_sort="s")
-    assert (state.field, state.op, state.sort, state.dir, state.rows) == ("f", "begins", "s", "asc", 50)
-    assert memory["l"]["q"] == state.query and "\x00" not in state.query
-    kept = findlist.listing({}, memory, "l", path="/l", fields=("f",), default_field="f", sorts=("s",),
-                            default_sort="s")
-    assert kept.query == state.query and kept.searched and kept.page == 1
-    huge = findlist.listing({"rows": "9" * 5000, "p": "9" * 5000}, {}, "l", path="/l", fields=("f",),
-                            default_field="f", sorts=("s",), default_sort="s")
-    assert huge.rows == 50 and huge.page == 1
-
-
-def test_the_search_operators_are_cucms():
-    assert list(findlist.SEARCH_OPS) == ["begins", "contains", "ends", "exact", "empty", "notempty"]
-    assert findlist.matches(["Bob Jones"], "begins", "bo") and not findlist.matches(["x"], "ends", "y")
-    assert findlist.matches(["", "b"], "notempty", "ignored") and findlist.matches([""], "empty", "ignored")
-    assert findlist.matches(["Abc"], "exact", "ABC") and findlist.matches(["anything"], "contains", "")
-    assert findlist.page_number("²") == 1 and findlist.page_number("3") == 3
-    assert findlist.page_of(list(range(5)), 9, 2) == ([4], 3, 3)
+# Each page: (its address, its title, its topic of the online help, its buttons).
+PAGES = (
+    ("/about", "", "about", []),  # CUCM's has an empty title bar
+    ("/admins", "Find and List Administrators", "administrators", []),
+    ("/applications", "Installed Applications", "applications", []),
+    ("/settings/cucm", "CUCM Settings", "cucm-settings", ["Save", "Test Connection"]),
+    ("/settings/access", "Administrator Access", "access", ["Save", "Set to Default"]),
+    ("/settings/general", "General Settings", "general", ["Save", "Set to Default"]),
+    ("/software", "Software Installation/Upgrade", "software", ["Cancel", "Next"]),
+)
 
 
-def test_every_toolbar_item_has_an_icon():
-    items = []
-    for path in TEMPLATES.glob("*.html"):
-        for match in re.finditer(r'class="tb-item">(.*?)</(?:a|button)>', path.read_text(encoding="utf-8")):
-            items.append((path.name, match.group(1)))
-    assert items
-    missing = [(name, item) for name, item in items if not item.startswith('<span class="ci24 ci-')]
-    assert not missing, missing
-    css = CSS.read_text(encoding="utf-8")
-    for name in ("cancel", "next", "test", "refresh"):
-        assert re.search(rf"\.ci-{name} \{{\s*background-image: url\(", css), name
+def unstyled(page) -> set[str]:
+    """The classes of a page that the kit's sheet does not know."""
+    known = set(re.findall(r"\.([A-Za-z][\w-]*)", re.sub(r"/\*.*?\*/", "", SHEET, flags=re.S)))
+    return {name for node in page.root.all(class_=True) for name in node.attrs["class"].split()} - known
 
 
-def test_every_image_is_one_cisco_apps_update_fetches():
-    """cucm/<name>: CUCM's own, from the publisher (cisco-apps-update, CUCM_IMAGES)."""
-    fetched = (SRC.parents[1] / "bin" / "cisco-apps-update").read_text(encoding="utf-8")
-    images = set(re.findall(r'url\("cucm/([^"]+)"\)', CSS.read_text(encoding="utf-8")))
-    assert "Next24.gif" in images and "Back24.gif" not in images
-    assert not [name for name in images if f'"{name}"' not in fetched]
+@pytest.mark.parametrize(("path", "title", "topic", "buttons"), PAGES)
+def test_each_page_has_the_frame_of_cucms(web, path, title, topic, buttons):
+    web.login()
+    page = read(web.browser.get(f"/cisco-apps{path}"))  # well-formed: read() refuses a wrong tag
+    assert page.status_code == 200 and page.title == title and page.tab == (title or "Cisco Apps Administration")
+    assert page.toolbar == page.bottom == buttons
+    assert list(page.menus) == ["System", "Software Upgrades", "Help"]
+    assert page.menus["System"] == [
+        ("Administrators", f"{BASE}/admins"), ("Installed Applications", f"{BASE}/applications"),
+        ("CUCM Settings", f"{BASE}/settings/cucm"), ("Administrator Access", f"{BASE}/settings/access"),
+        ("General Settings", f"{BASE}/settings/general")]
+    assert page.menus["Software Upgrades"] == [("Install/Upgrade", f"{BASE}/software")]
+    assert page.menus["Help"][1] == ("This Page", f"{BASE}/help/{topic}") and topic in onlinehelp.HELP.topics
+    assert {key for key, _word in page.related} <= set(RELATED)
+    assert not unstyled(page) and not page.root.all(style=True) and not page.root.all("style")
+    assert all(script.attrs.get("src") and not script.text for script in page.root.all("script"))
+
+
+def test_the_pages_without_a_session_have_the_frame_too(web, fresh):
+    for service, path in ((web, "/"), (web, "/cisco-apps/setup"), (fresh, "/cisco-apps/setup")):
+        page = read(service.browser.get(path))
+        assert page.status_code == 200 and page.menus == {} and not unstyled(page), path
+        assert "Logout" not in page.root.text and page.root.first(id="topnavbar") is not None
+
+
+def test_a_wrong_address_and_a_refused_form_are_pages_for_a_person(web):
+    person = {"Accept": "text/html"}
+    web.login()
+    page = read(web.browser.get("/cisco-apps/nothing", headers=person))
+    assert page.status_code == 404 and page.root.first("h2").text == "The requested page does not exist."
+    assert page.link("click here") == f"{BASE}/about" and not unstyled(page)
+    refused = web.browser.post("/cisco-apps/settings/general/save", headers=person, data={})  # no Origin
+    assert refused.status_code == 403 and "Form refused (wrong origin)." in read(refused).root.text
+    assert web.browser.get("/cisco-apps/nothing").text == "Not Found"  # a program: one line
+    assert web.browser.get("/", headers={**person, "X-Cisco-Apps-Https": ""}).text == "HTTPS only."
+
+
+def test_a_program_error_is_a_page_and_says_nothing_of_it(web, monkeypatch, caplog):
+    web.login()
+
+    def broken():
+        raise RuntimeError("the reason")
+
+    monkeypatch.setattr(web.installed, "products", broken)
+    client = web.new_browser()
+    client.cookies = web.browser.cookies
+    client._transport.raise_server_exceptions = False
+    answer = client.get("/cisco-apps/applications", headers={"Accept": "text/html"})
+    assert answer.status_code == 500 and "the reason" not in answer.text
+
+
+def test_the_navigation_menu_and_the_related_links_open_fixed_addresses_only(web):
+    web.login()
+
+    def go(name):
+        return web.browser.get("/cisco-apps/go", params={"to": name}).headers["location"]
+
+    page = read(web.browser.get("/cisco-apps/about"))
+    names = [option.attrs["value"] for option in page.root.first(id="appNav").all("option")]
+    assert names == [*PRODUCTS, "cisco-apps", "ccmadmin"]
+    assert go("cisco-pdm") == "https://svc.example.test/pdm/about" and go("admins") == f"{BASE}/admins"
+    for wrong in ("", "nothing", "https://elsewhere.example.test/", "//elsewhere.example.test", "/admins"):
+        assert go(wrong) == f"{BASE}/about", wrong
+
+
+def test_the_online_help_has_every_topic_and_no_other(web):
+    web.login()
+    folder = SRC / "web" / "templates" / "help"
+    assert {path.stem for path in folder.glob("*.html")} == set(onlinehelp.HELP.topics)
+    for topic, one in onlinehelp.HELP.topics.items():
+        page = read(web.browser.get(f"/cisco-apps/help/{topic}"))
+        assert page.status_code == 200 and page.root.first("main").first("h2").text == one.title and not unstyled(page)
+        for link in page.root.first("main").all("a", href=True):
+            asked = link.attrs["href"]
+            assert asked.startswith(f"{BASE}/help/") and asked.rsplit("/", 1)[1] in onlinehelp.HELP.topics, (topic, asked)
+    assert web.browser.get("/cisco-apps/help/login.html").status_code == 404
 
 
 def test_the_texts_are_in_english_without_a_translation_layer():
@@ -65,6 +122,28 @@ def test_the_texts_are_in_english_without_a_translation_layer():
         assert not re.search(r"[àâçèêëîïôùûœ]", path.read_text(encoding="utf-8")), path
 
 
+def test_the_style_sheet_gives_its_colors_in_one_place_and_they_are_cucms():
+    named = re.findall(r"^  --([\w-]+): (#[0-9a-f]{3,6});", SHEET, re.M)
+    assert len(named) >= 14 and len({name for name, _ in named}) == len(named)
+    rules = SHEET.split("\n}\n", 1)[1]
+    assert set(re.findall(r"var\(--([\w-]+)\)", rules)) == {name for name, _ in named}
+    # A color is written again only in a gradient, under the image that the gradient stands for.
+    assert not re.findall(r"#[0-9a-f]{3,6}\b", re.sub(r"linear-gradient\((?:[^()]|\([^()]*\))*\)", "", rules))
+    # The rule book gives them all, but for a button, drawn as the browser does, and the lines of the online help.
+    book = (ROOT / "docs" / "developers" / "pages.md").read_text(encoding="utf-8").upper()
+    ours = {"control", "control-line", "control-over", "rule"}
+    cucms = {value if len(value) == 7 else "#" + "".join(2 * digit for digit in value[1:])
+             for name, value in named if name not in ours}
+    assert {value for value in cucms if f"`{value.upper()}`" not in book} == set()
+
+
 def test_english_plurals():
     assert [plural("{n} entry", "{n} entries", n).format(n=n) for n in (0, 1, 2)] == [
         "0 entries", "1 entry", "2 entries"]
+
+
+def test_a_page_opened_twice_has_two_tokens(web):
+    """Two tabs: each one can save once."""
+    web.login()
+    first, second = (web.browser.get("/cisco-apps/settings/general") for _ in range(2))
+    assert hidden(first, "form") != hidden(second, "form") and hidden(first, "csrf") == hidden(second, "csrf")

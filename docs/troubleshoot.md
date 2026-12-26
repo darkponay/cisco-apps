@@ -98,8 +98,11 @@ it. To unlock an account in CUCM: its page in **User Management**, **Edit Creden
 | "The rights cannot be checked: the list of administrators could not be read from CUCM for 15 minutes. Try again later." | CUCM does not answer any more. Your session is still there | [CUCM](#cucm). The page works again as soon as CUCM is read |
 | "CUCM refuses the password of Cisco Apps' account ... (locked?): Cisco Apps no longer reads CUCM and will try again at ..." (a warning on every page) | The AXL account is locked in CUCM, or its password changed | [CUCM refuses the AXL account](#cucm-refuses-the-axl-account) |
 | "This form was already sent, or its page is too old: nothing was done again. Check the page as it is now, then try again if needed." | A double click, or a page left open for long | Look at the page, then do it again if needed |
-| "Form refused (expired page): reload the page and try again.", or "Form refused (expired page)." | The page is from an earlier session | Reload the page |
-| "Request too large (at most ... KB)." | A pasted text is too long | Paste the certificates only |
+| "The attempted action was a violation of security protocols and will not be allowed. ...", or "Form refused (expired page)." | The page is from an earlier session | Open the page again from the menu |
+| "The request is too large." | A pasted text is too long | Paste the certificates only |
+| "The form is not complete." | What was sent does not come from this page as it is now, for example after an upgrade | Open the page again from the menu |
+| "The requested page does not exist." | A wrong address, or a page of an older version | Use the menus |
+| "An error has occurred" | A fault in Cisco Apps | `journalctl -u cisco-apps -n 50` has the reason |
 | "Last Successful CUCM Read: none yet (the reads fail: see System > CUCM Settings)" on **About** | CUCM was never read since the service started | [CUCM](#cucm) |
 
 ## The setup wizard
@@ -109,18 +112,19 @@ At `https://svc.example.net/cisco-apps/setup`. Nothing is saved before **Finish*
 
 | What you see | Why | What to do |
 |---|---|---|
-| "Type the setup code." | The field is empty | Type the code. Capitals, spaces and dashes do not matter |
+| "Setup Code - is Required. ..." | The field is empty | Type the code. Capitals, spaces and dashes do not matter |
 | "This code is not (or no longer) valid. ..." | Its hour is over, a newer code was printed, or a setup was finished with it | `sudo -u cisco-apps cisco-apps setup-code` prints a new one |
 | "Too many wrong codes from this address: try again in ... minutes." | 3 wrong codes from your address | Wait 30 minutes, or use a browser at another address |
 | "A check is already in progress. Try again in a few seconds." | Several codes at the same time from your address | Wait a few seconds |
 | "The setup session has ended (30 minutes without activity, code expired or replaced, or setup finished): nothing was saved. Type a valid code to start again." | As it says. A second person who types the code also ends your session | Print a new code, and begin again |
 | "First test the connection to CUCM (step “CUCM”)." | A later step was opened first, or the connection changed | Do the step "CUCM" |
 | "First choose the administrators (step “Administrators”)." | The same | Do the step "Administrators" |
-| "Type the password of the AXL account in CUCM." | No password was typed yet | Type it |
+| "Type the password of the AXL account in CUCM." | No password was typed yet | Type it, in both fields |
+| "AXL Account Password and Confirm AXL Account Password fields do not match. ..." | The password was not typed twice in the same way. It was not sent to CUCM | Type it again, in both fields |
 | "The password typed was not kept (it is never shown again): type it again." | Another field was refused | Type it again |
 | "Nobody could log in: no active CUCM account is in these groups or among these accounts. Nothing was kept." | A wrong name of group, an empty group, or inactive users | Compare the group's name with **User Management > User Settings > Access Control Group** in CUCM, letter by letter |
 | "The administration groups and accounts are both empty: nobody could log in." | Both fields are empty | Write a group or an account |
-| "The settings could not be saved (database): nothing was saved. Try “Finish” again." | The server's disk is full, or the database cannot be written | `df -h /var/lib`, `journalctl -u cisco-apps -n 20`, then **Finish** again |
+| "The settings could not be saved (database). Click Finish again." | The server's disk is full, or the database cannot be written | `df -h /var/lib`, `journalctl -u cisco-apps -n 20`, then **Finish** again |
 
 `setup-code` itself refuses with "run cisco-apps as the owner of /var/lib/cisco-apps (sudo -u cisco-apps cisco-apps
 ...), not as root": put `sudo -u cisco-apps` before the command.
@@ -185,28 +189,31 @@ one once: that is 3. [To change the password](use.md#the-connection-to-cucm) tel
 | "CUCM has no access control group “...”: nobody can log in through it." | The name is not exactly CUCM's | Copy the name from CUCM |
 | "“...” is not an active CUCM user." | An account named in "Administrator Accounts" does not exist, or is inactive | Correct it, or remove it |
 | "“...” exists in CUCM as both an application user and an end user: it is left out." | Cisco Apps cannot know which one logs in | Delete or rename one of the two in CUCM |
-| "The list of administrators has not been read in CUCM yet." (**System > Administrators**) | The service has just started, or CUCM does not answer | Wait a minute, then [First checks](#first-checks) |
+| "The administrators have not been read in CUCM yet." (**System > Administrators**) | The service has just started, or CUCM does not answer | Wait a minute, then [First checks](#first-checks) |
 | In `cisco-apps admins`: "WARNING: ..." under an account | It lacks a role to log in with | Give it the role that the line names |
 
 ## The settings pages
 
+After "Update failed.", nothing was saved.
+
 | What you see | Why | What to do |
 |---|---|---|
-| "... values to correct (marked under the fields). Nothing was saved." | A value has not the right form. The text under the field says which is expected | Correct it |
-| "These settings were changed meanwhile by ...: nothing was saved. ..." | Somebody else saved this page since you opened it | Look at the values now, make your change again, **Save** |
-| "For another publisher or another account, type the password again: ..." | A saved password is sent only where it was typed for | Type the password in "AXL Account Password" |
-| "No password is set for the AXL account: type it." | There is none in the database | Type it |
+| "Update failed. Please correct the values of these fields: ...", or a sentence that begins with the name of a field | A value is missing, or has not the right form. The text under the field says what it takes | Correct it |
+| "Update failed. This configuration was changed by ... while this page was open. ..." | Somebody else saved this page since you opened it | Look at the values now, make your change again, **Save** |
+| "For another publisher or another account, type the password again: ..." | A saved password is sent only where it was typed for | Type the password in "AXL Account Password", and again in the field below it |
+| "AXL Account Password - is Required. ..." | There is none in the database | Type it, in both fields |
+| "AXL Account Password and Confirm AXL Account Password fields do not match." | The password was not typed twice in the same way. It was not sent to CUCM | Type it again, in both fields |
 | "The password typed was not kept (it is never shown again): type it again." | Another field was refused | Type it again |
-| "The CUCM publisher and the AXL account must stay set. Nothing was saved." | "Revert to the Default Value" would empty them | Uncheck it |
+| "The CUCM publisher and the AXL account must stay set." | One of them is not in the database | Set it in **System > CUCM Settings** |
 | "The administration groups and accounts are both empty: nobody could log in." | As it says | Write a group or an account |
-| "Nobody could log in: no active CUCM account is in these groups or among these accounts. Nothing was saved." | A wrong name, or an empty group | Compare the name with CUCM's |
-| "Warning: with these settings, your account ... is no longer an administrator: your session ends and you cannot log in again. ..." | You are not in the new groups | Add yourself, or click **Save** again if this is what you want |
-| "CUCM cannot be read now: nothing was saved. Try again in a moment.", or "CUCM is not answering yet: the groups are still being read, but nothing was saved. Try again." | A change of the administrators is read in CUCM before it is saved | Try again, then [CUCM](#cucm) |
-| "The settings could not be saved (database). Nothing was saved." | The disk is full, or the database cannot be written | `df -h /var/lib`, `journalctl -u cisco-apps -n 20` |
+| "Nobody could log in: no active CUCM account is in these groups or among these accounts." | A wrong name, or an empty group | Compare the name with CUCM's |
+| "With these settings, your account ... is no longer an administrator: your session ends and you cannot log in again. ..." | You are not in the new groups. Nothing is saved yet | Add yourself, or click **Save** again if this is what you want |
+| "CUCM cannot be read now. Try again in a moment.", or "CUCM is not answering yet: the groups are still being read. Try again in a moment." | A change of the administrators is read in CUCM before it is saved | Try again, then [CUCM](#cucm) |
+| "The settings could not be saved (database)." | The disk is full, or the database cannot be written | `df -h /var/lib`, `journalctl -u cisco-apps -n 20` |
 | A saved change is not in an application | Applications learn it within 30 seconds | Wait. Then: that application's log |
 
-The texts under the fields say what is expected. For a certificate: "Paste one or more certificates in PEM format ..."
-and "This text is not a readable PEM certificate: ..." both mean that the whole text is needed, with its lines
+**Help > This Page** says what each field takes. For a certificate, "Paste one or more certificates in PEM format ..."
+and "It cannot be read: paste the whole certificate, ..." both mean that the whole text is needed, with its lines
 `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----`.
 
 ## Images of CUCM
@@ -219,8 +226,8 @@ cisco-apps-update --images     # fetch them all again: it says what is missing, 
 
 | What you see | Why | What to do |
 |---|---|---|
-| "CUCM images: all 26 in /var/www/cisco-apps/cucm ..." | All is well | A browser may keep the old ones for a day: reload with Ctrl+F5 |
-| "CUCM images: ... of 26 in ...; missing: ..." | Some could not be fetched. The `warning:` lines above say why | See the next lines |
+| "CUCM images: all 43 in /var/www/cisco-apps/cucm ..." | All is well | A browser may keep the old ones for a day: reload with Ctrl+F5 |
+| "CUCM images: ... of 43 in ...; missing: ..." | Some could not be fetched. The `warning:` lines above say why | See the next lines |
 | "(no CUCM publisher set)" in that line, or "warning: no CUCM publisher is set: run cisco-apps' deploy/install.sh to set one" | The installer was run without a publisher | `bash /opt/cisco-apps/src/deploy/install.sh --publisher cucm-pub.example.net` |
 | "warning: CUCM's images on https://...:8443 cannot be fetched: ..." with "certificate verify failed" or "its certificate is not the one accepted ..." | This server does not trust CUCM's certificate, or CUCM has a new one | `bash /opt/cisco-apps/src/deploy/install.sh`: it shows the SHA-256, to compare with CUCM's and accept |
 | "warning: CUCM's images on https://...:443 cannot be fetched: ..." | Port 443 of the publisher is closed to this server | Only the Cisco logo of the first page is missing. Open the port if you want it |
@@ -240,7 +247,7 @@ Nothing was changed.
 
 | What you see | Why | What to do |
 |---|---|---|
-| "Paste the link of a GitHub repository or of one of its releases, starting with https://github.com/.", "Give a link: ...", "This is not a link. ...", "This is not one link. ...", "This link names no repository. ..." | The field is empty, or holds something else than one link | Copy the address of the repository from the browser |
+| "Repository or Release Link - is Required. ...", "Give a link: ...", "This is not a link. ...", "This is not one link. ...", "This link names no repository. ..." | The field is empty, or holds something else than one link | Copy the address of the repository from the browser |
 | "Only links of github.com are accepted: ..." | Another site | Use the link of [The applications](setup.md#the-applications) |
 | "This is the link of a file. ...", "This page is neither a repository nor one of its releases. ..." | The link of a file, a branch or a commit | Copy the link of the repository's first page |
 | "This repository is not an application of this server: ..." | It was not made for Cisco Apps. The end of the message says what it lacks | Check the link |

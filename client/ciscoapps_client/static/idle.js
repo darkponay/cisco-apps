@@ -24,8 +24,8 @@
   var WARNING = Number(data.warning) * 1000;  // ms before the end the box opens
   var SLACK = 5000;  // ms: more left than this page expects means the session was used meanwhile
   var RETRY = 60000;  // ms: the server could not be asked at the end: again a minute later
-  var continueButton = document.getElementById("timeoutContinue");
-  var signOutButton = document.getElementById("timeoutSignOut");
+  var continueButton = document.getElementById("continue-button") || document.getElementById("timeoutContinue");
+  var signOutButton = document.getElementById("signout-button") || document.getElementById("timeoutSignOut");
   var logoutForm = document.getElementById("logoutForm");
   var endsAt = 0;  // performance.now() when the session ends, as this page knows it
   var warnTimer = null;

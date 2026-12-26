@@ -9,6 +9,8 @@ import httpx
 import jinja2
 import pytest
 from ciscoapps_client import COOKIE, CiscoApps, LoginNeeded, Refused, Unavailable
+from ciscoapps_client.pages import PageKit
+from ciscoapps_client.reading import tree
 from ciscoapps_client.testing import APPS, FakeCiscoApps
 from ciscoapps_client.web import CommonPages, common_templates
 from starlette.applications import Starlette
@@ -266,29 +268,29 @@ def test_while_cisco_apps_is_down_the_pages_say_so_and_logout_is_not_pretended(c
 # ----- cisco-apps' own pages and the stand-in -----------------------------------------------------------------
 
 
-def squeezed(html):
-    return re.sub(r"\s+", " ", re.sub(r">\s+", ">", html)).strip()
+class KitViews(PageKit, Views):
+    """An application whose pages are the kit's, at the address of Cisco Apps' own."""
+
+    def __init__(self, apps):
+        self.set_up_common(apps, f"{SITE}/cisco-apps", name="Cisco Apps Administration")
+        self.set_up_pages(static="")
 
 
-def test_cisco_apps_own_header_and_box_are_the_same(web):
-    """cisco-apps' pages have their own templates (its login page's menu works differently): never another look."""
+def test_an_applications_header_and_box_are_as_cisco_apps_own(web):
+    """The kit draws both, from what two programs give it: Cisco Apps' own (web/views.py) and the library
+    (CommonPages.common_context())."""
     web.login()
-    own = web.browser.get("/cisco-apps/about").text
-    views = Views(CiscoApps("cisco-apps", transport=httpx.ASGITransport(app=Private(web.state, "cisco-pdm").app())))
-    views.base, views.app_name = f"{SITE}/cisco-apps", "Cisco Apps Administration"
+    own = tree(web.browser.get("/cisco-apps/settings/general").text)
+    views = KitViews(CiscoApps("cisco-apps", transport=httpx.ASGITransport(app=Private(web.state, "cisco-pdm").app())))
     session = asyncio.run(views.apps.session(web.cookie))
-    context = views.common_context(session)
-    env = views._env
-    for template, start, end in (("header", '<header class="cuesheader">', "</header>"),
-                                 ("idle", '<div class="timeoutWarningDialog"', "</p> </div></div>")):
-        common = squeezed(env.get_template(f"ciscoapps/{template}.html").render(**context))
-        text = squeezed(own)
-        text = text[text.index(start):]
-        text = text[:text.index(end) + len(end)] if end in text else text[:len(common)]
-        common = common.replace(session.csrf, web.session.csrf)
-        assert re.sub(r'left="\d+"', "", text) == re.sub(r'left="\d+"', "", common), template
-    scripts = [ROOT / "src/ciscoapps/web/static/idle.js", ROOT / "client/ciscoapps_client/static/idle.js"]
-    assert scripts[0].read_bytes() == scripts[1].read_bytes()
+    drawn = tree(views.page("ciscoapps/form.html", session, title="General Settings").body.decode())
+    for find in ({"tag": "header"}, {"class_": "timeoutWarningDialog"}, {"id": "logoutForm"}):
+        parts = [root.first(**find) for root in (own, drawn)]
+        described = [[(node.tag, {name: value.replace(session.csrf, "token").replace(web.session.csrf, "token")
+                                  for name, value in node.attrs.items() if not name.endswith("-left")}, node.text)
+                      for node in (part, *part.all())] for part in parts]
+        assert described[0] == described[1], find
+        assert all(int(node.attrs["data-idle-left"]) > 1790 for node in parts if "data-idle-left" in node.attrs)
 
 
 def test_the_stand_in_answers_as_the_service_does(web):

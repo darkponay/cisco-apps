@@ -1,0 +1,12 @@
+{#- CUCM's Status box: a line per message, "Status: Ready" when there is none; then the notices. The icon says its kind to a
+    screen reader. -#}
+{% import "ciscoapps/fields.html" as kit_fields with context %}
+{%- set kinds = {"error": "Error Message", "warning": "Warning Message", "info": "Informational Message"} -%}
+<fieldset>
+  <legend>{{ status_legend|default("Status") }}</legend>
+  <table role="presentation">
+    {%- for kind, text in (messages or [("info", "Status: Ready")]) + notices %}
+    <tr><td><span class="ci-{{ kind }}" role="img" aria-label="{{ kinds[kind] }}"></span></td><td>{{ kit_fields.value(text) }}</td></tr>
+    {%- endfor %}
+  </table>
+</fieldset>

@@ -6,11 +6,13 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from ciscoapps_client import pages, texts
+from ciscoapps_client.reading import read
 
 import ciscoapps
 from ciscoapps import config, server
-from ciscoapps.web import certs, fields, onlinehelp
-from ciscoapps.web.settings import PAGES, RENEWED
+from ciscoapps.web import certs, fields
+from ciscoapps.web.settings import LOCKOUT, PAGES, PASSWORD_AGAIN, RENEWED
 from tests.fakes import (
     API_PASSWORD,
     API_USER,
@@ -23,22 +25,30 @@ from tests.fakes import (
     SECRETS,
     SITE,
     SUPER,
-    hidden,
     text_of,
 )
 
 CUCM, ACCESS, GENERAL = ("/cisco-apps/settings/" + name for name in ("cucm", "access", "general"))
 
 
-def save(web, path, **data):
-    """“Save” on the page as it is now, with these fields typed."""
-    page = web.browser.get(path)
-    return web.browser.post(path + "/save", headers=ORIGIN, data={
-        **{n: hidden(page, n) for n in ("csrf", "form", "digest")}, "action": "save", **data})
+FETCH = "Use the Certificate Presented by CUCM"
 
 
-def cucm_fields(**more):
-    return {"cucm-publisher": PUBLISHER, "cucm-api-user": API_USER, "cucm-axl-version": "15.0", "cucm-ca-pem": "", **more}
+def show(web, path):
+    return read(web.browser.get(path))
+
+
+def press(web, path, word, **typed):
+    """This button of the page as it is now, with these fields typed and the others as the page shows them."""
+    return show(web, path).press(web.browser, word, headers=ORIGIN, **typed)
+
+
+def save(web, path, **typed):
+    return press(web, path, "Save", **typed)
+
+
+def twice(password):
+    return {"password": password, "password_confirm": password}
 
 
 @pytest.fixture
@@ -47,79 +57,124 @@ def admin(web):
     return web
 
 
-def test_each_page_shows_its_settings_and_where_they_come_from(admin):
-    for name, page in PAGES.items():
-        response = admin.browser.get(f"/cisco-apps{page.path}")
-        assert response.status_code == 200 and f"<h2>{page.title}</h2>" in response.text
-        for key in page.keys:
-            assert f'name="{fields.FIELDS[key].name}"' in response.text
-        assert ("Test Connection" in response.text) == (name == "cucm")
-    text = text_of(admin.browser.get(CUCM))
-    assert "by installer" in text and "Value: default" in text and "set in the database on" in text
+def test_each_page_shows_its_settings(admin):
+    for path, values in ((CUCM, {"CUCM Publisher": PUBLISHER, "AXL Version": "15.0", "AXL Account": API_USER,
+                                 "AXL Account Password": "", "Confirm AXL Account Password": "", "CUCM Certificate": ""}),
+                         (ACCESS, {"Administration Groups": SUPER, "Administrator Accounts": "",
+                                   "Administrator Refresh": "60"}),
+                         (GENERAL, {"Time Zone": ""})):
+        page = show(admin, path)
+        assert page.values == values and page.status == [("info", "Status: Ready")] and not page.problems, path
+        names = {name for name, _value in page.form()[2]}
+        assert {fields.FIELDS[key].name for key in PAGES[path.rsplit("/", 1)[1]].keys} <= names
+    text = show(admin, CUCM).groups["AXL Account Information"].text
+    assert re.search(r"Set on \d{4}-\d\d-\d\d .+ by installer\. Leave both fields empty to keep it\.", text)
+
+
+def test_a_browsers_whole_form_is_within_the_limits(admin):
+    """The most fields each page can send, the warning's and the button's included."""
+    warned = save(admin, ACCESS, **{"web-admin-groups": "", "web-admin-users": APP_USER})
+    for page in (show(admin, CUCM), warned, show(admin, GENERAL)):
+        assert len(page.form()[2]) + 1 <= 30
+    long = {"web-admin-users": "\n".join("a" * 50 for _ in range(200))}
+    assert press(admin, ACCESS, "Set to Default", **long).status_code == 200
 
 
 def test_the_password_is_never_in_a_page(admin):
     for path in (CUCM, ACCESS, GENERAL, "/cisco-apps/about", "/cisco-apps/admins"):
         assert API_PASSWORD not in admin.browser.get(path).text
-    tag = re.search(r'<input id="password"[^>]*>', admin.browser.get(CUCM).text).group(0)
-    assert "value" not in tag and 'autocomplete="new-password"' in tag
+    typed = twice("Typed-0nce!")
+    for page in (show(admin, CUCM), press(admin, CUCM, "Test Connection", **typed),
+                 save(admin, CUCM, **{"cucm-publisher": ""}, **typed)):
+        assert "Typed-0nce!" not in page.html
+        for tag in page.root.all("input", type="password"):
+            assert not tag.attrs.get("value") and tag.attrs["autocomplete"] == "new-password"
 
 
 def test_a_change_is_in_service_at_once_and_nobody_is_logged_out(admin):
     before = admin.store.settings_version()
-    done = save(admin, GENERAL, **{"web-timezone": "Asia/Tokyo"})
-    assert done.status_code == 303 and done.headers["location"] == BASE + "/settings/general"
+    assert save(admin, GENERAL, **{"web-timezone": "Asia/Tokyo"}).status_code == 303
     assert admin.state.cfg.web.timezone == "Asia/Tokyo" and admin.store.settings_version() == before + 1
-    page = admin.browser.get(GENERAL)
-    assert "Update successful" in page.text and "In service here now, and within 30 seconds in every application of this server." in page.text
+    page = show(admin, GENERAL)
+    assert page.status == [("info", texts.UPDATED)] and page.values == {"Time Zone": "Asia/Tokyo"}
     assert "JST" in admin.browser.get("/cisco-apps/admins").text
-    assert "Update successful" not in admin.browser.get(GENERAL).text
-    nothing = save(admin, GENERAL, **{"web-timezone": "Asia/Tokyo"})
-    assert nothing.status_code == 303 and "Nothing changed." in admin.browser.get(GENERAL).text
+    assert show(admin, GENERAL).status == [("info", "Status: Ready")]  # said once
+    assert save(admin, GENERAL).status_code == 303 and show(admin, GENERAL).status == [("info", texts.NO_CHANGE)]
     assert admin.store.settings_version() == before + 1
 
 
 def test_values_that_cannot_work_are_refused_under_their_field(admin):
-    bad = save(admin, GENERAL, **{"web-timezone": "Mars/Base"})
-    assert bad.status_code == 400 and "An IANA time zone like Europe/Paris" in bad.text and 'value="Mars/Base"' in bad.text
-    for name, value in (("cucm-publisher", "https://cucm"), ("cucm-publisher", ""), ("cucm-axl-version", "x"),
-                        ("cucm-api-user", "a:b"), ("cucm-ca-pem", "not a certificate")):
-        refused = save(admin, CUCM, **cucm_fields(**{name: value}))
-        assert refused.status_code == 400 and "1 value to correct" in refused.text, name
-    assert save(admin, ACCESS, **{"web-admin-refresh-seconds": "5"}).status_code == 400
+    for path, name, value, label in (
+            (GENERAL, "web-timezone", "Mars/Base", "Time Zone"), (CUCM, "cucm-publisher", "https://cucm", "CUCM Publisher"),
+            (CUCM, "cucm-publisher", "", "CUCM Publisher"), (CUCM, "cucm-axl-version", "x", "AXL Version"),
+            (CUCM, "cucm-api-user", "a:b", "AXL Account"), (CUCM, "cucm-ca-pem", "not a certificate", "CUCM Certificate"),
+            (ACCESS, "web-admin-refresh-seconds", "5", "Administrator Refresh"),
+            (ACCESS, "web-admin-users", 'a"b', "Administrator Accounts")):
+        page = save(admin, path, **{name: value})
+        assert page.status_code == 400 and list(page.problems) == [name] and label in page.problems[name], name
+        assert len(page.status) == 1 and page.status[0][0] == "error" and "Update failed." in page.status[0][1]
+        assert dict(page.form()[2])[name] == value and page.focus == name  # as it was typed
     empty = save(admin, ACCESS, **{"web-admin-groups": "", "web-admin-users": ""})
-    assert empty.status_code == 400 and fields.NOBODY_CHOSEN in empty.text
+    assert empty.status_code == 400 and empty.problems == {"web-admin-groups": fields.NOBODY_CHOSEN}
     assert admin.cucm.sent() == [("uds", "user", END_USER, PUBLISHER)]  # the login: nothing was tested
 
 
 def test_another_publisher_or_account_needs_the_password_typed(admin):
-    refused = save(admin, CUCM, **cucm_fields(**{"cucm-publisher": "evil.example.test"}))
-    assert refused.status_code == 400 and "type the password again" in refused.text
-    assert not [r for r in admin.cucm.requests if r[3] == "evil.example.test"]
-    done = save(admin, CUCM, **cucm_fields(**{"cucm-publisher": "cucm2.example.test"}), password=API_PASSWORD)
+    for word, name in (("Save", "cucm-publisher"), ("Test Connection", "cucm-publisher"), ("Save", "cucm-api-user")):
+        refused = press(admin, CUCM, word, **{name: "evil.example.test"})
+        assert refused.status_code == 400 and refused.problems == {"password": PASSWORD_AGAIN}, (word, name)
+    assert len(admin.cucm.requests) == 1  # the login
+    done = save(admin, CUCM, **{"cucm-publisher": "cucm2.example.test"}, **twice(API_PASSWORD))
     assert done.status_code == 303
     assert admin.state.clients.axl.url == "https://cucm2.example.test:8443/axl/"
     assert admin.state.cfg.cucm.publisher == "cucm2.example.test"
     assert admin.browser.get("/cisco-apps/about").status_code == 200
 
 
+@pytest.mark.parametrize("word", ["Save", "Test Connection"])
+@pytest.mark.parametrize("typed", [("One-Pa55word!", "Other-Pa55word!"), ("One-Pa55word!", ""), ("", "One-Pa55word!")])
+def test_two_different_passwords_are_never_sent_to_cucm(admin, word, typed):
+    """CUCM would count a failure, and lock the account of every application."""
+    before = len(admin.cucm.requests)
+    page = press(admin, CUCM, word, password=typed[0], password_confirm=typed[1])
+    assert page.status_code == 400 and list(page.problems) == ["password"]
+    assert page.problems["password"] == texts.not_the_same("AXL Account Password")
+    assert len(admin.cucm.requests) == before and admin.store.secret(server.CUCM_PASSWORD) == API_PASSWORD
+    assert "Pa55word!" not in page.html
+
+
+def test_a_form_that_is_not_complete_is_refused(admin):
+    """A forged one, or one of the version before, still open in a browser."""
+    for path in (CUCM, ACCESS, GENERAL):
+        names = [name for name, _value in show(admin, path).form()[2] if name not in ("csrf", "form", "digest")]
+        for missing in names:
+            typed = {**dict(show(admin, path).form()[2]), **({"password": "One-Pa55word!", "password-confirm": "One-Pa55word!"}
+                                                              if path == CUCM else {})}
+            answer = admin.browser.post(path + "/save", headers=ORIGIN, data={
+                **{name: value for name, value in typed.items() if name != missing}, "action": "save"})
+            assert answer.status_code == 400, missing
+            assert missing == "password-confirm" or answer.text == fields.INCOMPLETE, missing
+    assert len(admin.cucm.requests) == 1 and admin.store.secret(server.CUCM_PASSWORD) == API_PASSWORD
+
+
 def test_a_refused_password_saves_nothing_and_counts(admin):
     for _ in range(2):
-        refused = save(admin, CUCM, **cucm_fields(), password="Wr0ng!")
-        assert refused.status_code == 400 and "CUCM refuses the account cisco-apps-api" in refused.text
-        assert "Wr0ng!" not in refused.text
-    stopped = save(admin, CUCM, **cucm_fields(), password=API_PASSWORD)
-    assert stopped.status_code == 429 and "CUCM locks an account after 5 failures" in stopped.text
+        refused = save(admin, CUCM, **twice("Wr0ng!"))
+        assert refused.status_code == 400 and "CUCM refuses the account cisco-apps-api" in refused.status[0][1]
+        assert "Wr0ng!" not in refused.html and texts.NOT_KEPT in refused.root.text
+    stopped = save(admin, CUCM, **twice(API_PASSWORD))
+    assert stopped.status_code == 429 and "CUCM locks an account after 5 failures" in stopped.status[0][1]
     assert admin.store.secret(server.CUCM_PASSWORD) == API_PASSWORD and len(admin.cucm.sent(user=API_USER)) == 2
 
 
 def test_a_new_password_is_tested_then_used(admin, caplog):
     caplog.set_level("INFO", logger="ciscoapps")
     admin.cucm.apps[API_USER] = "N3w-Pa55word!"
-    assert save(admin, CUCM, **cucm_fields(), password="N3w-Pa55word!").status_code == 303
+    assert save(admin, CUCM, **twice("N3w-Pa55word!")).status_code == 303
     assert admin.store.secret(server.CUCM_PASSWORD) == "N3w-Pa55word!"
     asyncio.run(admin.read_admins())  # with the new clients
     assert "a new AXL Account Password" in caplog.text and "N3w-Pa55word!" not in caplog.text
+    assert f"by {END_USER}. Leave both fields empty" in show(admin, CUCM).root.text
 
 
 @pytest.mark.parametrize("fail, text", [
@@ -128,84 +183,178 @@ def test_a_new_password_is_tested_then_used(admin, caplog):
     ({"sql": "fault"}, "Standard AXL API Access"), ({"axl": 503}, "limiting requests")])
 def test_a_connection_that_does_not_work_is_not_saved(admin, fail, text):
     admin.cucm.fail = fail
-    refused = save(admin, CUCM, **cucm_fields(**{"cucm-axl-version": "14.0"}))
-    assert refused.status_code == 400 and text in text_of(refused) and "Nothing was saved." in refused.text
-    assert admin.state.cfg.cucm.axl_version == "15.0"
+    refused = save(admin, CUCM, **{"cucm-axl-version": "14.0"})
+    assert refused.status_code == 400 and refused.status[0][0] == "error" and text in refused.status[0][1]
+    assert refused.status[0][1].startswith("Update failed.") and refused.values["AXL Version"] == "14.0"
+    assert admin.state.cfg.cucm.axl_version == "15.0" and "cucm.axl_version" not in admin.store.settings()
 
 
 def test_test_connection_saves_nothing(admin):
-    shown = save(admin, CUCM, **cucm_fields(**{"cucm-axl-version": "14.0"}), action="test")
-    text = text_of(shown)
-    assert "Connection to CUCM successful" in text and "2 accounts can log in. Nothing was saved." in text
-    assert admin.state.cfg.cucm.axl_version == "15.0" and 'value="14.0"' in shown.text
+    before = admin.store.settings_version()
+    shown = press(admin, CUCM, "Test Connection", **{"cucm-axl-version": "14.0"}, **twice(API_PASSWORD))
+    [(kind, text)] = shown.status
+    assert kind == "info" and text.startswith("Connection to CUCM successful")
+    assert text.endswith("2 accounts can log in. Nothing was saved.")
+    assert "Accounts That Will Be Able to Log In" in shown.groups and texts.NOT_KEPT in shown.root.text
+    assert admin.state.cfg.cucm.axl_version == "15.0" and shown.values["AXL Version"] == "14.0"
+    assert admin.store.settings_version() == before
 
 
 def test_a_page_saved_over_newer_settings_is_refused(admin):
-    page = admin.browser.get(GENERAL)
+    page = show(admin, GENERAL)
     admin.store.set_settings({"web.timezone": "Europe/Paris"}, by="axluser")
-    late = admin.browser.post(GENERAL + "/save", headers=ORIGIN, data={
-        **{n: hidden(page, n) for n in ("csrf", "form", "digest")}, "web-timezone": "Asia/Tokyo"})
-    assert late.status_code == 409 and "changed meanwhile by axluser" in late.text and 'value="Europe/Paris"' in late.text
+    late = page.press(admin.browser, "Save", headers=ORIGIN, web_timezone="Asia/Tokyo")
+    assert late.status_code == 409 and late.values == {"Time Zone": "Europe/Paris"}
+    assert late.status == [("error", texts.changed_meanwhile("This configuration"))]
+    assert late.press(admin.browser, "Save", headers=ORIGIN, web_timezone="Asia/Tokyo").status_code == 303
 
 
-def test_a_setting_goes_back_to_its_default(admin):
-    save(admin, GENERAL, **{"web-timezone": "Asia/Tokyo"})
-    save(admin, GENERAL, **{"web-timezone": "Asia/Tokyo", "revert": "web.timezone"})
+def test_a_page_that_is_too_old_sends_no_password_to_cucm(admin):
+    page = show(admin, CUCM)
+    admin.store.set_settings({"cucm.axl_version": "12.5"}, by="axluser")
+    before = len(admin.cucm.requests)
+    late = page.press(admin.browser, "Save", headers=ORIGIN, **{"cucm-axl-version": "14.0"}, **twice(API_PASSWORD))
+    assert late.status_code == 409 and late.values["AXL Version"] == "12.5" and API_PASSWORD not in late.html
+    assert len(admin.cucm.requests) == before and admin.store.settings()["cucm.axl_version"] == "12.5"
+
+
+def test_a_page_corrected_after_a_mistake_is_still_the_one_first_shown(admin):
+    """What someone else saved between the two is not written over unseen."""
+    page = save(admin, GENERAL, web_timezone="Mars/Base")
+    admin.store.set_settings({"web.timezone": "Europe/Paris"}, by="axluser")
+    assert page.press(admin.browser, "Save", headers=ORIGIN, web_timezone="Asia/Tokyo").status_code == 409
+    assert admin.store.settings()["web.timezone"] == "Europe/Paris"
+
+
+def test_settings_changed_during_the_live_test_are_not_written_over(admin, monkeypatch):
+    """The test in CUCM takes seconds: the digest is checked again right before writing."""
+    live = admin.views._live_check
+
+    async def slow(*args, **more):
+        result = await live(*args, **more)
+        admin.store.set_settings({"cucm.axl_version": "12.5"}, by="axluser")
+        return result
+
+    monkeypatch.setattr(admin.views, "_live_check", slow)
+    late = save(admin, CUCM, **{"cucm-axl-version": "14.0"})
+    assert late.status_code == 409 and "while this page was open" in late.status[0][1] and late.values["AXL Version"] == "12.5"
+    assert admin.store.settings()["cucm.axl_version"] == "12.5"
+
+
+def test_a_value_equal_to_its_default_is_not_kept(admin):
+    """A later version's default then applies."""
+    save(admin, GENERAL, web_timezone="Asia/Tokyo")
+    assert admin.store.settings()["web.timezone"] == "Asia/Tokyo"
+    save(admin, GENERAL, web_timezone="")
     assert admin.state.cfg.web.timezone == "" and "web.timezone" not in admin.store.settings()
+    save(admin, ACCESS, web_admin_refresh_seconds="90")
+    save(admin, ACCESS, web_admin_refresh_seconds="60")
+    assert "web.admin_refresh_seconds" not in admin.store.settings()
+    # Nor one that an older version kept.
+    admin.store.set_settings({"web.admin_groups": [SUPER], "web.admin_refresh_seconds": 60}, "setup")
+    assert press(admin, ACCESS, "Set to Default").press(admin.browser, "Save", headers=ORIGIN).status_code == 303
+    assert not {"web.admin_groups", "web.admin_refresh_seconds"} & set(admin.store.settings())
+
+
+def test_set_to_default_puts_the_defaults_on_the_page_and_saves_nothing(admin):
+    save(admin, ACCESS, web_admin_refresh_seconds="90")
+    before, read_in_cucm = admin.store.settings(), len(admin.cucm.requests)
+    page = press(admin, ACCESS, "Set to Default", web_admin_groups="Typed", web_admin_users="typed",
+                 web_admin_refresh_seconds="not a number")
+    assert page.status_code == 200 and page.status == [("warning", texts.SUGGESTED)] and not page.problems
+    assert page.values == {"Administration Groups": SUPER, "Administrator Accounts": "", "Administrator Refresh": "60"}
+    assert admin.store.settings() == before and len(admin.cucm.requests) == read_in_cucm
+    assert page.press(admin.browser, "Save", headers=ORIGIN).status_code == 303
+    assert "web.admin_refresh_seconds" not in admin.store.settings()
+    # The connection to CUCM has no default to go back to: the button is not there, and the action is “Save”.
+    assert "Set to Default" not in show(admin, CUCM).toolbar
 
 
 def test_who_may_log_in_is_read_before_it_is_saved(admin):
-    nobody = save(admin, ACCESS, **{"web-admin-groups": "No Such Group", "web-admin-users": "",
-                                    "web-admin-refresh-seconds": "60"})
-    assert nobody.status_code == 400 and "Nobody could log in" in nobody.text
-    done = save(admin, ACCESS, **{"web-admin-groups": OTHER_GROUP, "web-admin-users": APP_USER,
-                                  "web-admin-refresh-seconds": "90"})
+    nobody = save(admin, ACCESS, web_admin_groups="No Such Group")
+    assert nobody.status_code == 400 and "Nobody could log in" in nobody.status[0][1]
+    done = save(admin, ACCESS, web_admin_groups=OTHER_GROUP, web_admin_users=APP_USER, web_admin_refresh_seconds="90")
     assert done.status_code == 303
     assert [a.userid for a in admin.state.admins] == [APP_USER, END_USER]  # in service now, not at the next read
     assert admin.state.cfg.web.admin_groups == (OTHER_GROUP,) and admin.state.cfg.web.admin_refresh_seconds == 90
 
 
+def test_the_groups_are_not_saved_while_cucm_does_not_answer(admin, monkeypatch):
+    async def never(*args):
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr("ciscoapps.web.settings.load_admins", never)
+    monkeypatch.setattr(pages, "WAIT_SECONDS", 0.05)
+    page = save(admin, ACCESS, web_admin_groups=OTHER_GROUP)
+    assert page.status_code == 503 and "CUCM is not answering yet" in page.status[0][1]
+    assert admin.state.cfg.web.admin_groups == (SUPER,)
+
+
 def test_who_would_lose_access_is_warned_first(admin):
-    typed = {"web-admin-groups": "", "web-admin-users": APP_USER, "web-admin-refresh-seconds": "60"}
-    warned = save(admin, ACCESS, **typed)
-    assert warned.status_code == 200 and "bjones is no longer an administrator" in warned.text
-    assert hidden(warned, "confirm_lockout") == "1" and admin.state.cfg.web.admin_users == ()
-    assert save(admin, ACCESS, **typed, confirm_lockout="1").status_code == 303
+    warned = save(admin, ACCESS, web_admin_groups="", web_admin_users=APP_USER)
+    assert warned.status_code == 200 and warned.status == [("warning", LOCKOUT.format(user=END_USER))]
+    assert "Check the list below" in warned.status[0][1]  # which is on the same page
+    accounts = warned.groups["Accounts That Will Be Able to Log In"].text
+    assert APP_USER in accounts and END_USER not in accounts
+    assert admin.state.cfg.web.admin_users == ()
+    assert ("confirm_lockout", "1") in warned.form()[2]
+    assert warned.press(admin.browser, "Save", headers=ORIGIN).status_code == 303
     assert admin.browser.get("/cisco-apps/about").headers["location"] == SITE + "/?app=cisco-apps&ended=1"
 
 
-def test_cucms_certificate_is_put_in_the_field_for_the_administrator_to_compare(admin, certificate, monkeypatch):
-    made = certificate()
+@pytest.fixture
+def presented(certificate, monkeypatch):
+    """CUCM presents two certificates, its own first; the system's authorities trust the hosts of `known`."""
+    chain, known = (certificate(), certificate("Example Issuing CA")), []
 
-    async def chain(host, port=8443, timeout=10):
+    async def presented_chain(host, port=8443, timeout=10):
         assert host == PUBLISHER
-        return certs.describe(certs.ssl.PEM_cert_to_DER_cert(made.pem)),
-
-    known = []
+        return tuple(certs.describe(certs.ssl.PEM_cert_to_DER_cert(one.pem)) for one in chain)
 
     async def trusted(host):
         return host in known
 
-    monkeypatch.setattr(certs, "presented_chain", chain)
+    monkeypatch.setattr(certs, "presented_chain", presented_chain)
     monkeypatch.setattr(certs, "trusted_already", trusted)
-    shown = save(admin, CUCM, **cucm_fields(), action="fetch")
-    assert shown.status_code == 200 and made.sha256 in shown.text and "To Compare" in shown.text
-    assert re.search(r'name="cucm-ca-pem"[^>]*>-----BEGIN CERTIFICATE-----', shown.text)
-    assert admin.state.cfg.cucm.ca_pem == ""  # nothing saved
-    # The system's authorities trust it: pasted, it would be the only one trusted, and the next renewal refused.
-    known.append(PUBLISHER)
-    shown = save(admin, CUCM, **cucm_fields(**{"cucm-ca-pem": made.pem}), action="fetch")
-    assert "already trust the certificate" in shown.text and made.sha256 not in shown.text
-    assert "BEGIN CERTIFICATE" not in shown.text
+    return SimpleNamespace(own=chain[0], authority=chain[1], known=known)
+
+
+def test_cucms_certificate_is_put_in_the_field_for_the_administrator_to_compare(admin, presented):
+    shown = press(admin, CUCM, FETCH)
+    assert shown.status_code == 200 and shown.status[0][0] == "warning"
+    assert "fingerprint of the first line below" in shown.status[0][1] and "nothing is saved" in shown.status[0][1]
+    # Only the server's own certificate goes in the field, and it is the first line: the one to compare.
+    assert shown.values["CUCM Certificate"].split() == presented.own.pem.split()
+    lines = [tr.text for tr in shown.groups[f"Certificates Presented by {PUBLISHER} (Not Yet Trusted)"].all("tr")][1:]
+    assert lines[0].startswith("To compare") and presented.own.sha256 in lines[0]
+    assert lines[1].startswith("For information, not trusted") and presented.authority.sha256 in lines[1]
+    assert admin.state.cfg.cucm.ca_pem == "" and "cucm.ca_pem" not in admin.store.settings()  # nothing saved
+
+
+def test_a_certificate_the_system_trusts_is_not_pasted(admin, presented):
+    """Pasted, it would be the only one trusted, and the next renewal refused."""
+    presented.known.append(PUBLISHER)
+    shown = press(admin, CUCM, FETCH, cucm_ca_pem=presented.own.pem)
+    assert "already trust the certificate" in shown.status[0][1] and shown.values["CUCM Certificate"] == ""
+    assert presented.own.sha256 not in shown.html and "BEGIN CERTIFICATE" not in shown.html
+
+
+def test_reading_the_certificate_needs_only_the_publisher(admin, presented):
+    shown = press(admin, CUCM, FETCH, cucm_api_user="", cucm_axl_version="x", **twice("Typed-0nce!"))
+    assert shown.status_code == 200 and presented.own.sha256 in shown.html and "Typed-0nce!" not in shown.html
+    refused = press(admin, CUCM, FETCH, cucm_publisher="https://x/")
+    assert refused.status_code == 400 and list(refused.problems) == ["cucm-publisher"]
 
 
 def test_another_certificate_replaces_the_renewed_one(admin, certificate):
     old, renewed = certificate(), certificate()
     admin.store.set_settings({"cucm.ca_pem": old.pem, RENEWED: renewed.pem}, by="cisco-clm")
     asyncio.run(admin.state.apply())
-    assert save(admin, CUCM, **cucm_fields(**{"cucm-ca-pem": old.pem, "cucm-axl-version": "14.0"})).status_code == 303
+    text = show(admin, CUCM).groups["CUCM Certificate Information"].text
+    assert "Also Trusted" in text and "by cisco-clm" in text and renewed.sha256 in text
+    assert save(admin, CUCM, cucm_axl_version="14.0").status_code == 303
     assert admin.state.cfg.cucm.renewed_pem == renewed.pem  # the certificate did not change
-    assert save(admin, CUCM, **cucm_fields(**{"cucm-ca-pem": renewed.pem, "cucm-axl-version": "14.0"})).status_code == 303
+    assert save(admin, CUCM, cucm_ca_pem=renewed.pem).status_code == 303
     assert admin.state.cfg.cucm.renewed_pem == "" and RENEWED not in admin.store.settings()
 
 
@@ -214,10 +363,26 @@ def test_forms_need_their_session_origin_and_tokens(admin):
     assert admin.browser.post(GENERAL + "/save", data=data, headers={"Origin": "https://x.test"}).status_code == 403
     assert admin.browser.post(GENERAL + "/save", data={**data, "csrf": "x"}, headers=ORIGIN).status_code == 403
     assert admin.browser.post(GENERAL + "/save", data=data, headers=ORIGIN).status_code == 303  # an old form: nothing done
-    assert "already sent" in admin.browser.get(GENERAL).text and admin.state.cfg.web.timezone == ""
+    assert "already sent" in show(admin, GENERAL).status[0][1] and admin.state.cfg.web.timezone == ""
     assert admin.new_browser().post(GENERAL + "/save", data=data, headers=ORIGIN).headers["location"].startswith(SITE + "/?")
-    huge = admin.browser.post(GENERAL + "/save", data={**data, "web-timezone": "x" * 200_000}, headers=ORIGIN)
-    assert huge.status_code == 413
+    huge = admin.browser.post(GENERAL + "/save", data={**data, "web-timezone": "x" * 200_000}, headers={
+        **ORIGIN, "Accept": "text/html"})
+    assert huge.status_code == 413 and read(huge).root.first("h2").text == "The request is too large."
+
+
+def test_the_longest_certificate_chain_can_be_pasted(admin, certificate, monkeypatch):
+    chain = (certificate().pem.strip() + "\n") * 200
+    chain = chain[:chain.rfind("-----BEGIN", 0, config.MAX_PEM)].strip()
+    assert len(chain) > config.MAX_PEM - 1500
+    page = press(admin, CUCM, "Test Connection", cucm_ca_pem=chain.replace("\n", "\r\n"))
+    assert page.status_code == 200, page.status
+
+
+def test_a_form_works_once(admin):
+    page = show(admin, GENERAL)
+    assert page.press(admin.browser, "Save", headers=ORIGIN, web_timezone="Asia/Tokyo").status_code == 303
+    assert page.press(admin.browser, "Save", headers=ORIGIN, web_timezone="Europe/Paris").status_code == 303
+    assert admin.state.cfg.web.timezone == "Asia/Tokyo"
 
 
 def test_the_reads_pause_when_cucm_refuses_the_password_and_a_new_one_resumes_them(admin):
@@ -242,11 +407,16 @@ def test_the_reads_pause_when_cucm_refuses_the_password_and_a_new_one_resumes_th
 
 
 def test_administrators(admin):
-    text = text_of(admin.browser.get("/cisco-apps/admins"))
-    assert "2 administrators, list read in CUCM on" in text
-    assert "axluser Application User Standard CCM Super Users AXL" in text and "bjones Bob Jones End User" in text
-    found = text_of(admin.browser.get("/cisco-apps/admins?field=userid&op=begins&q=axl"))
-    assert "bjones" not in found.split("Password Checked By")[1].split("Where This List")[0]
+    page = show(admin, "/cisco-apps/admins")
+    assert page.headings == ["User ID", "Name", "Account Type", "Administrator Through", "Password Checked By"]
+    assert page.rows == [[APP_USER, "", "Application User", SUPER, "AXL"], [END_USER, "Bob Jones", "End User", SUPER, "UDS"]]
+    assert page.status[-1][0] == "info" and page.status[-1][1].startswith("Administrators read in CUCM on ")
+    assert page.values == {"Administration Groups": SUPER, "Administrator Accounts": "None"}
+    assert page.link(SUPER) == f"{BASE}/settings/access"
+    found = show(admin, "/cisco-apps/admins?field=userid&op=begins&q=axl")
+    assert [row[0] for row in found.rows] == [APP_USER] and ("info", "1 records found") in found.status
+    assert show(admin, "/cisco-apps/admins?field=userid&op=begins&q=zz").rows == []
+    assert show(admin, "/cisco-apps/admins?field=nothing&op=x&q=axl&page=99&sort=x").status_code == 200
 
 
 def test_installed_applications(admin, monkeypatch, tmp_path):
@@ -259,12 +429,16 @@ def test_installed_applications(admin, monkeypatch, tmp_path):
         return SimpleNamespace(stdout="active\nfailed\ninactive\n")
 
     monkeypatch.setattr("ciscoapps.installed.subprocess.run", systemctl)
-    text = text_of(admin.browser.get("/cisco-apps/applications"))
-    assert "Cisco PDM Administration /pdm/about 1.2.3 Running This server's login" in text
-    assert "Cisco CLM Administration /clm/ui/about unknown Not running This server's login" in text
-    assert "Cisco Old Administration /old/ unknown Not running Its own login page" in text
+    page = show(admin, "/cisco-apps/applications")
+    assert page.headings == ["Name", "Address", "Version", "Service", "Login"]
+    assert page.rows == [
+        ["Cisco PDM Administration", "/pdm/about", "1.2.3", "Running", "This server's login"],
+        ["Cisco CLM Administration", "/clm/ui/about", "Unknown", "Not running", "This server's login"],
+        ["Cisco Old Administration", "/old/", "Unknown", "Not running", "Its own login page"]]
+    assert page.link("Cisco PDM Administration") == SITE + "/pdm/about"
+    assert page.values == {"Version": ciscoapps.__version__, "Level": str(ciscoapps.LEVEL)}
     monkeypatch.setattr("ciscoapps.installed.subprocess.run", lambda *a, **k: SimpleNamespace(stdout=""))
-    assert "1.2.3 unknown" in text_of(admin.browser.get("/cisco-apps/applications"))
+    assert show(admin, "/cisco-apps/applications").rows[0][2:4] == ["1.2.3", "Unknown"]
 
 
 def test_an_unusable_product_file_leaves_the_others(admin, caplog):
@@ -282,37 +456,15 @@ def test_about(admin):
     assert "Last Successful CUCM Read: 0 minutes ago" in text
 
 
-@pytest.mark.parametrize("topic", sorted(onlinehelp.TOPICS))
-def test_each_help_topic_opens(admin, topic):
-    page = admin.browser.get(f"/cisco-apps/help/{topic}")
-    assert page.status_code == 200 and "<h2>" in page.text
-    for link in re.findall(rf'href="{BASE}/help/([^"]*)"', page.text):
-        assert not link or link in onlinehelp.TOPICS
-
-
-def test_every_page_opens_its_own_help_and_a_menu_item_its_page(admin):
-    menu = re.findall(r'<li><a href="([^"]+)"', admin.browser.get("/cisco-apps/about").text)
-    pages = [m for m in menu if "/help/" not in m]
-    assert [p.removeprefix(BASE) for p in pages] == ["/admins", "/applications", "/settings/cucm", "/settings/access",
-                                                     "/settings/general", "/software", "/about"]
-    topics = set()
-    for page in pages:
-        text = admin.browser.get(page.removeprefix(SITE)).text
-        assert "style=" not in text and text.count("<script") == 1
-        topics.add(re.search(r'/help/([^"]*)" target="HelpSystem" class="help-this-page"', text).group(1))
-    assert topics == {"administrators", "applications", "cucm-settings", "access", "general", "software", "about"}
-    assert admin.browser.get("/cisco-apps/help/nothing").status_code == 404
-    assert admin.browser.get("/cisco-apps/help/../about").status_code != 500
-
-
 def test_no_page_needs_what_is_not_there(admin):
     """Every page is for administrators only, but the files of the login page."""
     outside = admin.new_browser()
     for path in ("/about", "/admins", "/applications", "/settings/cucm", "/software", "/software/status", "/help/",
                  "/help/login"):
         assert outside.get("/cisco-apps" + path).headers["location"] == SITE + "/?app=cisco-apps", path
-    css = outside.get("/cisco-apps/cisco-apps.css")
+    css = outside.get("/cisco-apps/ciscoapps.css")
     assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
+    assert outside.get("/cisco-apps/cisco-apps.css").status_code == 404
     assert outside.get("/cisco-apps/idle.js").headers["x-content-type-options"] == "nosniff"
 
 

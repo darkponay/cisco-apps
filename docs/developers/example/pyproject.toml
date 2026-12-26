@@ -31,7 +31,7 @@ where = ["src"]
 # The files that are not Python. One that is not named here is missing on the server, although every test passes on your
 # computer.
 [tool.setuptools.package-data]
-"ciscohello.web" = ["templates/*.html", "static/*.css"]
+"ciscohello.web" = ["templates/help/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

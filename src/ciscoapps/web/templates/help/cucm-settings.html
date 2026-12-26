@@ -1,3 +1,4 @@
+{% import "ciscoapps/fields.html" as kit with context %}
 <h2>CUCM Settings</h2>
 <p>System > CUCM Settings sets how the applications of this server connect to CUCM: the publisher, the AXL account and its
 password, and the certificate to trust. They are set once, here, for all the applications.</p>
@@ -6,36 +7,18 @@ password, and the certificate to trust. They are set once, here, for all the app
 <p>The settings pages (CUCM Settings, <a href="{{ help_url }}/access">Administrator Access</a>,
 <a href="{{ help_url }}/general">General Settings</a>) work the same way:</p>
 <ul>
-  <li>Under each field, "Value:" says where the value in use comes from: <b>database</b> (set on these pages) or
-    <b>default</b>.</li>
   <li>Save writes only the fields you changed, after checking them. A value that cannot work is not saved, and the page says
     why. If another administrator saved the page meanwhile, nothing is saved and the page shows their values.</li>
   <li>What is saved is in service within 30 seconds, in every application: nobody is logged out. For another
     publisher, Cisco PDM restarts by itself and reads the new cluster; its phones wait meanwhile.</li>
-  <li>Revert to the Default Value, next to a field, removes its database value at the next Save.</li>
+  <li>On Administrator Access and General Settings, each name opens its description here, and the column Suggested Value
+    shows its default. Set to Default puts the defaults on the page; nothing is saved until you click Save.</li>
 </ul>
 
 <h3>Fields</h3>
+{{ kit.descriptions([fields["cucm.publisher"], fields["cucm.axl_version"], fields["cucm.api_user"], password,
+                     fields["cucm.ca_pem"]]) }}
 <dl>
-  <dt>CUCM Publisher (required)</dt>
-  <dd>The publisher's name (FQDN), as written in its Tomcat certificate, or its IP address, without https://, port or
-    path.</dd>
-  <dt>AXL Account (required)</dt>
-  <dd>The CUCM application user of this server's applications. The documentation, "CUCM setup" (docs/setup.md in
-    the repository of Cisco Apps), lists the roles it needs.</dd>
-  <dt>AXL Account Password</dt>
-  <dd>That account's password. Leave the field empty to keep the saved one; a new password is tested in CUCM before it is
-    saved, and it is never shown again. For another publisher or account, type it again. Only the applications that need the
-    account for their own work get it.</dd>
-  <dt>AXL Version (required)</dt>
-  <dd>The AXL schema version: CUCM's (15.0 for CUCM 15) or an older one.</dd>
-  <dt>CUCM Certificate</dt>
-  <dd>CUCM's Tomcat certificate, or the authority that signed it, in PEM format. Empty: the system's authorities, which is
-    best when a public authority (Let's Encrypt for example) signed it: a certificate pasted here is the only one
-    trusted, and nobody could log in once CUCM's is renewed. Use the Certificate Presented by CUCM reads the certificate
-    the publisher presents on port 8443. If the system's authorities trust it, the field stays empty. If not, it puts the
-    certificate in the field, without trusting it: compare its SHA-256 fingerprint with the one in Cisco Unified OS
-    Administration (Security > Certificate Management, "tomcat" certificate) before you save.</dd>
   <dt>Also Trusted</dt>
   <dd>Shown when the application that manages the certificates renewed CUCM's: the new certificate is trusted too, so that
     the connection goes on. Another publisher or certificate saved here replaces it.</dd>
@@ -47,6 +30,10 @@ password, and the certificate to trust. They are set once, here, for all the app
   <dd>A change is tested in CUCM first (AXL and the list of administrators): nothing is saved if it does not work.</dd>
   <dt>Test Connection</dt>
   <dd>Runs the same test with the values on the page, and saves nothing.</dd>
+  <dt>Use the Certificate Presented by CUCM</dt>
+  <dd>Reads the certificate that the publisher presents on port 8443. If the system's authorities trust it, CUCM Certificate
+    stays empty. If not, the certificate is put there, without trusting it: compare its SHA-256 fingerprint with the one in
+    Cisco Unified OS Administration (Security > Certificate Management, "tomcat" certificate) before you save.</dd>
 </dl>
 
 <h3>When CUCM refuses the password</h3>

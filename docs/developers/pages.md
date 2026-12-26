@@ -20,16 +20,17 @@ Three rules of ownership come first:
    the HTML, and our Content-Security-Policy (the header that tells the browser what a page may load and run) forbids
    it.
 
-A page uses CUCM's order of elements, its class names and its ids. Each color is defined once, in the style sheet.
+**You do not write these pages: you describe them.** The kit, in Cisco Apps' library, draws them: the frame, the
+forms, the lists, the questions, the About page and the online help, with one style sheet and one script for every
+application. Your code gives data: a title, buttons, groups of fields, rows. [The kit](#the-kit) says how.
 
-**The model is [the example](example/)**, Cisco Hello: copy it to begin a new application. Its frame, its form, its
-About page and its style sheet follow this document. They were measured in a browser, beside the same pages with CUCM's
-own style sheets: each part is at the same place, with the same size.
+**The model is [the example](example/)**, Cisco Hello: one form, an About page, an online help, and no HTML but the
+texts of its help. For lists, records, questions and settings, read [Cisco STM](https://github.com/darkponay/cisco-stm).
 
-The example has no list, no question before Delete and no online help. [Cisco
-STM](https://github.com/darkponay/cisco-stm) has them, but its names are older, as in all the present applications. The
-guide says [what to take from it, and what to change](README.md#a-list-and-a-page-for-each-object). What else is not as
-here in the present applications: [What our pages do not do yet](#what-our-pages-do-not-do-yet).
+The rest of this document is what the kit follows. Read it to choose the right page, the right words and the right
+buttons, and before you change the kit or write a template of your own.
+
+The places and the sizes of the parts are those of CUCM 15, within 1 px.
 
 ## The rules in one page
 
@@ -47,10 +48,95 @@ here in the present applications: [What our pages do not do yet](#what-our-pages
 10. What changes something is a form sent with POST, once only. The answer sends the browser to the page to show.
 11. The administrator is asked before what cannot be undone, and before what cuts a service.
 12. Every page works without a script. A script may only add comfort.
-13. No script, no style and no color is written in the HTML: all of them are in files.
+13. No script, no style and no color is written in the HTML: all of them are in the kit's files.
 14. Class names and ids are CUCM's, with CUCM's spelling: see [Names](#names).
-15. An image may be missing: the word stays beside its icon, and the color stays under a picture.
+15. An image may be missing: the word stays beside its icon, and the color stays under a picture. An icon that is alone
+    has its text (`alt`).
 16. The last menu is Help: Contents, This Page, About.
+
+## The kit
+
+The kit is `ciscoapps_client.pages`, with five modules beside it. Your class of pages takes it with `CommonPages`:
+
+```python
+class Views(PageKit, CommonPages):
+    help = Help("Cisco Hello Online Help", (Section("System Menu", (Topic("greeting", "Greeting Configuration"),)),))
+
+    def __init__(self, state):
+        self.set_up_common(state.apps, state.config.admin_base_url, name="Cisco Hello")
+        self.set_up_pages(jinja2.PackageLoader("ciscohello.web"))
+
+    def menus(self, session):
+        return [Menu("System", [Entry("Greeting", "/greeting")])]
+```
+
+| Module | What it is for |
+|---|---|
+| `pages` | `PageKit`: `page()`, `question()`, `missing()`, `read_form()`, `bounded()`, `refusal()`; `Button`, `Menu`, `Entry` |
+| `forms` | `Field`: a field, described once. `Row`, `Fact`, `Group`, `Grid`: what a page shows. `read()`: a posted form, as values and mistakes |
+| `lists` | `listing()`: the search, the sort and the pages of a list, and their memory during the session |
+| `texts` | CUCM's sentences, by their use: `texts.UPDATED`, `texts.required(label)` |
+| `onlinehelp` | `Help`, `Section`, `Topic`: the table of contents of the online help |
+| `reading` | for your tests: a page as its reader sees it, and its buttons pressed as a browser does |
+
+Each module begins with an example. What the class needs from the login and the server is in
+[the contract](contract.md#the-library).
+
+### A page
+
+`self.page(template, session, title=..., buttons=[...], groups=[...])` sends a page. The kit's templates:
+
+| Template | Page | What it takes, besides the title and the buttons |
+|---|---|---|
+| `ciscoapps/form.html` | a record, settings, a question, the first choice of an addition, or only facts | `groups`; `save`, the address its form is posted to |
+| `ciscoapps/findlist.html` | Find and List | `listing`, `rows`, `name`, `object`, `empty`; `selected`, where the ticked rows are posted |
+| `ciscoapps/about.html` | the page after the login | `facts`, `about` |
+
+- `buttons` is one list, drawn twice. `SAVE`, `add_new(to)`, `delete(to)` and `cancel(to)` are ready; another one is
+  `Button(word, icon, action=...)`: it sends the page's form, with `action` as the form says it. With `post=` it has a
+  form of its own, with `to=` it is a link.
+- `related` is the Related Links: names that `targets()` turns into addresses.
+- `messages` are the lines of the Status box: `("error", text)`, `("warning", text)`, `("info", text)`. A text may be a
+  `Cell` with a link. What the last
+  page left in `session.flash` comes before them. What lasts, as “CUCM does not answer”, is in `notices()`: every page
+  says it.
+- `topic` is the page's topic in the online help.
+- A link (`to`) is a page of the application, or a whole `https://` address. If it gives a file, say `file=True`: the
+  page stays, and must not show “Loading, please wait.”
+- `live=(seconds, path)` reads the content again while a work goes on: what the reader does there stays, and so do the
+  messages, until the work ends. Declare the path in
+  `set_up_pages(calls=...)`: the Content-Security-Policy allows it by its address.
+
+A page that data cannot describe has a template of your own. It extends `ciscoapps/page.html`, fills its block
+`content`, and draws its groups with the macros of `ciscoapps/fields.html`. If its look needs a rule that the kit does
+not have, put it in a small style sheet: `set_up_pages(..., sheet=("/static/cisco-hello.css", text))`. Before that, ask
+whether another application needs it too: then it belongs to the kit.
+
+### A form
+
+1. Describe each field once, in a `Field`: its label, its length, required or not, its limits, its default, and `help`,
+   what the online help says of it.
+2. Show it in a `Row`, in a `Group`. A page of parameters has `parameters=True` on its groups.
+3. When the form comes back: `self.read_form(...)` checks its two hidden tokens, then `forms.read([...], form)` gives
+   `values`, `texts` (as it was typed) and `errors`.
+   `absent` holds the fields that the form did not have: it is not a form of your page, refuse it. One exception:
+   a field that the page draws only sometimes (a list of the other servers, when there are any) may have come since
+   the page was sent. Keep its saved value then.
+4. With mistakes, send the same page again: `Row(field, texts[...], errors.get(..., ""))`, and
+   `forms.refused(errors, fields)` in the Status box. The cursor goes to the first field to correct.
+5. Without a mistake: write, put `texts.UPDATED` in `session.flash`, then `self._redirect(...)`.
+
+`read_form` takes 300 fields and 256 KB: enough for 250 ticked rows. A larger file, or a longer text, needs its
+`max_size` and `max_part_size`. With `keep_token=True` the form still serves after it was read: for a button whose
+answer is a file, as the page then stays.
+
+The first page of an addition, with **Next** only, changes nothing: give it `method="get"`, and the choice stays in the
+address.
+
+### The online help
+
+A topic is a template of yours, `help/<topic>.html`, with its text only. `kit.descriptions([...])`, a macro of
+`ciscoapps/fields.html`, writes the description of each field, with its limits and its default, from its `Field`.
 
 ## How CUCM builds a page
 
@@ -86,22 +172,13 @@ The addresses follow one scheme too, a word for the object and then the action. 
 
 ### The same parts in our pages
 
-The files are in `web/`, in the Python package of the application. “The library” is `ciscoapps_client`, the part of
-Cisco Apps that every application installs.
-
-| CUCM's part | In the example | In Cisco STM, when it is another |
-|---|---|---|
-| the layout | `templates/base.html`; every page extends it | |
-| title | the variable `title`, used in the tab and in the title bar | |
-| Related Links | the block `related`, empty | filled on the page of a record |
-| buttons | the list `buttons`, named once by the page: `base.html` draws the toolbar from it, the page its bottom | the block `toolbar`, and the bottom written again |
-| Status box | the block `status` of `base.html`, from the variable `messages` | `web/status.py`, `templates/_status.html` |
-| content | the block `content` | |
-| header | the library's `ciscoapps/header.html` | |
-| menu bar | in `base.html` | |
-| time-out box | the library's `ciscoapps/idle_head.html` (in the head) and `ciscoapps/idle.html` (at the end) | |
-| description of a field | written in the page | a `Field` of `web/fields.py`, drawn by `templates/_fields.html` |
-| list | none | `web/findlist.py`, `templates/_findlist.html` |
+| CUCM's part | In the kit |
+|---|---|
+| the layout | `templates/ciscoapps/page.html`; every page extends it |
+| title, toolbar, Related Links | `title`, `buttons`, `related` of `page()` |
+| content | the block `content`: `form.html`, `findlist.html`, `about.html`, or a template of the application |
+| header, menu bar, time-out box | `page_header.html`, `menus()`, `timeout.html` |
+| description of a field | `forms.Field` |
 
 ### One theme, two style sheets
 
@@ -147,12 +224,12 @@ body #mainbody .layout                        does not scroll
 ```
 
 CUCM uses tables to place the bars. We put the same classes on other elements, and keep tables for rows of data and of
-fields: see [What stays ours](#what-stays-ours). The example's page, with the same parts in the same order:
+fields: see [What stays ours](#what-stays-ours). The kit's page, with the same parts in the same order:
 
 ```text
 body #mainbody .layout
   div #topnavbar
-    header .cuesheader                        the library's
+    header .header                            logo, product, Navigation, user, About, Logout
     nav .menubar  >  ul #udm .udm  >  li  >  a .navButton, then ul > li > a
     div .titlebar  >  h2 .titlebar-title, then form .content-jumpmenu if there are Related Links
     div .toolbar  >  button .toolbarLink  >  span .toolbarIcon, then the word
@@ -163,17 +240,17 @@ body #mainbody .layout
       form #pageform
         fieldset, legend "... Information"  >  table .content-form
         fieldset .content-buttonbar  >  button .cuesButton, then the notes, a table .content-form
-  div #timeoutWarningDialog                   the library's
+  div #timeoutWarningDialog
 ```
 
 ### Header
 
-The library's template draws it. An application writes none: it gives its name, and its style sheet styles it.
+The kit draws it. An application gives its name.
 
 - At the left: the logo, then the product's name (a heading of level 1), and under it “For Cisco Unified
-  Communications Solutions”.
+  Communications Solutions”. Neither is a link.
 - At the right, first line: “Skip to Content”, “Navigation”, the list of the applications, Go.
-- At the right, second line: the user in bold, About, Logout, with a bar between them.
+- At the right, second line: the user ID in bold, About, Logout, with a bar between them.
 
 ### Menu bar
 
@@ -190,7 +267,7 @@ The library's template draws it. An application writes none: it gives its name, 
 - For a saved record, CUCM adds “Dependency Records” at the end: what uses this record.
 - A settings page has Related Links when other pages belong to the same subject.
 - In our pages, they are a form: **Go** sends the choice, and the server answers with a redirect. It accepts only the
-  choices it knows, never an address (`go` in Cisco STM's `web/views.py`).
+  choices it knows (`targets()`), never an address.
 
 ### Toolbar
 
@@ -232,8 +309,7 @@ A button is its icon (24 x 24) and its word. The order never changes: a page onl
 
 ### Time-out box
 
-The library's template and script draw it and make it work. The application's style sheet must hide it, and show it
-when it has the class `active`. Its sizes are in [Colors, sizes, icons](#colors-sizes-icons).
+The kit draws it, and its script opens it. Its sizes are in [Colors, sizes, icons](#colors-sizes-icons).
 
 ## Find and List page
 
@@ -321,8 +397,15 @@ When many settings have a default value, the model is CUCM's page of the service
 - three columns: “Parameter Name”, “Parameter Value”, “Suggested Value”. The default is always seen, in its own
   column;
 - the rows alternate two colors (`content-form-stripe-dark`, `content-form-stripe-light`);
+- a yes or no is a drop-down “True” / “False”;
 - the name of a parameter is a link to its help;
-- the buttons are Save, then **Set to Default**.
+- the buttons are Save, then **Set to Default**. CUCM's button writes every default at once, after a question. Ours puts
+  them on the page, and Save writes them: nothing is lost by a wrong click.
+- A value saved equal to its default is not kept: a later version may have a better default. `forms.to_write(...)` tells
+  what Save must write;
+- the saved settings may be impossible to use, if the database was changed by hand. The fields then show the values in
+  use, and the group of `forms.unusable(...)` the saved ones: Save replaces them. With several settings pages, each one
+  is checked alone: it shows and repairs its own, even while another page's cannot be used either.
 
 ## Wizard and progress page
 
@@ -334,7 +417,8 @@ The model is Cisco Unified OS Administration's **Software Upgrades > Install/Upg
 - While it runs: a group “Installation Status” (File Name, Start Time, Status), then “Installation Log”, a text that
   stays on its last line.
 - The status is “Running”, then “Complete”, or “Error encountered: Please check the installation log for more detail.”
-- At the end Cancel goes away, and “Install Another” takes its place.
+- At the end Cancel goes away. After a COP file or a locale, “Install Another” takes its place; after an upgrade, there
+  is no button. Ours has “Finish”, as the last step of a wizard.
 - Following it keeps the session alive in CUCM. In our pages it does not: a page that loads itself again is nobody's
   activity (`_guard(..., refresh=False)`), and the work goes on without the page.
 
@@ -351,19 +435,20 @@ ends a wizard.
 
 1. the header, without user, About and Logout;
 2. after a refusal, **above** the band, a box with the legend “Logon Status”: the error icon and the reason;
-3. the band: at the left the product's name, then “Username”, “Password”, **Login** and **Reset**, at the right the
-   picture;
-4. two stripes of 26 px;
-5. the notices, in small text.
+3. the band: at the left the product's name, then “Username” and “Password”, each word above its field, **Login** and
+   **Reset**, at the right the picture;
+4. under the band a line of 26 px in two colors, the second one under the picture;
+5. the notices.
 
-The cursor is in “Username”. When the user or the password is wrong, the message never says which one.
+The cursor is in “Username”. When the user or the password is wrong, the message never says which one, and both fields
+have a red border.
 
 **The About page** is each application's own. It is the page after the login, and **About** opens it again. It has the
 header and the menus, an empty title bar and no toolbar. Then, in order:
 
 1. an empty line;
 2. the same band without the fields: the product's name, “System version: ...”, “Installation: ...”, the application's
-   own facts; the picture at the right; the two stripes;
+   own facts; the picture at the right; the line in two colors;
 3. the previous login: “User ... last logged in to ...”. CUCM names its cluster, we name this server;
 4. what the application is. It is the sentence of the login page, word for word;
 5. “Not a Cisco product. The Cisco images come from the CUCM publisher.”;
@@ -390,7 +475,9 @@ Status box as a page, but no header and no menu. Close or Cancel is the last but
 A page for an error:
 
 - a record that is gone is not an error page: it is its configuration page, with the error in the Status box;
-- CUCM's page for a refusal (403) or a failure (500) has the header, one heading, one sentence and one link.
+- CUCM has a page for a refusal: the header, one heading, one sentence and one link. We use it for a refused address
+  (403), for a wrong one (404), which CUCM leaves to its server, and for a failure (500);
+- a program, a script or an image gets one line of plain text instead.
 
 ## Texts
 
@@ -428,7 +515,6 @@ full stop. A failure is “... failed.”, then the reason. CUCM writes “recor
 | Delete Selected, nothing ticked | There are no {0} currently selected. Click one or more checkboxes to select {0} and try again. |
 | the record is used elsewhere | {0} could not be deleted because it is in use. Click the Dependency Records link to view its dependencies. |
 | restart | Are you sure you want to restart the server? |
-| leaving an installation | Are you sure you want to cancel? |
 
 CUCM's question comes first. What else is lost or cut, in our application, is said on the next line, before the
 button.
@@ -442,7 +528,8 @@ button.
 | not a number | - must be a number. |
 | too long | {0} cannot contain more than {1} characters. Please correct the value for {0} to continue. |
 | out of its limits | {0} must be a value from {1} to {2} (inclusive). Please correct the value for {0} to continue. |
-| characters that it does not take | {0} contains one or more invalid characters. Valid characters for {0} are {1} |
+| the two passwords | {0} and Confirm {0} fields do not match. |
+| any other rule | Value entered for {0} is not valid. Then what the field takes, in your words |
 
 The form is always the same: the field, what is wrong, then most often “Please ...” and what to do. The first three
 texts come after the label and a space: “Greeting - is Required. Please specify a value and try again.” The others hold
@@ -475,33 +562,34 @@ it too, after “Update failed.” or “Add failed.”
 | Subject | CUCM | Our rule |
 |---|---|---|
 | Menu, mouse | opens after 200 ms, closes 500 ms after the mouse left; one open menu at a time | the same delays, by a CSS transition; when the mouse reaches another menu, the first one closes at once |
-| Menu, keyboard | Tab reaches a title and opens nothing; Enter or Space opens it; the arrows move; Esc closes | without a script, Tab opens the menu and goes through its entries; a script may add the arrows and Esc |
+| Menu, keyboard | Tab reaches a title and opens nothing; Enter or Space opens it at once; Down goes into it; Left and Right go to another title, round at the ends; Up from the first entry, and Left, go back to the title and close; Esc closes | the same, by the kit's script; without a script, Tab opens the menu and goes through its entries |
 | Scrolling | the content only; a script computes its height | the same, in CSS |
 | Cursor, page opened | not on a list's search text; after a sort, on the sorted heading | on the first field of a new record; nowhere on a list |
 | Cursor, form refused | on the field refused | on the first field to correct |
 | Enter in a field | starts Find in a search text | Find in a list, Save on a form |
 | Sorting | a click on a heading: the server sorts and shows the page again | the same: a link; a second click turns the order |
-| Rows per Page | works at once | works with its “Go” button; a script may make it work at once |
-| Double click, page sent twice | each form has a key that serves once; the second time nothing is done | the same: the hidden field `form` (`session.new_form()`, `session.use_form()`) |
+| Rows per Page | works at once; with the keyboard, on Enter | the same, by the kit's script; without a script, a “Go” button |
+| Double click, page sent twice | each form has a key that serves once; the second time nothing is done | the same: the hidden field `form`, checked by `read_form()` |
 | After Save or Delete | the browser goes to another address: loading the page again sends nothing | the same: `self._redirect(...)` |
 | Changes not saved | lost without a question when the page is left | the same |
-| Page loading | a box of 250 x 50, “Loading, please wait.” | only with a script; never for a file being fetched |
+| Page loading | a blue box of 250 x 50 in the middle of the window, “Loading, please wait.” | the same, by the kit's script, only when the page takes more than 200 ms; never for a file (`Button(file=True)`) or another window |
 | End of the session | a box opens 5 minutes before | the same, from the library; its Continue really extends the session |
-| Help | “This Page” opens the page's own topic in the window `HelpSystem` | the same; each page has its topic (`web/onlinehelp.py`) |
+| Help | “This Page” opens the page's own topic in the window `HelpSystem` | the same; each page gives its `topic` |
 | Skip to Content | leads to an empty link before the content | the same, inside the part that scrolls: `<a id="navskip" tabindex="-1"></a>` |
-| Access keys | 1 the toolbar, 2 the bottom buttons, M the “Go” of the pages of a list | the same keys, when they are added |
+| Access key | M: the “Go” of the pages of a list | the same |
 
 - CUCM also takes F12 to reach the menus. Do not: this key opens the browser's own tools.
 - An access key is pressed with Alt, or with another key that the browser chooses.
 - How long a session lasts: [the login](../use.md#the-login).
 
-A script of ours is a file of the application. The Content-Security-Policy allows it by its exact address, given to
-`set_up_common(..., scripts=...)`, and what it calls to `calls=...`: [the contract](contract.md#the-library). Cisco
-PRC's `remote.js` is an example.
+An application rarely needs a script of its own. It is then a file, which the Content-Security-Policy allows by its
+exact address, given to `set_up_common(..., scripts=...)`, and what it calls to `calls=...`: [the
+contract](contract.md#the-library). Cisco PRC's `remote.js` is an example.
 
 ## Colors, sizes, icons
 
-Write each value in one place of the style sheet. The sizes are those seen on the screen.
+They are in the kit's style sheet, `static/ciscoapps.css`, each color in one place. The sizes are those seen on the
+screen.
 
 ### Colors
 
@@ -524,6 +612,7 @@ Write each value in one place of the style sheet. The sizes are those seen on th
 | `#EFEFEF`, `#FFFFFF` | the two colors of the rows of parameters |
 | `#6D94A7`, `#C1D0D9` | the two stripes under the band |
 | `#9ECECE` (top, left), `#003333` (right, bottom) | the border of the login page's buttons |
+| `#EFEFEF`, border `#767676`, then `#E5E5E5` | a button at the end of a page, then under the mouse. CUCM leaves them to the browser: these are Chrome's |
 
 CUCM writes an error in red only on the few pages that ask for it. Our mistakes under a field are `#CC0000`.
 
@@ -545,7 +634,7 @@ CUCM writes an error in red only on the few pages that ask for it. Our mistakes 
 |---|---|
 | header | 54 px high; the logo 44 x 44, with 20 px on each side |
 | menu bar | 25 px high with its line; a title has 5 px above and below, 7 px at its sides, and its arrow at the right |
-| open menu | about 20em wide, Help 12em; an entry has 5 px above and below, 30 px at the left, 8 px at the right |
+| open menu | 20em wide, Help 12em (20em in Cisco Unified OS Administration); an entry has 5 px above and below, 30 px at the left, 8 px at the right |
 | title bar | 35 px high with Related Links, 29 px without; 6 px of it are above the title, which is 5 px from the left |
 | toolbar | 39 px high with its line; the first button 2 px from the left; in a button, 6 px at each side and 6 px between icon and word |
 | group | border 1 px, 10 px above it, 2 px at its sides, 6 px inside |
@@ -561,48 +650,49 @@ CUCM writes an error in red only on the few pages that ask for it. Our mistakes 
 ### Icons
 
 Every icon has its word beside it. The files are in the folder of the theme, `/ccmadmin/themes/VtgBlaf/`, unless said
-otherwise. “Kept” means that Cisco Apps fetches the file today.
+otherwise. “Kept” means that Cisco Apps fetches the file (level 8). “In the kit” is the name to give to a `Button`, a
+`Cell` or a `Fact`: `Button("Save", "save", ...)`.
 
-| Action or use | File | Kept |
-|---|---|---|
-| Save | `Save24.gif` | yes |
-| Delete | `Delete24.gif` | yes |
-| Delete Selected | `RowDelete24.gif` | yes |
-| Add New | `New24.gif` | yes |
-| Copy | `Copy24.gif` | no |
-| Reset | `Reset24.gif` | no |
-| Restart | `Restart24.gif` | no |
-| Apply Config, Apply Config to Selected | `appconf24.gif` | no |
-| Select All | `RowSelectAll24.gif` | yes |
-| Clear All | `RowClearAll24.gif` | no |
-| Add Selected | `RowAdd24.gif` | no |
-| Next | `Next24.gif`, the same picture as CUCM's `Forward24.gif` | yes |
-| Back | `Back24.gif` | yes |
-| Cancel | `Stop24.gif` | yes |
-| Start | `Play24.gif` | yes |
-| Refresh | `Refresh24.gif` | no |
-| Close | `Close24.gif` | no |
-| Submit | `Submit24.gif` | no |
-| Upload File | `Deploy24T.gif` | no |
-| Set to Default | `ResetFacDefaults24T.gif` | no |
-| Help | `Help24.gif` | no |
-| Status: information, and the results of Save and Delete | `Information24.gif` | yes |
-| Status: warning | `Warning24.gif` | yes |
-| Status: error | `Stop24.gif` | yes |
-| note under the buttons | `About24.gif` | yes |
-| required field | `required.gif` (8 x 11) | yes |
-| sorted column | `SortAscending16.gif` | yes |
-| sorted column, the other way | `SortDescending16.gif` | no |
-| pages of a list | `FirstOn.gif`, `PrevOn.gif`, `NextOn.gif`, `LastOn.gif` (16 x 16) | no |
-| copy, in a row | `Copy16.gif` | no |
-| add or remove a search row | `Add16T.gif`, `Subtract16T.gif`, in `/ccmadmin/images/` | no |
-| something is running | `wait.gif` | no |
-| arrow of a menu | `down-arrow.gif` (7 x 6) | yes |
-| ground of an open menu | `menuItemBg.gif`, repeated down the left side | yes |
-| ground of the toolbar | `toolbarGradient.gif`, repeated from left to right | yes |
-| header | `ciscoLogo12pxMargin.gif`, `HeaderBegLTR.gif`, `HeaderMidLTR.gif`, `HeaderEndLTR.gif` | yes |
-| band | `masthead.jpg`, in `/ccmadmin/images/` | yes |
-| browser's tab | `favicon.ico`, at CUCM's root | yes |
+| Action or use | File | Kept | In the kit |
+|---|---|---|---|
+| Save | `Save24.gif` | yes | `save` |
+| Delete | `Delete24.gif` | yes | `delete` |
+| Delete Selected | `RowDelete24.gif` | yes | `rowdelete` |
+| Add New | `New24.gif` | yes | `new` |
+| Copy | `Copy24.gif` | yes | `copy` |
+| Reset | `Reset24.gif` | yes | `reset` |
+| Restart | `Restart24.gif` | yes | `restart` |
+| Apply Config, Apply Config to Selected | `appconf24.gif` | yes | `apply` |
+| Select All | `RowSelectAll24.gif` | yes | `select` |
+| Clear All | `RowClearAll24.gif` | yes | `clear` |
+| Add Selected | `RowAdd24.gif` | no | |
+| Next | `Next24.gif`, the same picture as CUCM's `Forward24.gif` | yes | `next` |
+| Back | `Back24.gif` | yes | `back` |
+| Cancel | `Stop24.gif` | yes | `cancel` |
+| Start | `Play24.gif` | yes | `start` |
+| Refresh | `Refresh24.gif` | yes | `refresh` |
+| Close | `Close24.gif` | no | |
+| Submit | `Submit24.gif` | yes | `submit` |
+| Upload File | `Deploy24T.gif` | yes | `upload` |
+| Set to Default | `ResetFacDefaults24T.gif` | yes | `default` |
+| Help | `Help24.gif` | no | |
+| Status: information, and the results of Save and Delete | `Information24.gif` | yes | `info` |
+| Status: warning | `Warning24.gif` | yes | `warning` |
+| Status: error | `Stop24.gif` | yes | `error` |
+| note under the buttons | `About24.gif` | yes | |
+| required field | `required.gif` (8 x 11) | yes | |
+| sorted column | `SortAscending16.gif` | yes | |
+| sorted column, the other way | `SortDescending16.gif` | yes | |
+| pages of a list | `FirstOn.gif`, `PrevOn.gif`, `NextOn.gif`, `LastOn.gif` (16 x 16), always links, also on the first page and the last one | yes | |
+| copy, in a row | `Copy16.gif` | no | |
+| add or remove a search row | `Add16T.gif`, `Subtract16T.gif`, in `/ccmadmin/images/` | yes | |
+| something is running | `wait.gif` | yes | `running` |
+| arrow of a menu | `down-arrow.gif` (7 x 6) | yes | |
+| ground of an open menu | `menuItemBg.gif`, repeated down the left side | yes | |
+| ground of the toolbar | `toolbarGradient.gif`, repeated from left to right | yes | |
+| header | `ciscoLogo12pxMargin.gif`, `HeaderBegLTR.gif`, `HeaderMidLTR.gif`, `HeaderEndLTR.gif` | yes | |
+| band | `masthead.jpg`, in `/ccmadmin/images/` | yes | |
+| browser's tab | `favicon.ico`, at CUCM's root | yes | |
 
 - Some files are not 24 x 24 whatever their name says: `appconf24.gif` is 32 x 32, `Sync24.gif` 26 x 26,
   `Approve24.gif` 25 x 24. Set their size to 24 x 24.
@@ -611,89 +701,36 @@ otherwise. “Kept” means that Cisco Apps fetches the file today.
   accepted, up to 128 KB.
 - Cisco Apps keeps three more: `Unlock24.gif`, for Cisco PDM; `directory_number.gif` (in `/ccmadmin/images/`), for Cisco
   PDM and Cisco PRC; `ciscologo.gif` (at CUCM's root, on port 443), for the page shown while Cisco Apps is stopped.
-- The present applications list the images they use in `web/theme.py`, and a test compares this list with their pages.
 - CUCM gives the icon of Close to one of its Refresh buttons. Do not copy this: use `Refresh24.gif`.
 - Draw the same colors in CSS under each background: the page keeps its look when the image is missing.
-- The star has no word beside it. Without its image nothing is seen after the label, but the field's `required` still
-  says it to the browser and to screen readers.
-- For an action that CUCM does not have, take the nearest of CUCM's icons. Do not draw one.
+- The star has no word beside it. Without its image nothing is seen after the label, but the field's `aria-required`
+  still says it to screen readers.
+- For an action that CUCM does not have, take the nearest of CUCM's icons. Do not draw one. For a test (Test Connection,
+  Test Account), it is `ci-test`, the picture of an information.
 
 ## Names
 
-The first column is CUCM's name. The second one is what the present applications have today. The third one is the name
-to use from now on: the example has it already, for each part that it has. “The library's” means that the name is in
-Cisco Apps' common templates: an application styles it as it is there.
+The kit uses CUCM's names. They are here for whoever changes it, or writes a template of their own.
 
-| CUCM's name | The present applications | From now on |
-|---|---|---|
-| **Frame** | | |
-| `#mainbody`, `layout` | `app` | `#mainbody`, `layout` on `body` |
-| `#topnavbar` | `topnav` | `#topnavbar` |
-| `content` | `content` | the same, on `main` |
-| `#contentautoscroll`, `content-auto-scroll` | none: `content` itself scrolls | CUCM's, on a `div` in `main`: the only part that scrolls |
-| `#navskip` | `#navskip`, on `main` | `#navskip`, on an empty link at the start of `#contentautoscroll` |
-| `menubar` | `menubar` | the same |
-| `#udm`, `udm` | `udm` | `#udm`, `udm` |
-| `navButton` | `navbutton` | `navButton` |
-| `udmA` (arrow) | `udm-arrow` | `udmA` |
-| `titlebar`, `titlebar-title` | `titlebar`, its `h2` | `titlebar`, `titlebar-title` |
-| `titlebar-jumpmenu` (a cell), `content-jumpmenu` | `jumpmenu` | `content-jumpmenu`, on the form |
-| `label` (“Related Links:”), `#menu1` | the `label`, `#related` | `label`, `#menu1` |
-| `toolbar` | `toolbar` | the same |
-| `toolbarCell`, `toolbarLink` | `tb-item` | `toolbarLink`, on the button or the link |
-| `toolbarIcon` | `ci24`, with `ci-save`, `ci-new`... | `toolbarIcon`, with our `ci-save`, `ci-new`... for the image |
-| **Header** | | |
-| `header` | `cuesheader`, `hdr-beg`, `hdr-mid`, `hdr-end` | the library's |
-| `#cuesHeaderLogoImage` | `hdr-logo` | the library's |
-| `cuesHeaderTitleLogo`, `cuesHeaderTitleLogoSubtitle` | `hdr-title`, `hdr-subtitle` | the library's |
-| `cuesHeaderNavArea`, `#navJump`, `#appNav` | `hdr-nav`, `hdr-jump`, `#appNav` | the library's |
-| `cuesHeaderText`, `cuesHeaderTextBold`, `cuesHeaderLink` | `hdr-user`, its `b`, `hdr-link` | the library's |
-| **Forms** | | |
-| none (Status box) | `status`, `status-lines`, `status-icon` | none; its icon has our `ci-info`, `ci-warning` or `ci-error` |
-| `content-form` | `form` for fields, `facts` for values | `content-form` for both |
-| `content-form-stripe-dark`, `content-form-stripe-light` | none | CUCM's |
-| `content-form-button` | `cuesbutton` | `content-form-button`, in a field's row |
-| `content-buttonbar` | `buttonbar` | `content-buttonbar` |
-| `cuesButton` | `cuesbutton` for a link, `formbutton` for a button | `cuesButton` for both |
-| none (image of the star) | `ci-required` | ours |
-| none (note under the buttons) | `required-note` | a `content-form` under the buttons, its icon with our `ci-about` |
-| `span-hidden` | `visually-hidden` | `span-hidden` |
-| `content-grid`, `content-grid-stripe-dark`, `-light` | `grid grid-boxed` | `content-grid`, for a table inside a form |
-| **Lists** | | |
-| `cuesTableTitleBg` | `tabletitle` | `cuesTableTitleBg` |
-| `cuesTableTitle`, `cuesTableTitleItem` | `tt-title`, `tt-item` | CUCM's |
-| `cuesTableTitleButtonRow`, `#rowsPerPageControl` | `tt-rows`, `#rows` | CUCM's |
-| `cuesTableFilterArea` | `filterarea` | `cuesTableFilterArea` |
-| `#searchField0`, `#searchLimit0`, `#searchString0` | `#field`; the others have no id | CUCM's |
-| `cuesTableBg` | `grid` | `cuesTableBg` |
-| `cuesToolbarLink` (link of a heading) | none | `cuesToolbarLink` |
-| `cuesTableColumnHeaderSorted` | `sorted`, with `sort-asc` or `sort-desc` | `cuesTableColumnHeaderSorted` |
-| `cuesTableRowEven`, `cuesTableRowOdd` | `row-even`, `row-odd` | CUCM's |
-| `#message` (no row) | `noresult` | `#message` |
-| `cuesTextLink` (link in a row) | none | `cuesTextLink` |
-| `cuesTableButtonArea` | `buttonbar` under the list | `cuesTableButtonArea` |
-| `content-pageflipper-button`, `#GoButton`, `#pageNumber` | `pager` | CUCM's |
-| **Band, time-out box** | | |
-| `cuesLoginProductName` | `band-product`, `home-product` | `cuesLoginProductName` |
-| `cuesLoginVersionInfo` | `home-fact` | `cuesLoginVersionInfo` |
-| `cuesLoginField`, `cuesLoginButton` | `band-fields`, `login-button` | CUCM's; Cisco Apps' login page only |
-| none (band, picture, stripes) | `homeband`, `band-picture`, `band-stripe-a`, `band-stripe-b` | ours |
-| `timeoutWarningDialog` | `timeoutWarningDialog` | the same |
-| `timeoutWarningDialog-header`, `timeoutWarningDialog-body` | `header`, `body`, inside the box | the library's |
+| Where | Ids and classes |
+|---|---|
+| frame | `#mainbody` `layout` on `body`, `#topnavbar`, `content`, `#contentautoscroll` `content-auto-scroll`, `#navskip` |
+| header | `header`, `#cuesHeaderLogoImage`, `cuesHeaderTitleLogo`, `cuesHeaderTitleLogoSubtitle`, `cuesHeaderNavArea`, `#skipToContent`, `#navJump`, `#appNav` `cuesHeaderNavLink`, `cuesHeaderText`, `cuesHeaderTextBold`, `cuesHeaderLink` |
+| menus | `menubar`, `#udm` `udm`, `navButton`, `udmA` (the arrow), `udmR` (the open menu) |
+| bars | `titlebar`, `titlebar-title`, `content-jumpmenu`, `label`, `#menu1`, `toolbar`, `toolbarLink`, `toolbarIcon` |
+| forms | `content-form`, `content-form-stripe-dark`, `content-form-stripe-light`, `content-form-button`, `content-buttonbar`, `cuesButton`, `content-grid`, `content-grid-stripe-dark`, `content-grid-stripe-light`, `span-hidden` |
+| lists | `cuesTableTitleBg`, `cuesTableTitleButtonRow`, `cuesTableTitle`, `cuesTableTitleItem`, `#rowsPerPageControl`, `cuesTableFilterArea`, `#cuesTableFilter`, `#filterRow0`, `#searchField0`, `#searchLimit0`, `#searchString0`, `cuesTableBg`, `cuesToolbarLink`, `#sortId`, `cuesTableColumnHeaderSorted`, `cuesTableRowEven`, `cuesTableRowOdd`, `cuesTextLink`, `#message`, `cuesTableButtonArea`, `content-pageflipper-button`, `#GoButton`, `#pageNumber` |
+| band | `cuesLoginProductName`, `cuesLoginVersionInfo`, `cuesLoginField`, `cuesLoginButton` |
+| boxes | `timeoutWarningDialog`, `timeoutWarningDialog-header`, `timeoutWarningDialog-body`, `#timeoutDialog_title`, `#timeoutDialog_body`, `#continue-button`, `#user-status-box` (“Loading, please wait.”) |
 
 - Write CUCM's names with their capitals: `cuesButton`, not `cuesbutton`.
-- What CUCM does not have keeps our name: `problems` (mistakes under a field), `note`, `check`, `help-...` (the window
-  of the online help), `home-...` (the texts of the About page).
-- The `id` of a field is the name of the field, as today. CUCM writes it in capitals; nothing depends on it.
+- What CUCM does not have keeps our name: `ci-...` (the images), `problems` (mistakes under a field), `log`, `fixed`,
+  `homeband`, `band-...`, `home-...` (the band and the texts of the About page), `help-...` (the window of the online
+  help).
+- The `id` of a field is the name of the field. CUCM writes it in capitals; nothing depends on it.
 - Do not take a name because CUCM's sheet has it. No page uses `cuesStatusBox...`, `cuesGroupBox...`, `cuesTab...`,
   `cuesError...`, `cuesLayout...`, `cuesBreadcrumb...`, `cuesDrawer...`, nor `cuesToolbar...` except
   `cuesToolbarLink`.
-
-How to change the names of an application:
-
-1. Change a name in the style sheet, in the templates and in the tests at the same time.
-2. Never leave two names for the same thing in one application.
-3. Leave the names of the library's templates: they change in Cisco Apps, for all the applications.
 
 ## What stays ours
 
@@ -715,102 +752,43 @@ These differences are wanted. Do not “correct” them.
 | the page adapts under 900 px: the bars are stacked and the whole page scrolls | the same page at every width | a page can be read on a tablet or a phone |
 | Tab opens a menu, without a script | Tab opens nothing | the menus can be used with the keyboard alone |
 | Logout is a form with a key | a link | another site cannot log the administrator out |
-| icons are backgrounds, not `img` | `img` | a missing icon leaves no broken picture: its word is enough |
+| the icon beside a word is a background, not an `img` | `img` | a missing icon leaves no broken picture: its word is enough. The arrows of the pages, + and -, which have no word, are `img` with their text |
 
 ## What our pages do not do yet
 
-This is the state of the present applications, the most visible first. No date is given for any of it. A new page should
-not add to this list.
-
-The example has only what comes from the library, and what needs a script: the person's name in the header, the plain
-text of a refused address, no arrows and no Esc in the menus, no “Loading, please wait.” It has no access keys either.
-
-### What everybody sees
-
-“All with lists” means Cisco Apps, CLM, PDM, PRC and STM. Cisco UMB has no list and no page with fields yet.
-
-| Today | Where | CUCM |
-|---|---|---|
-| A refused login is said under the band, in a box “Status” | Cisco Apps | above the band, in a box “Logon Status” |
-| After a search, the Status box does not say how many were found | Cisco Apps, CLM, PRC, STM | “{0} records found” |
-| No check boxes on the rows, no Select All, Clear All, Delete Selected, no Copy | all with lists; only Cisco PDM's Directory Sync Jobs has check boxes and Select All | on nearly every list |
-| The pages of a long list are four buttons with words, on a line of their own; no page number to type | all with lists | arrows and a page number, in the bottom row |
-| Refresh and Apply Config have an arrow that we drew | Cisco CLM, PDM, PRC, STM | `Refresh24.gif`, `appconf24.gif` |
-| Next is the icon of Back, turned over | Cisco CLM, PDM, STM | `Next24.gif`, which Cisco Apps keeps already |
-| The arrow of a descending sort is the other one, turned over | all with lists | `SortDescending16.gif` |
-| All the settings of a page are in one group: 13 for the SIP Settings of Cisco STM | Cisco Apps, CLM, PDM, PRC, STM | one group per subject |
-| The default value is in a line under the field, with a box “Revert to the Default Value” | Cisco Apps, CLM, PDM, PRC, STM | a column “Suggested Value”, a button “Set to Default” |
-| A note under nearly every field | Cisco Apps, CLM, PDM, PRC, STM | in the online help |
-| The labels of values are bold, with a colon | Cisco Apps, CLM, PDM, PRC, STM | not bold, no colon |
-| A yes or no is a drop-down “Yes” / “No” | Cisco CLM, PDM, STM | a check box |
-| A password is typed once | Cisco Apps, CLM, PDM, PRC, STM | a second field, “Confirm Password” |
-| A mistake in a field is said in our own words, for example “This field is required.” in Cisco CLM and STM | Cisco Apps, CLM, PDM, PRC, STM | the words of [Texts](#mistakes-in-a-field) |
-| “Add New” is not at the bottom of a record's page | Cisco CLM, STM | at the bottom too |
-| The question before Delete does not end with “This action cannot be undone. Continue?” | Cisco CLM, PDM, STM | always |
-| A button that cannot be used now is gray | Cisco CLM, during a run | absent |
-| “Back To Find/List” is also in the toolbar | Cisco PRC, page of a phone | in Related Links only |
-| Installation: Install before Cancel, no toolbar on the second page, “Finish” at the end, the whole page loaded again every 5 seconds | Cisco Apps | Cancel first, a toolbar on each step, “Install Another”, the log alone changes |
-| The header shows the person's name | all (the library) | the user ID |
-| “Nothing changed.” | Cisco Apps, CLM, PDM, PRC, STM | “No changes were specified” |
-| A login refused or ended is said in other words than CUCM's | Cisco Apps | the words of [Texts](#titles-buttons-and-other-words) |
-| A refused address or a wrong one gives a line of plain text | all (the library) | a page with the header, a heading, a sentence, a link |
-
-### How they behave
-
-| Today | Where | CUCM |
-|---|---|---|
-| A menu opens and closes at once: the mouse that leaves it for an instant loses it | all | 200 ms and 500 ms |
-| No arrows and no Esc in the menus; a menu's title does not say that it is a button | all | both; `role="button"` |
-| After a refused form, the cursor is not on the field to correct; on a settings page it is always on the first one | all with forms | on the field |
-| The kind of a message is told by its icon only: nothing for a screen reader | all | “Error Message”... |
-| The names of the groups are not headings | all | a heading of level 3, on most pages |
-| “Rows per Page” needs its “Go”; there is one search row | all with lists | at once; up to 10 rows |
-| No “Loading, please wait.” | all | on every page |
-| No access keys | all | 1, 2 and M |
-| No “Dependency Records” | all | for most records |
-
-### How they are made
-
-- Each application has its own copy of the style sheet, of 610 to 730 lines. Most of it is the same, but a correction
-  must be made in each one. Most of its names are ours, not CUCM's, and the same color is written in many places.
-- The layout, the lists, the fields and the Status box are copies too. Only the header, the time-out box and the
-  security of the pages are in the library.
-- The buttons of the toolbar and those of the bottom are written separately in many pages. This is how “Add New” is
-  missing at the bottom of some.
-- The names inside the library's header and time-out box are ours.
-- Several of CUCM's icons are not fetched by Cisco Apps: see the “no” in [Icons](#icons).
+| Today | CUCM |
+|---|---|
+| no “Dependency Records” in Related Links; a page says it in a group, or in the question before Delete | for most records |
+| no sub-menu | some entries open a second menu |
+| no “Advanced” on a page of parameters | rare parameters are hidden until it is pressed |
+| the window of the online help has a look of ours | not known: it was not compared |
 
 ## Checklist
 
+The kit does what a list or a form needs. These are the choices that stay yours.
+
 Every page:
 
-- [ ] The frame of the example's `base.html`, with its ids; the title in the title bar and in the browser's tab.
-- [ ] The Status box first; “Status: Ready” when there is nothing else to say; its icon has its words.
-- [ ] The buttons in CUCM's order, with CUCM's words and icons, in the toolbar and at the bottom, from one list.
-- [ ] No button that cannot be used; no toolbar when there is no button.
-- [ ] CUCM's names for classes and ids; no color, no size, no style and no script in the template.
-- [ ] Each color once in the style sheet; no rule copied from Cisco's.
-- [ ] If the application has an online help: a topic for the page, opened by **Help > This Page**.
+- [ ] The right kind of page, with CUCM's title for it.
+- [ ] The buttons in CUCM's order, with CUCM's words and icons. No button that cannot be used.
+- [ ] A topic for the page in the online help, opened by **Help > This Page**.
+- [ ] No template of your own if data can say it; in a template of your own, CUCM's names, no color, no size, no style
+      and no script.
 - [ ] The page can be used without the images, without scripts, in a narrow window, and with the keyboard alone.
 - [ ] Beside the same kind of page of a real CUCM, in a window of the same size, the parts are at the same places.
 
 A list:
 
-- [ ] Title `Find and List <Objects>`; title row, search area, rows, bottom row. No search area on a short list.
-- [ ] The six conditions; Find; Clear Filter; the number of records found after a search.
-- [ ] The first row is the darker one; the name is a link; every column that can be sorted is a link.
-- [ ] The pages are shown only when there are several.
+- [ ] Title `Find and List <Objects>`. No search on a list that is always short.
+- [ ] The name is a link to the record. A column that cannot be sorted says so (`Column(..., sort=False)`).
+- [ ] Check boxes only on records that this page may delete.
 
 A configuration or a settings page:
 
 - [ ] Title `<Object> Configuration`; for an object that has a list, “Back To Find/List” first in Related Links.
-- [ ] One group per subject, its legend a heading; labels without a colon; the star and its note for the required
-      fields.
+- [ ] One group per subject; labels without a colon.
 - [ ] A new record shows Save alone.
-- [ ] The hidden fields of a form: `csrf`, `form` (serves once), and `digest` (the record as it was shown), which the
-      example does not have: in Cisco STM, `revision` of `web/entry.py` makes it.
-- [ ] A refused form comes back as it was typed, without the passwords, with each mistake under its field and the cursor
-      on the first one.
+- [ ] `digest`, the record as it was shown: a save over a newer one is refused.
 - [ ] What a change restarts or cuts is said before Save.
 
 Actions and messages:

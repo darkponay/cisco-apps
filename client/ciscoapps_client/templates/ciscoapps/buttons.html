@@ -1,0 +1,71 @@
+{#- A button (pages.Button), for the toolbar (`icon`), the bottom of a page or a field's row. Imported with the page's
+    context. -#}
+{% macro address(to) %}{{ to if to.startswith("https://") else base ~ to }}{% endmacro %}
+
+{% macro draw(b, look="cuesButton", icon=false) -%}
+{%- set inside %}{% if icon %}<span class="toolbarIcon ci-{{ b.icon }}"></span>{% endif %}{{ b.word }}{% endset -%}
+{%- set more %}{% if b.do %} data-do="{{ b.do }}"{% endif %}{% if b.file %} data-file{% endif %}{% endset -%}
+{%- if b.action -%}
+<button type="submit" form="{{ b.form }}" name="action" value="{{ b.action }}" class="{{ look }}"{{ more }}>{{ inside }}</button>
+{%- elif b.post -%}
+<button type="submit" form="{{ b.own_form }}" class="{{ look }}"{{ more }}>{{ inside }}</button>
+{%- else -%}
+<a href="{{ address(b.to) }}"{% if b.window %} target="{{ b.window }}"{% endif %} class="{{ look }}"{{ more }}>{{ inside }}</a>
+{%- endif -%}
+{%- endmacro %}
+
+{#- The hidden fields of every form that is posted. Without a session there is no token (the set-up's first page). #}
+{% macro tokens(hidden={}) %}
+{%- if holder %}
+<input type="hidden" name="csrf" value="{{ holder.csrf }}">
+<input type="hidden" name="form" value="{{ form_token() }}">
+{%- endif %}
+{%- for name, value in hidden.items() %}
+{%- for one in (value if value is iterable and value is not string else [value]) %}
+<input type="hidden" name="{{ name }}" value="{{ one }}">
+{%- endfor %}
+{%- endfor %}
+{%- endmacro %}
+
+{#- The page's form: its fields name it, wherever they are. method="get": a choice that changes nothing, kept in the address. #}
+{% macro page_form(save, hidden={}, digest="", upload=false, method="post") %}
+<form method="{{ method }}" action="{{ base }}{{ save }}" id="pageform" autocomplete="off"{% if upload %} enctype="multipart/form-data"{% endif %}>
+{%- if method == "post" %}{{ tokens(hidden) }}{% endif %}
+{%- if digest %}
+<input type="hidden" name="digest" value="{{ digest }}">
+{%- endif %}
+</form>
+{%- endmacro %}
+
+{#- The forms of the buttons that have their own (Button.post): page.html draws those of the page's buttons and of its groups. #}
+{% macro own_forms(buttons) %}
+{%- for b in buttons if b.post %}
+<form method="post" action="{{ base }}{{ b.post }}" id="{{ b.own_form }}">{{ tokens(b.hidden) }}
+</form>
+{%- endfor %}
+{%- endmacro %}
+
+{#- The bottom of a page: the same buttons, then the notes, each after the icon of a note. #}
+{% macro bottom(buttons, required, notes) %}
+{%- set shown = buttons|selectattr("bottom")|list %}
+{%- if shown or required or notes %}
+<fieldset class="content-buttonbar">
+  {%- for b in shown %}
+  {{ draw(b) }}
+  {%- endfor %}
+  {%- if required or notes %}
+  <table class="content-form" role="presentation">
+    {%- if required %}
+    <tr>
+      <td><span class="ci-about" role="img" aria-label="Informational Message"></span></td>
+      <td><span class="ci-required"></span> - indicates required item.</td>
+    </tr>
+    {%- endif %}
+    {%- for note in notes %}
+    <tr><td><span class="ci-about" role="img" aria-label="Informational Message"></span></td><td>{{ note }}</td></tr>
+    {%- endfor %}
+  </table>
+  {%- endif %}
+</fieldset>
+{%- endif %}
+{%- endmacro %}

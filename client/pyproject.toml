@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cisco-apps-client"
-version = "1.2.0"
+version = "1.3.0"
 description = "For the applications of a cisco-apps host: its common login, header and menu, and the CUCM settings they share"
 requires-python = ">=3.11"
 dependencies = ["httpx>=0.28,<1"]
@@ -17,4 +17,4 @@ web = ["starlette>=1.10,<2", "jinja2>=3.1.6"]
 packages = ["ciscoapps_client"]
 
 [tool.setuptools.package-data]
-ciscoapps_client = ["templates/ciscoapps/*.html", "static/*.js"]
+ciscoapps_client = ["templates/ciscoapps/*.html", "static/*.js", "static/*.css"]

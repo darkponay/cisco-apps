@@ -134,13 +134,14 @@ installs, step by step: [reference](reference.md#what-the-installer-does).
    [give the server its own](#the-certificate-of-this-server). Accept it for now. "Cisco Apps Setup" opens.
 2. **Code**: type the setup code, then **Next**. (Its hour is over? `sudo -u cisco-apps cisco-apps setup-code`, on the
    server, prints a new one.)
-3. **CUCM**: fill in "CUCM Publisher" (its name as in its certificate), "AXL Account" and "Password". Leave "AXL
-   Version" at 15.0 for CUCM 15.
+3. **CUCM**: fill in "CUCM Publisher" (its name as in its certificate), "AXL Account" and "AXL Account Password". Type
+   the password twice, the second time in "Confirm AXL Account Password". Leave "AXL Version" at 15.0 for CUCM 15.
 4. Click **Use the Certificate Presented by CUCM**.
 
    - The page says that the system's authorities already trust it: the field stays empty. This is right, change nothing.
-   - The certificate is put in "CUCM Certificate": compare the SHA-256 of its first line with the "tomcat" certificate
-     in **Cisco Unified OS Administration > Security > Certificate Management**. Go on only if they are identical.
+   - The certificate is put in "CUCM Certificate", and a list below shows it: compare the SHA-256 of the first line with
+     the "tomcat" certificate in **Cisco Unified OS Administration > Security > Certificate Management**. Go on only if
+     they are identical.
 
    ([CUCM's certificate](use.md#cucms-certificate) says more.)
 5. Click **Test Connection**. The page must say "Connection to CUCM successful". Then **Next**.
@@ -148,7 +149,9 @@ installs, step by step: [reference](reference.md#what-the-installer-does).
    "Administrator Accounts" if you need to. Click **Read from CUCM**: the page lists who will be able to log in. Check
    that you are in the list, then **Next**.
 7. **Finish**: read the summary, then click **Finish**. "Setup Complete" is shown. Nothing was saved before this.
-8. Click **log in**, and log in with your CUCM account. "Cisco Apps Administration" opens.
+8. Click **Log In**, and log in with your CUCM account. "Cisco Apps Administration" opens.
+
+**Back** opens the step before, and what you did stays. **Cancel** ends the setup: nothing is saved.
 
 Then set the time zone of the pages, if it is not the server's: **System > General Settings**.
 

@@ -4,11 +4,14 @@ This guide is for a developer who knows a little Python, and nothing of Cisco Ap
 in the **Navigation** menu of a server, beside the others.
 
 You do not start from nothing. [example](example/) is a small application that is complete: Cisco Hello. It has one page
-with a form, a database, a login, an installer and its tests. You copy it, give it your name, and change it step by
-step.
+with a form, an online help, a database, a login, an installer and its tests. You copy it, give it your name, and change
+it step by step.
+
+You do not draw the pages either. You say what is in a page: a title, buttons, fields. Cisco Apps' library draws it, as
+CUCM's own pages.
 
 Two other documents go further. [contract.md](contract.md) has every rule, name and message. [pages.md](pages.md) says
-how a page must look: as CUCM's own pages. The pages of the example are the model of it.
+how the pages are made, and which words they use.
 
 In this guide, your application is `cisco-xyz`, its full name is Cisco XYZ, and the server is `svc.example.net`.
 
@@ -60,9 +63,10 @@ Who does what:
 |---|---|
 | The server: Debian's packages, Apache and its two sites | Its two Apache files |
 | The login page, the administrators, the sessions | One call at the start of each page |
-| The header, **Navigation**, **Logout**, the inactivity box | Its menus, its pages, its style sheet |
+| The header, **Navigation**, **Logout**, the inactivity box | Nothing |
+| The look of the pages and how they work: menus, forms, lists, questions, online help | What is in them: titles, buttons, fields, rows, words |
 | The settings of CUCM and the time zone, entered once | Its own settings, on its own pages |
-| CUCM's images (logo, icons) | Their names in its pages |
+| CUCM's images (logo, icons) | Nothing: the library's pages use them |
 | The installation from a link, the copy before an upgrade, the way back | `deploy/install.sh`, which puts the files in place |
 
 **Cisco Apps does not change** when you add an application. It finds yours by its files, and all their names come from
@@ -83,8 +87,8 @@ one name, `cisco-xyz`.
   stop Apache, and every application with it. You need to be root there, and an account that can log in to the pages.
 - **A GitHub account**, to publish.
 
-You need some HTML, to write a form. You do not need to know Apache, nor systemd, which starts the services of the
-server: their files are written already.
+You need very little HTML, for the texts of the online help. You do not need to know Apache, nor systemd, which starts
+the services of the server: their files are written already.
 
 ## The files
 
@@ -119,21 +123,18 @@ cisco-hello/
       store.py                        usual     the database
       web/
         __init__.py                   usual     the same, for the pages
-        views.py                      usual     the pages: who may see them, what a form does
-        static/
-          cisco-hello.css             usual     the look of CUCM's pages: their colors, sizes and icons
+        views.py                      usual     the pages: who may see them, what they show, what a form does
         templates/
-          about.html                  usual     the page after the login
-          base.html                   usual     what every page has: header, menus, title, toolbar, Status box
-          greeting.html               optional  the page with a form: put yours in its place
+          help/
+            greeting.html             optional  the online help of the page with a form: write yours in its place
+            troubleshooting.html      usual     the online help: the messages, and what to do
   tests/
     show_pages.py                     optional  shows the pages on your computer, without a server
     test_files.py                     usual     tests the settings, the database, the commands
     test_pages.py                     usual     tests the pages
 ```
 
-Each file explains itself: its comments say why each part is there. The example has no online help. The
-[models](#where-to-look) have one.
+Each file explains itself: its comments say why each part is there.
 
 Four of these files tell others about your application. There is nothing else to declare.
 
@@ -141,7 +142,7 @@ Four of these files tell others about your application. There is nothing else to
 |---|---|---|
 | [pyproject.toml](example/pyproject.toml) | Cisco Apps | `name` and `version`, **before** the installation: the page shows them after **Next** |
 | | pip | Everything else, during the installation |
-| [deploy/install.sh](example/deploy/install.sh) | Cisco Apps | The line `CISCO_APPS_LEVEL=7`, **before** the installation |
+| [deploy/install.sh](example/deploy/install.sh) | Cisco Apps | The line `CISCO_APPS_LEVEL=8`, **before** the installation |
 | | bash, as root | All of it, during the installation |
 | [deploy/cisco-apps/cisco-hello.toml](example/deploy/cisco-apps/cisco-hello.toml) | Cisco Apps | `name`, **before** the installation |
 | | Cisco Apps | All of its copy in `/etc/cisco-apps.d/`, all the time: the menu, the login page, the right to use the login |
@@ -195,8 +196,8 @@ python tests/show_pages.py        # then open http://127.0.0.1:8089/ui/about
 All the tests must pass. A warning about `httpx` is normal.
 
 Somebody is logged in already on these pages, and CUCM's images are missing. Both are normal. **Navigation** does not
-name your application there: it shows a fixed list. A change of a template is seen when you load the page again. After a
-change of the Python code or of the style sheet, stop the pages with Ctrl+C, and start them again.
+name your application there: it shows a fixed list. A change of a text of the online help is seen when you load the page
+again. After a change of the Python code, stop the pages with Ctrl+C, and start them again.
 
 Then make it a git repository, and keep this first state:
 
@@ -230,16 +231,20 @@ A page is made of four things. Take the page **Greeting** as the model:
 | What | Where | In the example |
 |---|---|---|
 | Its address | `routes()` in `web/views.py` | `Route("/ui/greeting", self.greeting)` |
-| Its code | a method of `Views`, in the same file | `greeting` |
-| Its HTML | a file of `web/templates/` | `greeting.html` |
-| Its line in the menus | `web/templates/base.html` | **System > Greeting** |
+| Its code: what it shows | a method of `Views`, in the same file | `greeting`, with `_greeting_page` |
+| Its line in the menus | `menus()`, in the same file | `Entry("Greeting", "/greeting")` |
+| Its online help | a line of `help` in the same file, and a file of `web/templates/help/` | `Topic("greeting", "Greeting Configuration")`, `greeting.html` |
 
-The code uses Starlette, a small library for web pages. The templates use Jinja2: `{{ text }}` writes a value,
-`{% if error %}` and `{% for ... %}` are conditions and loops. To begin, what you see in the example is enough.
+There is no HTML in this list, but for the texts of the online help. `self.page(...)` draws the page from what you give
+it: this is the *kit*, a part of Cisco Apps' library. What it can draw, and how to ask for it:
+[The kit](pages.md#the-kit).
 
-The addresses begin with `/ui/` in `routes()`. The browser sees `/xyz/` in its place: Apache translates. **Write neither
-of them in a link**, but `{{ base }}/greeting` in a template, and `self._redirect("/greeting")` in the code. A link with
-`/ui/` works on your computer, and not on the server.
+The code uses Starlette, a small library for web pages. To begin, what you see in the example is enough.
+
+The addresses begin with `/ui/` in `routes()`. The browser sees `/xyz/` in its place: Apache translates. **Everywhere
+else, write neither of them**, but `/greeting` alone: in `menus()`, in a button, in `self._redirect("/greeting")`. The
+library puts the right address before it. The texts of the online help are templates of Jinja2, where `{{ ... }}`
+writes a value: write `{{ base }}/greeting` there. A link with `/ui/` works on your computer, and not on the server.
 
 You do not need the greeting any more once you have a page of your own: `git grep -il greeting` names the files that
 speak of it.
@@ -253,77 +258,79 @@ if refused is not None:
 ```
 
 **Never leave them out**: without them, everybody can open the page. `session.userid` is then the user ID in CUCM, and
-`session.display_name` the name to show.
+`session.display_name` the person's name.
 
 What reads or writes the database goes in `await asyncio.to_thread(...)`, as in the example. Else all the other pages
 wait for it.
 
+#### A form
+
+A field is described once, in a `Field`: its label, its kind, its limits, and what the online help says of it.
+`GREETING` is one. The page, the check of what was typed and the online help are all made from it. The kinds of fields
+are in [forms.py](../../client/ciscoapps_client/forms.py).
+
 A page that changes something is a form. `save_greeting` shows the five things to do, in this order:
 
 1. ask `_guard` with `post=True`: a form sent from another site is refused;
-2. check the token `csrf` with `session.check_csrf(...)`. It is a secret word that Cisco Apps gives to each session: it
-   proves that the form comes from your page. `_guard` does not check it for you;
-3. check the token `form` with `session.use_form(...)`: a second click does nothing;
-4. check each value. When one is wrong, show the form again, with what was typed and the reason;
+2. read the form with `self.read_form(...)`. It checks two hidden fields that the library puts in each form. By the
+   first one, `csrf`, it knows that the form comes from a page of this session. The second one, `form`, works once: a
+   second click does nothing. **Never read a form in another way**: `_guard` does not check these fields for you;
+3. check the values with `forms.read([...], form)`, and refuse a form that is not complete (`typed.absent`);
+4. when a value is wrong, show the page again, with what was typed and the reason;
 5. save, then send the browser to the page to show. A reload then sends nothing twice. What you put in `session.flash`
    is in the Status box of that page.
 
-Your template needs both tokens in hidden fields. Copy them from `greeting.html`.
+To add a field, write its `Field`, then name it in five places: in the group of `_greeting_page`, in `forms.read(...)`,
+in the page that is shown again, in `forms.refused(...)`, and in the online help (`help_context` and `greeting.html`).
 
-`request.form(...)` limits what a form may hold. **`max_fields=4` counts every field**, the two tokens and the button
-too. Raise it with each field you add: else the answer is `Too many fields. Maximum number of fields is 4.`
+A form may have 300 fields: the hidden ones and the button count too. With more, the answer is
+`Too many fields. Maximum number of fields is 300.` It may have 256 KB, and the route of the example takes only 16 KB:
+its `max_body_size`. Raise it for a longer form.
 
-**Keep the structure of the templates, with their ids and their class names.** They are CUCM's, and the style sheet goes
-by them. In a page of your own:
+The buttons are a list, `buttons=[SAVE]`: they are drawn in the toolbar and again at the end of the page. `SAVE`,
+`add_new(...)`, `delete(...)` and `cancel(...)` are ready, in `ciscoapps_client.pages`. Another one is
+`Button("Reset", "reset", action="reset")`: its word, the name of its icon, and what the form then sends as `action`.
+The icons that you may use: [Icons](pages.md#icons).
 
-- `title` is its title, in the title bar and in the browser's tab;
-- `{% set buttons = [("Save", "save")] %}` names its buttons, once. They are drawn in the toolbar and again at the end
-  of the form. `"save"` is what the form sends as `action`. It also gives the icon: the class `ci-save` of the style
-  sheet. For another button, add such a class, with one of [CUCM's icons](pages.md#icons);
-- the fields are in groups: a `fieldset`, its `legend`, a table `content-form` with a row for each field;
-- a required field has the star, `ci-required`, and the page ends with the note “- indicates required item.”
+#### The words, and what the kit does not have
 
-Three things are forbidden in the HTML: a script, a style, and anything from another site. The browser blocks them,
-without a message on the page. Put the style in the style sheet, and a script in a file that `set_up_common(...,
-scripts=...)` names: see [The library](contract.md#the-library).
+The words of a page are CUCM's: its titles, its buttons, its messages. `ciscoapps_client.texts` has the messages, and
+[pages.md](pages.md) says which page takes which words. It ends with a [checklist](pages.md#checklist).
 
-How a page must look, and its words: [pages.md](pages.md), with a [checklist](pages.md#checklist). Other kinds of pages,
-as a long run with its progress, are in the present applications: see [Where to look](#where-to-look).
+A page that the kit cannot draw has a template of your own: see [A page](pages.md#a-page). Three things are forbidden in
+it: a script, a style, and anything from another site. The browser blocks them, without a message on the page. Your
+rules go in a style sheet, given to `set_up_pages(..., sheet=...)`. A script goes in a file, and its path in
+`set_up_common(..., scripts=...)`: see [The library](contract.md#the-library).
+
+Other kinds of pages, as a long run with its progress, are in the present applications: see
+[Where to look](#where-to-look).
 
 #### A list, and a page for each object
 
 Most applications keep objects: trunks, phones, rooms. CUCM has a list of them, a page for each one, and a question
-before Delete. The example has none of the three. Cisco STM has them for its trunks: clone
-`https://github.com/darkponay/cisco-stm` beside your folder, and take this from its `src/ciscostm/`:
+before Delete. The kit draws the three, and the example has none of them. Cisco STM has them for its trunks: read
+`src/ciscostm/web/trunks.py` of `https://github.com/darkponay/cisco-stm`, with this table beside it:
 
-| Take | What it is |
+| You need | The kit has |
 |---|---|
-| `web/findlist.py` | The search, the sort and the pages of any list. It needs `clean_text`, of `clean.py`: copy this function too, and correct the line that imports it |
-| `web/templates/_findlist.html` | The title row, the search, the headings and the pages, as a template draws them |
-| `web/templates/trunks.html`, and `trunks_list` in `web/trunks.py` | The list itself: the model of yours |
-| `web/templates/confirm.html` | The question before Delete |
-| The block `related` of `web/templates/entry.html`, and `go` in `web/views.py` | Related Links, on the page of an object: “Back To Find/List”, and what its **Go** does |
-| In `web/static/cisco-stm.css`: the part “Find and List”, `.sort-asc`, `.sort-desc`, `.cuesbutton` | Their look. Put the colors at the top of your style sheet, with the others |
+| The list, with its search, its sort and its pages | `lists.listing(...)`, then the page `ciscoapps/findlist.html` |
+| The page of an object, and of a new one | The page `ciscoapps/form.html`, as for the greeting. `new=True` for a new one |
+| The question before Delete | `self.question(...)` |
+| The page of an object that does not exist any more | `self.missing(...)` |
+| “Back To Find/List”, in Related Links | `related=[("rooms", "Back To Find/List")]`, and the method `targets`: the page that each name opens |
 
-These files are older than the example. Change their class names: see [Names](pages.md#names). Where they fill a block
-`toolbar`, name your `buttons` instead. Where they give `flash` to the Status box, give `messages`.
-
-For the page of one object, begin with `greeting.html`. If your objects are rooms:
+If your objects are rooms:
 
 1. **The addresses** are `/ui/rooms` for the list, `/ui/rooms/new`, `/ui/rooms/{id:int}`, then `/ui/rooms/{id:int}/save`
    and `/ui/rooms/{id:int}/delete`. The code finds the number in `request.path_params["id"]`. The last address has two
    routes: the one of the question, then, with `methods=["POST"]`, the one that deletes.
-2. **The buttons** are `[("Save", "save"), ("Delete", "delete"), ("Add New", "new")]`, and Save alone for a new room.
-   They all send the same form: `form.get("action")` says which one was clicked. For Delete, send the browser to the
-   question. Write `formnovalidate` in each button but Save, in `base.html` and in your page: else the browser refuses
-   Delete while a required field is empty.
-3. **“Add New” on the list** needs a form too, with nothing in it:
-   `<form method="get" action="{{ base }}/rooms/new" id="pageform"></form>`.
-4. **Two administrators at the same time**: a third hidden field, `digest`, is a sum of the room as the page shows it
-   (`revision` in Cisco STM's `web/entry.py`). If the sum is another one when the form comes back, somebody changed the
-   room: show it as it is now, and save nothing.
-5. **After a search**, say how many were found, as CUCM: “3 records found”. Cisco STM's list does not say it. What else
-   it does not have: [What our pages do not do yet](pages.md#what-our-pages-do-not-do-yet).
+2. **The buttons** of a room are `SAVE`, `delete(f"/rooms/{room.id}/delete")` and `add_new("/rooms/new")`; for a new
+   room, `SAVE` alone. The list has `list_buttons(listing, add="/rooms/new")`.
+3. **Two administrators at the same time**: give `digest=forms.digest(room)` to the page, a sum of the room as it is
+   shown. When the form comes back, compare `form.get("digest")` with the sum of the room now. If they are not the same,
+   somebody changed the room: show it as it is now, and save nothing.
+
+What the kit cannot do yet: [What our pages do not do yet](pages.md#what-our-pages-do-not-do-yet).
 
 ### 4. Keep the settings and the data
 
@@ -337,7 +344,7 @@ Where does a value go?
 
 **The tables** are in `MIGRATIONS`, in `store.py`: one entry for each version of the tables, a list of SQL commands.
 Before your first publication, change the first entry as you like. A database that exists already does not see the
-change, and the pages say `Internal Server Error`. On your test server, make a new one, as root:
+change, and the pages say `An error has occurred`. On your test server, make a new one, as root:
 
 ```bash
 systemctl stop cisco-xyz
@@ -381,13 +388,17 @@ All the rules: [deploy/install.sh](contract.md#deployinstallsh).
 ### 6. Write the tests
 
 `python -m pytest` runs them in a few seconds, without a server: `FakeCiscoApps`, in the library, answers in the place
-of Cisco Apps. For each page you add, test at least that:
+of Cisco Apps. Another part of the library, `ciscoapps_client.reading`, reads a page as a person does: `read(answer)`
+gives its title, its messages, its fields and its buttons, and `page.press(browser, "Save", greeting="Hello")` sends
+its form as a browser does. For each page you add, test at least that:
 
 - without a login, it leads to the login page;
 - its form saves, and refuses a wrong value with a reason;
-- its form is refused with a wrong token.
+- its form is refused with a wrong token;
+- its topic of the online help opens.
 
-`tests/test_pages.py` has these tests for the greeting. Copy them.
+`tests/test_pages.py` has these tests for the greeting. Copy them. How a list or a field is drawn needs no test of
+yours: the library has them.
 
 `bash -n deploy/install.sh` finds the typing mistakes of the installer. What it does, you see at the next step. Cisco
 Apps' own tests run the example's installer on a made-up server:
@@ -465,7 +476,7 @@ To take the application off the server: [Uninstall](../setup.md#an-application).
 - [ ] `RequestHeader unset X-Cisco-Xyz-Https early` is the first rule of **both** Apache files. By this header, your
       service knows that a request came by HTTPS: only Apache may write it.
 - [ ] The name after `|` in `ProxyPass` is your application's, not `localhost`.
-- [ ] Every page calls `_guard`. Every form checks `csrf`.
+- [ ] Every page calls `_guard`. Every form is read by `read_form`.
 - [ ] Every page passes the [checklist of the pages](pages.md#checklist).
 - [ ] `/health` answers without CUCM and without Cisco Apps.
 - [ ] The installer asks nothing, and works twice on the same server.
@@ -493,14 +504,16 @@ First read the log of the installation: it is under the result on the page, and 
 | The login page comes back again and again | Apache keeps the login's cookie for itself | Put the line `SetEnvIf Request_URI "^" cisco_apps_login` back |
 | `HTTPS only.` | The header `X-Cisco-Xyz-Https`, by which Apache says that the request came by HTTPS, has not the same name everywhere | Compare the two Apache files with `HTTPS_HEADER` in `web/views.py` |
 | `Form refused (wrong origin).` | `admin_base_url` is not the address in the browser | Correct `/etc/cisco-xyz/config.toml`, restart the service |
-| `Form refused (expired page): reload the page and try again.` | The session changed. If it always says so, the form has no field `csrf` | Copy the hidden fields of `greeting.html` |
-| `This form was already sent: nothing was done again.`, at the first click | The form has no field `form` | The same |
-| `Too many fields. Maximum number of fields is 4.` | The form has more fields than the code accepts | Raise `max_fields` in `request.form(...)`: step 3 |
+| `The attempted action was a violation of security protocols and will not be allowed.` | The session changed: load the page again. If it always says so, a template of yours has a form without the field `csrf` | Draw the form with `page_form`, of the library's `ciscoapps/buttons.html` |
+| `This form was already sent, or its page is too old: nothing was done again.`, at the first click | The form has no field `form` | The same |
+| `The form is not complete.` | `forms.read` asks for a field that the page does not have | Give the same fields to both: step 3 |
+| `Too many fields. Maximum number of fields is 300.` | The form has more fields than the library accepts | Give `max_fields` to `self.read_form(...)` |
+| `Content Too Large` | The form is larger than its route accepts | Raise `max_body_size` in `routes()`: step 3 |
 | `The common login of this server does not answer` | Cisco Apps is stopped, or has just been told of your application | Wait 10 seconds. Then `systemctl status cisco-apps`. If the other applications work, check `shared_login` and the system user of your service |
 | `Service Unavailable`, from Apache | Your service does not run, or Apache may not open its socket | `systemctl status cisco-xyz`. Then `id www-data` must name the group `cisco-xyz` |
 | Another application answers at your address | Two applications have the same address, or the same name after `\|` in `ProxyPass` | Change yours |
-| `Internal Server Error` | An error in your code, a table that the database does not have (step 4), or a template that is not in `[tool.setuptools.package-data]` | Your service's log has it |
-| A part of the page has no style, or a script does nothing | It is written in the HTML: the browser blocks it | Put it in a file. The browser's console (F12) names what it blocked |
+| `An error has occurred` | An error in your code, a table that the database does not have (step 4), or a template that is not in `[tool.setuptools.package-data]` | Your service's log has it |
+| In a template of yours, a part has no style, or a script does nothing | It is written in the HTML: the browser blocks it | Put it in a file. The browser's console (F12) names what it blocked |
 | There are no icons | CUCM is not set up, or did not answer | `cisco-apps-update --images`, as root |
 | It works on your computer, not on the server | The server has an older Python | Debian 13 has Python 3.13: use nothing newer |
 
@@ -524,7 +537,7 @@ back. A new setting belongs in the database, with a page.
 your application again to give it the new one.
 
 **Something that Cisco Apps does not give**, such as a Debian package or another image of CUCM. Then Cisco Apps changes,
-and its level is raised. Write the new level in your `CISCO_APPS_LEVEL=`. The example needs level 7. See
+and its level is raised. Write the new level in your `CISCO_APPS_LEVEL=`. The example needs level 8. See
 [Changing Cisco Apps for an application](contract.md#changing-cisco-apps-for-an-application) and
 [Levels](contract.md#levels).
 
@@ -536,18 +549,17 @@ and its level is raised. Write the new level in your `CISCO_APPS_LEVEL=`. The ex
 | What Cisco Apps does not check, and what follows | [What Cisco Apps does not do for you](contract.md#what-cisco-apps-does-not-do-for-you) |
 | What the library offers | [The library](contract.md#the-library) |
 | What is saved before an upgrade | [Backups and the way back](contract.md#backups-and-the-way-back) |
-| How a page looks, its words, the names of its parts | [pages.md](pages.md) |
+| How a page is made, its words, the names of its parts | [pages.md](pages.md) |
 
-The five applications have the same files as the example, and more. Take the code of the one that already does what you
-need, and the names and the style sheet of the example:
+The five applications have the same files as the example, and more. Read the one that already does what you need:
 
 | You need | Take it from |
 |---|---|
-| A list with a search, a page for each object | Cisco STM: [what to take, and what to change](#a-list-and-a-page-for-each-object) |
-| A page of settings, many fields | [Cisco STM](https://github.com/darkponay/cisco-stm): `web/settings.py`, `web/fields.py` |
-| An online help | [Cisco UMB](https://github.com/darkponay/cisco-umb), the smallest one: `web/onlinehelp.py`, `web/templates/help/` |
-| Work that goes on when Cisco Apps is stopped | Cisco UMB: `server.py` and `store.py` |
+| A list with a search, a page for each object | [Cisco STM](https://github.com/darkponay/cisco-stm): `web/trunks.py`, with [this table](#a-list-and-a-page-for-each-object) |
+| A page of settings, many fields | Cisco STM: `web/settings.py` |
+| Work that goes on when Cisco Apps is stopped | [Cisco UMB](https://github.com/darkponay/cisco-umb): `server.py` and `store.py` |
 | To ask CUCM something: AXL (its settings), RIS (the phones registered now) | [Cisco PRC](https://github.com/darkponay/cisco-prc): the folder `cucm/` |
+| A page that follows a work and loads itself again | Cisco Apps itself: `software_status` in [software.py](../../src/ciscoapps/web/software.py) |
 | A long run, with its progress on a page | [Cisco CLM](https://github.com/darkponay/cisco-clm): `engine.py`, `web/runs.py` |
 | Pages that a phone opens, on port 80 | [Cisco PDM](https://github.com/darkponay/cisco-pdm): the folder `phone/`, `deploy/apache/` |
 | A second program beside yours | Cisco STM: its Asterisk. Cisco Apps knows it by name: read the contract first |

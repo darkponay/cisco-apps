@@ -16,6 +16,8 @@ from pathlib import Path
 import httpx
 import pytest
 from ciscoapps_client import COOKIE, CiscoApps
+from ciscoapps_client.pages import FORM_FIELDS
+from ciscoapps_client.reading import read as read_page
 from ciscoapps_client.testing import FakeCiscoApps
 from starlette.testclient import TestClient
 
@@ -47,7 +49,9 @@ from ciscohello.server import State, create_app  # noqa: E402
 from ciscohello.store import Store  # noqa: E402
 from ciscohello.web.views import Views  # noqa: E402
 
-TOO_MANY = "Too many fields. Maximum number of fields is 4."  # Starlette's, for max_fields=4 in views.py
+TOO_MANY = f"Too many fields. Maximum number of fields is {FORM_FIELDS}."  # Starlette's, for the kit's read_form()
+TOO_LARGE = "Content Too Large"  # Starlette's too, for the max_body_size of a route
+LONGEST_LINE = 128  # as in the code of Cisco Apps
 LEFT_OUT = {"__pycache__", ".pytest_cache", ".venv", ".git"}
 
 
@@ -78,7 +82,7 @@ def fences(path: Path, language: str) -> list[str]:
 
 CISCO_APPS_UPDATE = """#!/usr/bin/env bash
 case "${1:-}" in
-    --require) [ "$2" -le "${FAKE_LEVEL:-7}" ] ;;
+    --require) [ "$2" -le "${FAKE_LEVEL:-8}" ] ;;
     --site) echo "${FAKE_SITE-svc}" ;;
     --host) echo "${FAKE_HOST-svc.example.net}" ;;
     "") echo "cisco-apps-update" >> "$FAKE_LOG" ;;
@@ -342,7 +346,7 @@ def test_a_first_installation_whose_service_does_not_start_is_removed(server):
 @needs_bash
 @pytest.mark.parametrize("env, files, reason", [
     ({}, {"usr/local/sbin/cisco-apps-update": None}, "Cisco Apps is not installed on this server: install it first"),
-    ({"FAKE_LEVEL": "6"}, {}, "Cisco Hello needs Cisco Apps level 7 or later: upgrade Cisco Apps first"),
+    ({"FAKE_LEVEL": "7"}, {}, "Cisco Hello needs Cisco Apps level 8 or later: upgrade Cisco Apps first"),
     ({"FAKE_HOST": ""}, {}, "Cisco Apps does not give this server's name: install Cisco Apps again"),
     ({"FAKE_SITE": "a b"}, {}, "Cisco Apps does not give this server's name: install Cisco Apps again"),
     ({"FAKE_UID": "1000"}, {}, "run as root (su - or sudo -i first), or with --dry-run"),
@@ -482,7 +486,7 @@ def test_every_file_has_lf_ends_and_short_lines():
     assert read(".gitattributes") == "* text=auto eol=lf\n"
     for name, text in example_files().items():
         assert "\r" not in text and text.endswith("\n") or not text, name
-        assert max(map(len, text.split("\n"))) <= (160 if name.endswith(".css") else 125), name
+        assert max(map(len, text.split("\n"))) <= LONGEST_LINE, name
     assert "\r" not in GUIDE.read_bytes().decode("utf-8")
 
 
@@ -511,12 +515,16 @@ class Pages:
         self.app = create_app(self.state, Views(self.state))
         self.browser = TestClient(Apache(self.app), base_url=SITE, follow_redirects=False)
 
-    def form(self) -> dict[str, str]:
-        text = self.browser.get("/hello/greeting").text.split('id="pageform"', 1)[1]
-        return {**dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]+)">', text)), "greeting": "Good morning"}
+    def read(self, path: str):
+        """A page, as its reader sees it."""
+        return read_page(self.browser.get(f"/hello{path}"))
 
     def save(self, origin: str = SITE, **fields: str):
-        return self.browser.post("/hello/greeting/save", data={**self.form(), **fields}, headers={"Origin": origin})
+        """The form of the greeting, as a browser sends it: the answer as it is."""
+        _method, address, sent = self.read("/greeting").form()
+        assert address == f"{SITE}/hello/greeting/save"
+        return self.browser.post("/hello/greeting/save", headers={"Origin": origin}, data={
+            **dict(sent), "greeting": "Good morning", "action": "save", **fields})
 
 
 @pytest.fixture(params=["real", "stand-in"])
@@ -547,16 +555,17 @@ def test_without_a_login_the_pages_lead_to_the_login_page(pages):
 
 
 def test_every_link_of_the_pages_opens(pages):
-    about = pages.browser.get("/hello/about")
-    assert about.status_code == 200 and "Bob Jones" in about.text and "Greeting: not set yet" in about.text
+    about = pages.read("/about")
+    assert about.status_code == 200 and END_USER in about.root.text and "Greeting: not set yet" in about.root.text
     # In the Navigation menu: but for the stand-in, whose list is fixed.
-    assert ('<option value="cisco-hello" selected>Cisco Hello</option>' in about.text) == pages.real
-    notice = tomllib.loads(read("deploy/cisco-apps/cisco-hello.toml"))["notice"]
-    assert f"<p>{notice}</p>" in about.text
-    links = set(re.findall(r'(?:href|src)="([^"]+)"', about.text + pages.browser.get("/hello/greeting").text))
+    chosen = [option.text for option in about.root.first(id="appNav").all("option", selected=True)]
+    assert chosen == (["Cisco Hello"] if pages.real else [])
+    assert tomllib.loads(read("deploy/cisco-apps/cisco-hello.toml"))["notice"] in about.root.text
+    seen = [about, *(pages.read(path) for path in ("/greeting", "/help/", "/help/greeting", "/help/troubleshooting"))]
+    links = {node.attrs[name] for page in seen for node in page.root.all() for name in ("href", "src") if name in node.attrs}
     ours = {link for link in links if link.startswith(f"{SITE}/hello/") and "/static/cucm/" not in link}
     assert {link.split("?")[0].removeprefix(f"{SITE}/hello") for link in ours} >= {
-        "/about", "/greeting", "/static/cisco-hello.css", "/static/idle.js"}
+        "/about", "/greeting", "/help/", "/help/greeting", "/static/ciscoapps.css", "/static/ciscoapps.js", "/static/idle.js"}
     for link in ours:
         assert pages.browser.get(link).status_code == 200, link
     assert {link for link in links if not link.startswith(SITE)} == {"#navskip"}
@@ -582,9 +591,22 @@ def test_a_form_with_a_wrong_token_or_from_another_site_is_refused(pages):
 
 
 def test_a_form_with_more_fields_than_the_code_accepts_is_refused_with_the_guides_words(pages):
-    answer = pages.save(action="save", another="1")
-    assert answer.status_code == 400 and answer.text == TOO_MANY
-    assert f"`{TOO_MANY}`" in GUIDE.read_text(encoding="utf-8") and "**`max_fields=4` counts" in GUIDE.read_text("utf-8")
+    answer = pages.save(**{f"another{n}": "1" for n in range(FORM_FIELDS)})
+    assert answer.status_code == 400 and answer.text == TOO_MANY and f"`{TOO_MANY}`" in GUIDE.read_text(encoding="utf-8")
+    assert pages.state.store.greeting() is None
+
+
+def test_a_form_larger_than_its_route_is_refused_with_the_guides_words(pages):
+    answer = pages.save(greeting="x" * 17 * 1024)
+    assert (answer.status_code, answer.text) == (413, TOO_LARGE) and f"`{TOO_LARGE}`" in GUIDE.read_text(encoding="utf-8")
+
+
+def test_a_form_without_its_field_is_refused_with_the_guides_words(pages):
+    sent = dict(pages.read("/greeting").form()[2])
+    del sent["greeting"]
+    answer = pages.browser.post("/hello/greeting/save", data=sent, headers={"Origin": SITE})
+    assert (answer.status_code, answer.text) == (400, "The form is not complete.")
+    assert f"`{answer.text}`" in GUIDE.read_text(encoding="utf-8")
 
 
 def test_health(pages):
@@ -602,61 +624,19 @@ def test_health(pages):
     assert pages.browser.get("/hello/health").status_code == 404  # not published
 
 
-def test_the_pages_have_no_script_and_no_style_inside_and_every_class_has_its_look(pages):
-    pages.save(greeting="")
-    text = pages.browser.get("/hello/about").text + pages.browser.get("/hello/greeting").text + pages.save(greeting="").text
-    assert not re.search(r"<style|\sstyle=|\son\w+=|<script(?![^>]* src=)", text)
-    css = (WEB / "static/cisco-hello.css").read_text(encoding="utf-8")
-    styled = set(re.findall(r"\.([a-zA-Z][\w-]*)", re.sub(r"/\*.*?\*/|url\([^)]*\)", "", css, flags=re.S)))
-    used = {name for classes in re.findall(r'class="([^"]+)"', text) for name in classes.split()}
-    assert used - styled <= {"hdr-skip", "hdr-sep"}  # of the library's header: no application gives them a look
-    # "active": the library's script adds it. The others are for a page that has a warning, or Related Links.
-    assert styled - used <= {"active", "ci-warning", "content-jumpmenu"}
-    images = set(re.findall(r'cucm/([\w.]+)"', css + text))
-    assert images and images <= set(cau.CUCM_IMAGES)
-
-
-def in_order(text: str, *parts: str) -> bool:
-    return [part for _, part in sorted((text.find(part), part) for part in parts)] == list(parts) and all(
-        text.count(part) == 1 for part in parts)
-
-
-def test_the_pages_are_built_as_cucms(pages):
-    """The model of docs/developers/pages.md: CUCM's parts in CUCM's order, with CUCM's ids and names."""
-    page, about = pages.browser.get("/hello/greeting").text, pages.browser.get("/hello/about").text
-    frame = ('<body id="mainbody" class="layout">', '<div id="topnavbar">', '<header class="cuesheader">', 'class="menubar"',
-             '<ul id="udm" class="udm">', '<div class="titlebar">')
-    content = ('<main class="content">', '<div id="contentautoscroll" class="content-auto-scroll">', '<a id="navskip"')
-    assert in_order(page, *frame, '<h2 class="titlebar-title">', '<div class="toolbar">', *content, "<legend>Status</legend>",
-                    "Greeting Information</legend>", '<fieldset class="content-buttonbar">', "- indicates required item.",
-                    'class="timeoutWarningDialog"'), page
-    assert in_order(about, *frame, *content, 'class="cuesLoginProductName"', 'class="band-stripe-b"',
-                    f"<div>User {END_USER} ")
-    assert not re.search(r"titlebar-title|toolbar|<legend>", about)  # an empty title bar, no toolbar, no Status box
-    assert page.count("<title>Greeting Configuration</title>") == page.count(">Greeting Configuration</h2>") == 1
-    # The same buttons in the toolbar and at the end, in the same order.
-    toolbar, end = (re.findall(rf'<button type="submit"[^>]* class="{name}">(?:<span[^>]*></span>)?([^<]+)</button>', page)
-                    for name in ("toolbarLink", "cuesButton"))
-    assert toolbar == end == ["Save"]
-    assert "Status: Ready" in page and 'aria-label="Informational Message"' in page
-    refused = pages.save(greeting="").text
-    assert "<td>Update failed. Greeting - is Required. Please specify a value and try again.</td>" in refused
-    assert 'aria-label="Error Message"' in refused and re.search(r'<input id="greeting"[^>]* autofocus>', refused)
-
-
-def test_the_style_sheet_gives_each_color_once_and_they_are_cucms():
-    css = (WEB / "static/cisco-hello.css").read_text(encoding="utf-8")
-    named = re.findall(r"^  --([\w-]+): (#[0-9a-f]{3,6});", css, re.M)
-    assert len(named) >= 14 and len({value for _, value in named}) == len(named)
-    rules = css.split("\n}\n", 1)[1]
-    assert all(f"var(--{name})" in rules for name, _ in named)
-    assert set(re.findall(r"var\(--([\w-]+)\)", rules)) == {name for name, _ in named}
-    # A color is written again only in a gradient, under the image that the gradient stands for.
-    assert not re.findall(r"#[0-9a-f]{3,6}\b", re.sub(r"linear-gradient\((?:[^()]|\([^()]*\))*\)", "", rules))
-    # The colors that the rule book gives for the parts of the example.
-    book = (GUIDE.parent / "pages.md").read_text(encoding="utf-8").upper()
-    long = {value.upper() if len(value) == 7 else "#" + "".join(2 * digit for digit in value[1:]).upper() for _, value in named}
-    assert {value for value in long if f"`{value}`" not in book} == set()
+def test_the_pages_are_described_and_the_kit_draws_them(pages):
+    """The model of docs/developers/pages.md: no HTML of its own but the texts of its help, and nothing that the browser
+    would block."""
+    assert {path.parent.name for path in WEB.rglob("*.html")} == {"help"} and not list(WEB.rglob("*.css"))
+    page = pages.read("/greeting")
+    assert page.title == page.tab == "Greeting Configuration" and page.status == [("info", "Status: Ready")]
+    assert page.toolbar == page.bottom == ["Save"] and page.values == {"Greeting": ""}
+    assert list(page.groups) == ["Greeting Information"] and "- indicates required item." in page.root.text
+    refused = read_page(pages.save(greeting=""))
+    assert refused.status == [("error", "Update failed. Greeting - is Required. Please specify a value and try again.")]
+    assert refused.focus == "greeting"
+    for text in (page.html, refused.html, pages.read("/about").html, pages.read("/help/greeting").html):
+        assert not re.search(r"<style|\sstyle=|\son\w+=|<script(?![^>]* src=)", text)
 
 
 def test_serve_listens_on_the_socket_that_apache_asks(tmp_path, monkeypatch):
@@ -732,7 +712,7 @@ def test_the_commands_of_the_guide_make_a_new_application(tmp_path):
     assert [name for name, text in files.items() if "hello" in (name + text).lower()] == []
     server = Server(tmp_path / "server")
     found = cai.look(server, cai.Folder(new))
-    assert (found.app, found.name, found.version, found.level_needed) == ("cisco-xyz", "Cisco XYZ", VERSION, 7)
+    assert (found.app, found.name, found.version, found.level_needed) == ("cisco-xyz", "Cisco XYZ", VERSION, cau.LEVEL)
     run_tests_of(new)
     # And its installer: the new names at the new places.
     done = server.bash(new)
@@ -753,7 +733,7 @@ def test_what_the_guide_quotes_is_in_the_code():
     code = re.sub(r'"\s*\n\s*f?"', "", code)  # a sentence written on two lines
     assert len(messages) >= 8
     for message in messages:
-        if message not in ("Service Unavailable", "Internal Server Error", TOO_MANY):  # Apache's, and Starlette's
+        if message not in ("Service Unavailable", TOO_LARGE, TOO_MANY):  # Apache's, and Starlette's
             said = message.removeprefix("Failed: ").rstrip(".")
             words = re.split(r"Cisco XYZ|your-name|v?1\.2\.\d|The Python environment.*", said)
             assert re.search(".{1,40}".join(map(re.escape, words)), code), message

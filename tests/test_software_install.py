@@ -166,7 +166,7 @@ def test_a_repositorys_link_gives_its_highest_release(hub, capsys):
     assert show(hub, f" {PDM}/ ", capsys) == {
         "ok": True, "app": "cisco-pdm", "name": "Cisco PDM", "link": PDM, "kind": "release", "ref": "v0.10.0",
         "latest": True, "commit": hub.commits["cisco-pdm"]["v0.10.0"], "version": "0.10.0", "installed": "0.9.0",
-        "change": "newer", "level_needed": 7, "level": 7}
+        "change": "newer", "level_needed": 7, "level": 8}
     assert show(hub, f"{PDM}/releases/latest", capsys)["link"] == PDM
     # Only names are fetched, and nothing of the repository is run, nor written on the server.
     assert not hub.installers and not any("fetch" in c and re.search("[0-9a-f]{40}", c) for c in hub.commands)
@@ -239,7 +239,7 @@ def test_a_slow_github_and_a_missing_git_are_said(host, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("change, words", [
-    ({"level": 8}, "needs cisco-apps level 8: upgrade Cisco Apps first"), ({"level": 5}, "does not use this server's login"),
+    ({"level": 9}, "needs cisco-apps level 9: upgrade Cisco Apps first"), ({"level": 5}, "does not use this server's login"),
     ({"level": None}, "does not use this server's login"),
 ])
 def test_an_application_for_another_level_is_refused(host, change, words):
