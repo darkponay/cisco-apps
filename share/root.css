@@ -1,5 +1,5 @@
-/* The host's root page (index.html, written by cisco-apps-update), as CUCM's own https://<publisher>/.
-   These rules were first Cisco PDM's root page's (its cisco-pdm.css, the block "the site's root page"),
+/* The host's root page (index.html, written by voice-apps-update), as CUCM's own https://<publisher>/.
+   These rules were first PDM's root page's (its voice-pdm.css, the block "the site's root page"),
    unchanged but for .root-logo-empty at the end.
 
    CUCM's rules as its page has them (its #logo and #content are classes here). Measured at 1280px:
@@ -37,6 +37,6 @@ body.root .root-logo img { width: 110px; height: 64px; }
 body.root p { padding: 5px 15px 5px 15px; }
 body.root pre { padding: 5px 15px 5px 30px; }
 
-/* cisco-apps only: CUCM's logo is not there (no CUCM publisher set, or it could not be fetched). Its
+/* voice-apps only: CUCM's logo is not there (no CUCM publisher set, or it could not be fetched). Its
    place stays empty, of the logo's size, so that the boxes do not move once it is. */
 body.root .root-logo-empty { width: 110px; height: 64px; margin: 0 0 20px 0; }

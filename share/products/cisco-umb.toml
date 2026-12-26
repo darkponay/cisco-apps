@@ -1,6 +1,0 @@
-# Cisco UMB in the menu Navigation: its entry while /etc/cisco-apps.d/cisco-umb.toml exists (Cisco UMB's
-# installer writes that file; a key set there wins over this one).
-name = "Cisco Unified Messaging Bridge"
-url = "/umb/about"
-order = 20
-notice = "Cisco UMB synchronizes voice messages between Cisco Unity Connection and the users' Stalwart mailboxes."

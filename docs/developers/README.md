@@ -1,21 +1,21 @@
 # Create an application
 
-This guide is for a developer who knows a little Python, and nothing of Cisco Apps. At its end, your own application is
+This guide is for a developer who knows a little Python, and nothing of Voice Apps. At its end, your own application is
 in the **Navigation** menu of a server, beside the others.
 
-You do not start from nothing. [example](example/) is a small application that is complete: Cisco Hello. It has one page
-with a form, an online help, a database, a login, an installer and its tests. You copy it, give it your name, and change
-it step by step.
+You do not start from nothing. [example](example/) is a small application that is complete: Hello. It has one page with
+a form, an online help, a database, a login, an installer and its tests. You copy it, give it your name, and change it
+step by step.
 
-You do not draw the pages either. You say what is in a page: a title, buttons, fields. Cisco Apps' library draws it, as
+You do not draw the pages either. You say what is in a page: a title, buttons, fields. Voice Apps' library draws it, as
 CUCM's own pages.
 
 Two other documents go further. [contract.md](contract.md) has every rule, name and message. [pages.md](pages.md) says
 how the pages are made, and which words they use.
 
-In this guide, your application is `cisco-xyz`, its full name is Cisco XYZ, and the server is `svc.example.net`.
+In this guide, your application is `voice-xyz`, its full name is XYZ, and the server is `svc.example.net`.
 
-**What was tried.** Only the tests of Cisco Apps run the example. They install it, upgrade it and undo an upgrade, on a
+**What was tried.** Only the tests of Voice Apps run the example. They install it, upgrade it and undo an upgrade, on a
 made-up server: the installer is the real one, but the commands that change a server (`systemctl`, `apache2ctl`,
 `pip`...) are imitations. They open its pages behind the real login service. They also run the commands of step 1 that
 copy and rename. Two things were never tried: the example on a real server, and its installation by the real `pip`.
@@ -28,20 +28,20 @@ An application is a web service written in Python, and a few small files that te
                      https://svc.example.net/xyz/...
    +-----------+                              +----------------------------+
    |  browser  | ---------------------------> |  Apache                    |
-   +-----------+                              |  the site of Cisco Apps    |
+   +-----------+                              |  the site of Voice Apps    |
          |                                    |  + YOUR two small files    |
          | no login yet:                      +----------------------------+
          | the login page, at /                             |
-         |                                                  |  /run/cisco-xyz/http.sock
+         |                                                  |  /run/voice-xyz/http.sock
          v                                                  v
    +-----------------------+   whose cookie is this?  +----------------------------+
-   |  Cisco Apps           | <----------------------- |  YOUR service              |
+   |  Voice Apps           | <----------------------- |  YOUR service              |
    |  login, menu,         |                          |  pages, /health            |
    |  settings of CUCM     | -----------------------> |                            |
    +-----------------------+   Bob Jones, an          +----------------------------+
          |                     administrator                |
          v                                                  v
-   +-----------+                                  /var/lib/cisco-xyz/cisco-xyz.db
+   +-----------+                                  /var/lib/voice-xyz/voice-xyz.db
    |   CUCM    |                                  YOUR database (SQLite)
    +-----------+
 ```
@@ -50,16 +50,16 @@ What happens when somebody opens one of your pages:
 
 1. The browser asks Apache for `https://svc.example.net/xyz/about`. Apache is the web server that all the applications
    share.
-2. Your Apache file says: what begins with `/xyz/` goes to the service `cisco-xyz`. Apache sends the request through a
+2. Your Apache file says: what begins with `/xyz/` goes to the service `voice-xyz`. Apache sends the request through a
    *Unix socket*: a file by which two programs of the same server talk to each other.
-3. Your page asks Cisco Apps whose cookie came with the request. This is one line of code, with Cisco Apps' library,
-   `ciscoapps_client`.
+3. Your page asks Voice Apps whose cookie came with the request. This is one line of code, with Voice Apps' library,
+   `voiceapps_client`.
 4. Nobody is logged in? The browser goes to the login page, then comes back. Else your page is shown, with the same
    header and the same **Navigation** menu as in every application.
 
 Who does what:
 
-| Cisco Apps gives | Your application brings |
+| Voice Apps gives | Your application brings |
 |---|---|
 | The server: Debian's packages, Apache and its two sites | Its two Apache files |
 | The login page, the administrators, the sessions | One call at the start of each page |
@@ -69,21 +69,21 @@ Who does what:
 | CUCM's images (logo, icons) | Nothing: the library's pages use them |
 | The installation from a link, the copy before an upgrade, the way back | `deploy/install.sh`, which puts the files in place |
 
-**Cisco Apps does not change** when you add an application. It finds yours by its files, and all their names come from
-one name, `cisco-xyz`.
+**Voice Apps does not change** when you add an application. It finds yours by its files, and all their names come from
+one name, `voice-xyz`.
 
 ## What you need
 
 - **A computer** with Python 3.11 or later, git, and the Internet: `pip` takes the libraries from PyPI, the public index
   of Python's packages. On Windows, type the commands of this guide in Git Bash, with `python` in the place of
   `python3`. The pages and the tests run on Windows too. The service itself does not: it needs Unix sockets.
-- **A copy of Cisco Apps**. It holds the example and the library:
+- **A copy of Voice Apps**. It holds the example and the library:
 
   ```bash
-  git clone https://github.com/darkponay/cisco-apps
+  git clone https://github.com/darkponay/voice-apps
   ```
 
-- **A test server** with Cisco Apps: [Set up Cisco Apps](../setup.md). Take a server that nobody needs: a mistake can
+- **A test server** with Voice Apps: [Set up Voice Apps](../setup.md). Take a server that nobody needs: a mistake can
   stop Apache, and every application with it. You need to be root there, and an account that can log in to the pages.
 - **A GitHub account**, to publish.
 
@@ -99,25 +99,25 @@ This is the whole example, with a word for each file:
 - *optional*: you may remove it.
 
 ```text
-cisco-hello/
+voice-hello/
   .gitattributes                      required  Linux line ends in every file: bash refuses the others
   .gitignore                          usual     what git leaves out
   README.md                           usual     what the application is, for whoever finds the repository
   config.example.toml                 usual     the settings file of the service, as the installer writes it
   pyproject.toml                      required  the name, the version, the Python libraries
   deploy/
-    install.sh                        required  installs and upgrades: Cisco Apps runs it as root
+    install.sh                        required  installs and upgrades: Voice Apps runs it as root
     apache/
-      cisco-hello-ssl.conf            required  the pages' address, https://.../hello/
-      cisco-hello.conf                required  the way from http:// to https://
-    cisco-apps/
-      cisco-hello.toml                required  the product file: the name in the menu, the first page
+      voice-hello-ssl.conf            required  the pages' address, https://.../hello/
+      voice-hello.conf                required  the way from http:// to https://
+    voice-apps/
+      voice-hello.toml                required  the product file: the name in the menu, the first page
     systemd/
-      cisco-hello.service             required  how the service is started
+      voice-hello.service             required  how the service is started
   src/
-    ciscohello/
+    voicehello/
       __init__.py                     usual     makes the folder a Python package
-      cli.py                          usual     the command cisco-hello: serve, check, settings
+      cli.py                          usual     the command voice-hello: serve, check, settings
       config.py                       usual     reads the settings file
       server.py                       usual     the service: the pages, /health, the settings of CUCM
       store.py                        usual     the database
@@ -140,15 +140,15 @@ Four of these files tell others about your application. There is nothing else to
 
 | File | Read by | What, and when |
 |---|---|---|
-| [pyproject.toml](example/pyproject.toml) | Cisco Apps | `name` and `version`, **before** the installation: the page shows them after **Next** |
+| [pyproject.toml](example/pyproject.toml) | Voice Apps | `name` and `version`, **before** the installation: the page shows them after **Next** |
 | | pip | Everything else, during the installation |
-| [deploy/install.sh](example/deploy/install.sh) | Cisco Apps | The line `CISCO_APPS_LEVEL=8`, **before** the installation |
+| [deploy/install.sh](example/deploy/install.sh) | Voice Apps | The line `VOICE_APPS_LEVEL=8`, **before** the installation |
 | | bash, as root | All of it, during the installation |
-| [deploy/cisco-apps/cisco-hello.toml](example/deploy/cisco-apps/cisco-hello.toml) | Cisco Apps | `name`, **before** the installation |
-| | Cisco Apps | All of its copy in `/etc/cisco-apps.d/`, all the time: the menu, the login page, the right to use the login |
-| [config.example.toml](example/config.example.toml) | your installer | Once, at the first installation: it makes `/etc/cisco-xyz/config.toml` |
+| [deploy/voice-apps/voice-hello.toml](example/deploy/voice-apps/voice-hello.toml) | Voice Apps | `name`, **before** the installation |
+| | Voice Apps | All of its copy in `/etc/voice-apps.d/`, all the time: the menu, the login page, the right to use the login |
+| [config.example.toml](example/config.example.toml) | your installer | Once, at the first installation: it makes `/etc/voice-xyz/config.toml` |
 | | your service | That file, at each start |
-| | Cisco Apps | In that file, where your service listens and where its database is, at each installation |
+| | Voice Apps | In that file, where your service listens and where its database is, at each installation |
 
 The files of `deploy/apache/` and `deploy/systemd/` are read by Apache and by systemd, once your installer has copied
 them to their places.
@@ -159,21 +159,21 @@ them to their places.
 
 Choose three things:
 
-- **the short name**: `cisco-`, then 2 to 20 small letters or digits. The repository, the service, the system user and
+- **the short name**: `voice-`, then 2 to 20 small letters or digits. The repository, the service, the system user and
   the folders all have this name;
-- **the full name**, for people: Cisco XYZ;
+- **the full name**, for people: XYZ. Leave the word "Cisco" out of it: only Cisco's own products carry that name;
 - **the address**: `/xyz/`. See [the ones that are taken](contract.md#the-address): nothing checks this for you.
 
-Then type this in the folder that holds `cisco-apps`. Put your names in it: the short one in the place of `xyz`, the
-same with a capital letter in the place of `Xyz`, the full one in the place of `Cisco XYZ`. The full name may have
-several words.
+Then type this in the folder that holds `voice-apps`. Put your names in it: the short one in the place of `xyz`, the
+same with a capital letter in the place of `Xyz`, the full one in the place of `XYZ`. The full name may have several
+words.
 
 ```bash
-cp -r cisco-apps/docs/developers/example cisco-xyz
-cd cisco-xyz
-# the names in the files
-find . -type f -exec perl -pi -e 's/cisco-hello/cisco-xyz/g; s/ciscohello/ciscoxyz/g; s/Cisco-Hello/Cisco-Xyz/g;
-    s/Cisco Hello/Cisco XYZ/g; s#/hello\b#/xyz#g' {} +
+cp -r voice-apps/docs/developers/example voice-xyz
+cd voice-xyz
+# the names in the files, in this order: the full name comes after the short ones
+find . -type f -exec perl -pi -e 's/voice-hello/voice-xyz/g; s/voicehello/voicexyz/g; s/Voice-Hello/Voice-Xyz/g;
+    s/Hello/XYZ/g; s#/hello\b#/xyz#g' {} +
 # the names of the files and the folders
 find . -depth -name '*hello*' | while read -r file; do
     mv "$file" "$(dirname "$file")/$(basename "$file" | sed 's/hello/xyz/')"
@@ -187,7 +187,7 @@ Your application works already. Prepare Python, run its tests, and look at its p
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate              # on Windows: . .venv/Scripts/activate
-pip install ../cisco-apps/client  # Cisco Apps' library: it is on no package index
+pip install ../voice-apps/client  # Voice Apps' library: it is on no package index
 pip install -e ".[test]"
 python -m pytest
 python tests/show_pages.py        # then open http://127.0.0.1:8089/ui/about
@@ -204,7 +204,7 @@ Then make it a git repository, and keep this first state:
 ```bash
 git init -b main
 git add .
-git commit -m "Cisco XYZ, from the example of Cisco Apps"
+git commit -m "XYZ, from the example of Voice Apps"
 ```
 
 ### 2. Say what it is
@@ -212,7 +212,7 @@ git commit -m "Cisco XYZ, from the example of Cisco Apps"
 `git grep "example application"` finds the sentences that describe the example. Write yours: one short sentence, the
 same everywhere.
 
-Then read the product file, `deploy/cisco-apps/cisco-xyz.toml`, line by line:
+Then read the product file, `deploy/voice-apps/voice-xyz.toml`, line by line:
 
 - `name` and `notice` are what the login page shows. `name` is also in the menu;
 - `url` is the page that opens after the login. Keep `/xyz/about`;
@@ -220,7 +220,7 @@ Then read the product file, `deploy/cisco-apps/cisco-xyz.toml`, line by line:
 - `shared_login = true` must stay: without it, nobody can log in;
 - `cucm_password` is only for an application that works with CUCM itself: see step 4.
 
-To change the full name later, change it everywhere: `git grep "Cisco XYZ"` shows each place.
+To change the full name later, change it everywhere: `git grep "XYZ"` shows each place.
 
 All the keys: [The product file](contract.md#the-product-file).
 
@@ -236,7 +236,7 @@ A page is made of four things. Take the page **Greeting** as the model:
 | Its online help | a line of `help` in the same file, and a file of `web/templates/help/` | `Topic("greeting", "Greeting Configuration")`, `greeting.html` |
 
 There is no HTML in this list, but for the texts of the online help. `self.page(...)` draws the page from what you give
-it: this is the *kit*, a part of Cisco Apps' library. What it can draw, and how to ask for it:
+it: this is the *kit*, a part of Voice Apps' library. What it can draw, and how to ask for it:
 [The kit](pages.md#the-kit).
 
 The code uses Starlette, a small library for web pages. To begin, what you see in the example is enough.
@@ -249,7 +249,7 @@ writes a value: write `{{ base }}/greeting` there. A link with `/ui/` works on y
 You do not need the greeting any more once you have a page of your own: `git grep -il greeting` names the files that
 speak of it.
 
-Every page begins with the same three lines. They ask Cisco Apps who is there:
+Every page begins with the same three lines. They ask Voice Apps who is there:
 
 ```python
 session, refused = await self._guard(request, post=False)
@@ -267,7 +267,7 @@ wait for it.
 
 A field is described once, in a `Field`: its label, its kind, its limits, and what the online help says of it.
 `GREETING` is one. The page, the check of what was typed and the online help are all made from it. The kinds of fields
-are in [forms.py](../../client/ciscoapps_client/forms.py).
+are in [forms.py](../../client/voiceapps_client/forms.py).
 
 A page that changes something is a form. `save_greeting` shows the five things to do, in this order:
 
@@ -288,13 +288,13 @@ A form may have 300 fields: the hidden ones and the button count too. With more,
 its `max_body_size`. Raise it for a longer form.
 
 The buttons are a list, `buttons=[SAVE]`: they are drawn in the toolbar and again at the end of the page. `SAVE`,
-`add_new(...)`, `delete(...)` and `cancel(...)` are ready, in `ciscoapps_client.pages`. Another one is
+`add_new(...)`, `delete(...)` and `cancel(...)` are ready, in `voiceapps_client.pages`. Another one is
 `Button("Reset", "reset", action="reset")`: its word, the name of its icon, and what the form then sends as `action`.
 The icons that you may use: [Icons](pages.md#icons).
 
 #### The words, and what the kit does not have
 
-The words of a page are CUCM's: its titles, its buttons, its messages. `ciscoapps_client.texts` has the messages, and
+The words of a page are CUCM's: its titles, its buttons, its messages. `voiceapps_client.texts` has the messages, and
 [pages.md](pages.md) says which page takes which words. It ends with a [checklist](pages.md#checklist).
 
 A page that the kit cannot draw has a template of your own: see [A page](pages.md#a-page). Three things are forbidden in
@@ -308,13 +308,13 @@ Other kinds of pages, as a long run with its progress, are in the present applic
 #### A list, and a page for each object
 
 Most applications keep objects: trunks, phones, rooms. CUCM has a list of them, a page for each one, and a question
-before Delete. The kit draws the three, and the example has none of them. Cisco STM has them for its trunks: read
-`src/ciscostm/web/trunks.py` of `https://github.com/darkponay/cisco-stm`, with this table beside it:
+before Delete. The kit draws the three, and the example has none of them. SIP Trunk Manager (STM) has them for its
+trunks: read `src/voicestm/web/trunks.py` of `https://github.com/darkponay/voice-stm`, with this table beside it:
 
 | You need | The kit has |
 |---|---|
-| The list, with its search, its sort and its pages | `lists.listing(...)`, then the page `ciscoapps/findlist.html` |
-| The page of an object, and of a new one | The page `ciscoapps/form.html`, as for the greeting. `new=True` for a new one |
+| The list, with its search, its sort and its pages | `lists.listing(...)`, then the page `voiceapps/findlist.html` |
+| The page of an object, and of a new one | The page `voiceapps/form.html`, as for the greeting. `new=True` for a new one |
 | The question before Delete | `self.question(...)` |
 | The page of an object that does not exist any more | `self.missing(...)` |
 | “Back To Find/List”, in Related Links | `related=[("rooms", "Back To Find/List")]`, and the method `targets`: the page that each name opens |
@@ -338,7 +338,7 @@ Where does a value go?
 
 | The value | Its place |
 |---|---|
-| CUCM's address, account and certificate, the time zone | Nowhere: Cisco Apps gives them. A page finds them in `self.state.settings`. Never ask for them again |
+| CUCM's address, account and certificate, the time zone | Nowhere: Voice Apps gives them. A page finds them in `self.state.settings`. Never ask for them again |
 | Every setting of your application, passwords included | The database, with a page to change it |
 | What the service needs before it can open its database | `config.toml`. Keep it as short as it is |
 
@@ -347,9 +347,9 @@ Before your first publication, change the first entry as you like. A database th
 change, and the pages say `An error has occurred`. On your test server, make a new one, as root:
 
 ```bash
-systemctl stop cisco-xyz
-rm /var/lib/cisco-xyz/cisco-xyz.db
-systemctl start cisco-xyz
+systemctl stop voice-xyz
+rm /var/lib/voice-xyz/voice-xyz.db
+systemctl start voice-xyz
 ```
 
 After the publication, never change an entry: add one at the end. [Later](#later) says why.
@@ -362,13 +362,13 @@ After the publication, never change an entry: add one at the end. [Later](#later
 4. when CUCM refuses the password, stop. All the applications share this account, and CUCM locks it after a few wrong
    tries: see [The rights](contract.md#the-rights).
 
-**An application that works without its pages**, for example all night, must go on while Cisco Apps restarts. It keeps
+**An application that works without its pages**, for example all night, must go on while Voice Apps restarts. It keeps
 the last settings in its own database: see [CUCM's settings](contract.md#cucms-settings).
 
 ### 5. Look at the installer
 
 `deploy/install.sh` works for most applications as it is. Only its first lines are yours: `APP`, `NAME`, `PLACE`, and
-`CISCO_APPS_LEVEL`, the *level* of Cisco Apps that you need: a number that says what it gives. The commands of step 1
+`VOICE_APPS_LEVEL`, the *level* of Voice Apps that you need: a number that says what it gives. The commands of step 1
 changed the first three. Leave the level.
 
 The order of its functions, in `main`, has a reason: the checks change nothing, and the code is the first thing that is
@@ -378,7 +378,7 @@ replaced. If your application needs one more step, write it as a function, in th
 - a change goes after `copy_code`, and before `service` when the service needs it;
 - a command that changes the server begins with `run`: `--dry-run` then only prints it;
 - it asks no question, and it works a second time on the same server;
-- it installs no Debian package: see [Changing Cisco Apps](contract.md#changing-cisco-apps-for-an-application).
+- it installs no Debian package: see [Changing Voice Apps](contract.md#changing-voice-apps-for-an-application).
 
 A new Python library needs no step: name it in `dependencies` of `pyproject.toml`. A new kind of file beside the Python
 code (`.js`, `.gif`, `.html` in another folder) must be named in `[tool.setuptools.package-data]`, in the same file.
@@ -387,8 +387,8 @@ All the rules: [deploy/install.sh](contract.md#deployinstallsh).
 
 ### 6. Write the tests
 
-`python -m pytest` runs them in a few seconds, without a server: `FakeCiscoApps`, in the library, answers in the place
-of Cisco Apps. Another part of the library, `ciscoapps_client.reading`, reads a page as a person does: `read(answer)`
+`python -m pytest` runs them in a few seconds, without a server: `FakeVoiceApps`, in the library, answers in the place
+of Voice Apps. Another part of the library, `voiceapps_client.reading`, reads a page as a person does: `read(answer)`
 gives its title, its messages, its fields and its buttons, and `page.press(browser, "Save", greeting="Hello")` sends
 its form as a browser does. For each page you add, test at least that:
 
@@ -400,7 +400,7 @@ its form as a browser does. For each page you add, test at least that:
 `tests/test_pages.py` has these tests for the greeting. Copy them. How a list or a field is drawn needs no test of
 yours: the library has them.
 
-`bash -n deploy/install.sh` finds the typing mistakes of the installer. What it does, you see at the next step. Cisco
+`bash -n deploy/install.sh` finds the typing mistakes of the installer. What it does, you see at the next step. Voice
 Apps' own tests run the example's installer on a made-up server:
 [tests/test_developer_example.py](../../tests/test_developer_example.py).
 
@@ -410,32 +410,32 @@ Apps' own tests run the example's installer on a made-up server:
    ends, and replaces the copy of before (`admin` is your account there):
 
    ```bash
-   git archive --prefix=cisco-xyz/ HEAD | ssh admin@svc.example.net "rm -rf cisco-xyz && tar -xf -"
+   git archive --prefix=voice-xyz/ HEAD | ssh admin@svc.example.net "rm -rf voice-xyz && tar -xf -"
    ```
 
-2. On the server, as root, see what the installer would do. Then let Cisco Apps install the folder. It asks "Install
+2. On the server, as root, see what the installer would do. Then let Voice Apps install the folder. It asks "Install
    it?" first:
 
    ```bash
-   bash /home/admin/cisco-xyz/deploy/install.sh --dry-run
-   cisco-apps-install --folder /home/admin/cisco-xyz
+   bash /home/admin/voice-xyz/deploy/install.sh --dry-run
+   voice-apps-install --folder /home/admin/voice-xyz
    ```
 
-3. At the end, read `Complete: Cisco XYZ 0.1.0 is installed and running.` If there is a line after it, it says what is
-   still wrong. If you read `Failed: ` instead, see [When it does not work](#when-it-does-not-work).
-4. Open `https://svc.example.net/`, choose Cisco XYZ, and log in. Try each page and each form.
+3. At the end, read `Complete: XYZ 0.1.0 is installed and running.` If there is a line after it, it says what is still
+   wrong. If you read `Failed: ` instead, see [When it does not work](#when-it-does-not-work).
+4. Open `https://svc.example.net/`, choose XYZ, and log in. Try each page and each form.
 5. Ask the service itself, on the server:
 
    ```bash
-   sudo -u cisco-xyz cisco-xyz check
-   curl --unix-socket /run/cisco-xyz/http.sock http://localhost/health
-   journalctl -u cisco-xyz -n 50
+   sudo -u voice-xyz voice-xyz check
+   curl --unix-socket /run/voice-xyz/http.sock http://localhost/health
+   journalctl -u voice-xyz -n 50
    ```
 
 6. Try what goes wrong only later:
    - install the same folder again: nothing may be lost;
    - restart the server: the application must come back;
-   - stop Cisco Apps (`systemctl stop cisco-apps`): your service must go on, and `/health` must answer. Then start it
+   - stop Voice Apps (`systemctl stop voice-apps`): your service must go on, and `/health` must answer. Then start it
      again.
 
 After a change, commit, copy and install again. The version may stay the same.
@@ -444,7 +444,7 @@ To take the application off the server: [Uninstall](../setup.md#an-application).
 
 ### 8. Publish it
 
-1. Make a **public** repository on GitHub, with the name `cisco-xyz`.
+1. Make a **public** repository on GitHub, with the name `voice-xyz`.
 2. Write `README.md`: what it does, for whom, how to set it up. The present applications also have a folder `docs/`,
    with the same documents in each.
 3. Check that the version in `pyproject.toml` is the one you publish. Commit.
@@ -452,20 +452,20 @@ To take the application off the server: [Uninstall](../setup.md#an-application).
    are installed, never a branch.
 
    ```bash
-   git remote add origin https://github.com/your-name/cisco-xyz
+   git remote add origin https://github.com/your-name/voice-xyz
    git tag v0.1.0
    git push origin main v0.1.0
    ```
 
-5. On each server that will install it, root allows your GitHub account once. In `/etc/cisco-apps/install.toml`:
+5. On each server that will install it, root allows your GitHub account once. In `/etc/voice-apps/install.toml`:
 
    ```toml
    owners = ["darkponay", "your-name"]
    ```
 
    What this account publishes runs as root on that server.
-6. In Cisco Apps Administration, open **Software Upgrades > Install/Upgrade**. Paste
-   `https://github.com/your-name/cisco-xyz`, click **Next**, then **Install**.
+6. In Voice Apps Administration, open **Software Upgrades > Install/Upgrade**. Paste
+   `https://github.com/your-name/voice-xyz`, click **Next**, then **Install**.
 
 ## Checklist before publishing
 
@@ -473,72 +473,72 @@ To take the application off the server: [Uninstall](../setup.md#an-application).
 - [ ] The address is the same in four places: the product file, the two Apache files, `config.example.toml`. `PLACE` in
       `deploy/install.sh` has it too.
 - [ ] The address is not the one of another application.
-- [ ] `RequestHeader unset X-Cisco-Xyz-Https early` is the first rule of **both** Apache files. By this header, your
+- [ ] `RequestHeader unset X-Voice-Xyz-Https early` is the first rule of **both** Apache files. By this header, your
       service knows that a request came by HTTPS: only Apache may write it.
 - [ ] The name after `|` in `ProxyPass` is your application's, not `localhost`.
 - [ ] Every page calls `_guard`. Every form is read by `read_form`.
 - [ ] Every page passes the [checklist of the pages](pages.md#checklist).
-- [ ] `/health` answers without CUCM and without Cisco Apps.
+- [ ] `/health` answers without CUCM and without Voice Apps.
 - [ ] The installer asks nothing, and works twice on the same server.
 - [ ] The application comes back when the server restarts.
 - [ ] A change of the tables is a new entry of `MIGRATIONS`.
 - [ ] Each new kind of file is in `[tool.setuptools.package-data]`.
 - [ ] No password, no real name of a server or of a person, no `config.toml` and no database is in the repository.
-- [ ] No image of Cisco is in the repository: Cisco Apps gives them.
-- [ ] The tests pass. The installation was tried with `cisco-apps-install --folder`.
+- [ ] No image of Cisco is in the repository: Voice Apps gives them.
+- [ ] The tests pass. The installation was tried with `voice-apps-install --folder`.
 - [ ] The version of `pyproject.toml` and the tag agree.
 
 ## When it does not work
 
 First read the log of the installation: it is under the result on the page, and in
-`/var/lib/cisco-apps-install/log` on the server. Then read your service's own log: `journalctl -u cisco-xyz -n 50`.
+`/var/lib/voice-apps-install/log` on the server. Then read your service's own log: `journalctl -u voice-xyz -n 50`.
 
 | What you see | Why | What to do |
 |---|---|---|
 | `This server does not install software from your-name.` | The server does not know your account | Add it to `owners`: step 8 |
 | `The release v1.2.3 holds version 1.2.2: its files were not changed for it.` | The tag and `pyproject.toml` do not agree | Change the version, commit, make a new tag |
 | `Failed: a command failed in the step "The Python environment: ...` | pip stopped. Most often it does not reach PyPI, or a library has no such version | Read the lines above it in the log |
-| `Failed: Cisco XYZ did not start` | The service stops at once. The log has its last lines | Often a file that is not in `[tool.setuptools.package-data]`, a library that is not in `dependencies`, or a line of `config.toml` |
-| `Failed: Cisco XYZ 1.2.3 does not stay in service.` | It started, then stopped, or `/health` does not answer on its socket | Read its log. Ask `/health` yourself: step 7 |
-| `Complete`, but it is not in **Navigation** | Its product file has a mistake | Run `cisco-apps-update` as root: a line `warning:` says which |
-| The login page comes back again and again | Apache keeps the login's cookie for itself | Put the line `SetEnvIf Request_URI "^" cisco_apps_login` back |
-| `HTTPS only.` | The header `X-Cisco-Xyz-Https`, by which Apache says that the request came by HTTPS, has not the same name everywhere | Compare the two Apache files with `HTTPS_HEADER` in `web/views.py` |
-| `Form refused (wrong origin).` | `admin_base_url` is not the address in the browser | Correct `/etc/cisco-xyz/config.toml`, restart the service |
-| `The attempted action was a violation of security protocols and will not be allowed.` | The session changed: load the page again. If it always says so, a template of yours has a form without the field `csrf` | Draw the form with `page_form`, of the library's `ciscoapps/buttons.html` |
+| `Failed: XYZ did not start` | The service stops at once. The log has its last lines | Often a file that is not in `[tool.setuptools.package-data]`, a library that is not in `dependencies`, or a line of `config.toml` |
+| `Failed: XYZ 1.2.3 does not stay in service.` | It started, then stopped, or `/health` does not answer on its socket | Read its log. Ask `/health` yourself: step 7 |
+| `Complete`, but it is not in **Navigation** | Its product file has a mistake | Run `voice-apps-update` as root: a line `warning:` says which |
+| The login page comes back again and again | Apache keeps the login's cookie for itself | Put the line `SetEnvIf Request_URI "^" voice_apps_login` back |
+| `HTTPS only.` | The header `X-Voice-Xyz-Https`, by which Apache says that the request came by HTTPS, has not the same name everywhere | Compare the two Apache files with `HTTPS_HEADER` in `web/views.py` |
+| `Form refused (wrong origin).` | `admin_base_url` is not the address in the browser | Correct `/etc/voice-xyz/config.toml`, restart the service |
+| `The attempted action was a violation of security protocols and will not be allowed.` | The session changed: load the page again. If it always says so, a template of yours has a form without the field `csrf` | Draw the form with `page_form`, of the library's `voiceapps/buttons.html` |
 | `This form was already sent, or its page is too old: nothing was done again.`, at the first click | The form has no field `form` | The same |
 | `The form is not complete.` | `forms.read` asks for a field that the page does not have | Give the same fields to both: step 3 |
 | `Too many fields. Maximum number of fields is 300.` | The form has more fields than the library accepts | Give `max_fields` to `self.read_form(...)` |
 | `Content Too Large` | The form is larger than its route accepts | Raise `max_body_size` in `routes()`: step 3 |
-| `The common login of this server does not answer` | Cisco Apps is stopped, or has just been told of your application | Wait 10 seconds. Then `systemctl status cisco-apps`. If the other applications work, check `shared_login` and the system user of your service |
-| `Service Unavailable`, from Apache | Your service does not run, or Apache may not open its socket | `systemctl status cisco-xyz`. Then `id www-data` must name the group `cisco-xyz` |
+| `The common login of this server does not answer` | Voice Apps is stopped, or has just been told of your application | Wait 10 seconds. Then `systemctl status voice-apps`. If the other applications work, check `shared_login` and the system user of your service |
+| `Service Unavailable`, from Apache | Your service does not run, or Apache may not open its socket | `systemctl status voice-xyz`. Then `id www-data` must name the group `voice-xyz` |
 | Another application answers at your address | Two applications have the same address, or the same name after `\|` in `ProxyPass` | Change yours |
 | `An error has occurred` | An error in your code, a table that the database does not have (step 4), or a template that is not in `[tool.setuptools.package-data]` | Your service's log has it |
 | In a template of yours, a part has no style, or a script does nothing | It is written in the HTML: the browser blocks it | Put it in a file. The browser's console (F12) names what it blocked |
-| There are no icons | CUCM is not set up, or did not answer | `cisco-apps-update --images`, as root |
+| There are no icons | CUCM is not set up, or did not answer | `voice-apps-update --images`, as root |
 | It works on your computer, not on the server | The server has an older Python | Debian 13 has Python 3.13: use nothing newer |
 
-Every message of Cisco Apps is in [contract.md](contract.md), beside its rule. The administrator's side is in
-[Troubleshoot Cisco Apps](../troubleshoot.md).
+Every message of Voice Apps is in [contract.md](contract.md), beside its rule. The administrator's side is in
+[Troubleshoot Voice Apps](../troubleshoot.md).
 
 ## Later
 
 **A new version.** Raise the version in `pyproject.toml`, commit, make the tag, push both. On the server, the same link
-gives it. Cisco Apps copies the version that runs, installs the new one, and watches it for 30 seconds. If it does not
+gives it. Voice Apps copies the version that runs, installs the new one, and watches it for 30 seconds. If it does not
 run, the old one comes back.
 
 **A change of the tables.** Add an entry at the end of `MIGRATIONS`. The next start runs it, and raises a number in the
-database, `PRAGMA user_version`. Cisco Apps reads this number. When a new version fails, the old database comes back
+database, `PRAGMA user_version`. Voice Apps reads this number. When a new version fails, the old database comes back
 only if the number was raised. So never change an entry that was published, and never change a table elsewhere.
 
-**A change of `config.toml`.** Avoid it. The installer does not write this file again, and Cisco Apps does not put it
+**A change of `config.toml`.** Avoid it. The installer does not write this file again, and Voice Apps does not put it
 back. A new setting belongs in the database, with a page.
 
-**A new version of the library.** An upgrade of Cisco Apps does not change the library inside your application. Install
+**A new version of the library.** An upgrade of Voice Apps does not change the library inside your application. Install
 your application again to give it the new one.
 
-**Something that Cisco Apps does not give**, such as a Debian package or another image of CUCM. Then Cisco Apps changes,
-and its level is raised. Write the new level in your `CISCO_APPS_LEVEL=`. The example needs level 8. See
-[Changing Cisco Apps for an application](contract.md#changing-cisco-apps-for-an-application) and
+**Something that Voice Apps does not give**, such as a Debian package or another image of CUCM. Then Voice Apps changes,
+and its level is raised. Write the new level in your `VOICE_APPS_LEVEL=`. The example needs level 8. See
+[Changing Voice Apps for an application](contract.md#changing-voice-apps-for-an-application) and
 [Levels](contract.md#levels).
 
 ## Where to look
@@ -546,7 +546,7 @@ and its level is raised. Write the new level in your `CISCO_APPS_LEVEL=`. The ex
 | You want to know | Read |
 |---|---|
 | A rule, a name, a limit, a message | [contract.md](contract.md) |
-| What Cisco Apps does not check, and what follows | [What Cisco Apps does not do for you](contract.md#what-cisco-apps-does-not-do-for-you) |
+| What Voice Apps does not check, and what follows | [What Voice Apps does not do for you](contract.md#what-voice-apps-does-not-do-for-you) |
 | What the library offers | [The library](contract.md#the-library) |
 | What is saved before an upgrade | [Backups and the way back](contract.md#backups-and-the-way-back) |
 | How a page is made, its words, the names of its parts | [pages.md](pages.md) |
@@ -555,11 +555,11 @@ The five applications have the same files as the example, and more. Read the one
 
 | You need | Take it from |
 |---|---|
-| A list with a search, a page for each object | [Cisco STM](https://github.com/darkponay/cisco-stm): `web/trunks.py`, with [this table](#a-list-and-a-page-for-each-object) |
-| A page of settings, many fields | Cisco STM: `web/settings.py` |
-| Work that goes on when Cisco Apps is stopped | [Cisco UMB](https://github.com/darkponay/cisco-umb): `server.py` and `store.py` |
-| To ask CUCM something: AXL (its settings), RIS (the phones registered now) | [Cisco PRC](https://github.com/darkponay/cisco-prc): the folder `cucm/` |
-| A page that follows a work and loads itself again | Cisco Apps itself: `software_status` in [software.py](../../src/ciscoapps/web/software.py) |
-| A long run, with its progress on a page | [Cisco CLM](https://github.com/darkponay/cisco-clm): `engine.py`, `web/runs.py` |
-| Pages that a phone opens, on port 80 | [Cisco PDM](https://github.com/darkponay/cisco-pdm): the folder `phone/`, `deploy/apache/` |
-| A second program beside yours | Cisco STM: its Asterisk. Cisco Apps knows it by name: read the contract first |
+| A list with a search, a page for each object | [STM](https://github.com/darkponay/voice-stm): `web/trunks.py`, with [this table](#a-list-and-a-page-for-each-object) |
+| A page of settings, many fields | STM: `web/settings.py` |
+| Work that goes on when Voice Apps is stopped | [UMB](https://github.com/darkponay/voice-umb): `server.py` and `store.py` |
+| To ask CUCM something: AXL (its settings), RIS (the phones registered now) | [PRC](https://github.com/darkponay/voice-prc): the folder `cucm/` |
+| A page that follows a work and loads itself again | Voice Apps itself: `software_status` in [software.py](../../src/voiceapps/web/software.py) |
+| A long run, with its progress on a page | [CLM](https://github.com/darkponay/voice-clm): `engine.py`, `web/runs.py` |
+| Pages that a phone opens, on port 80 | [PDM](https://github.com/darkponay/voice-pdm): the folder `phone/`, `deploy/apache/` |
+| A second program beside yours | STM: its Asterisk. Voice Apps knows it by name: read the contract first |

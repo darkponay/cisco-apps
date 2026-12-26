@@ -1,0 +1,20 @@
+{%- if session and session_left %}
+{#- CUCM's inactivity box, its markup and texts: hidden until static/idle.js opens it, WARNING_SECONDS before the session
+    ends (the seconds left as voice-apps counted them for this page). “Continue” extends the session, in every application
+    (CUCM's sends nothing); “Sign Out” is the header's Logout. #}
+<div class="timeoutWarningDialog" id="timeoutWarningDialog" role="alertdialog"
+     aria-labelledby="timeoutWarningTitle" aria-describedby="timeoutWarningText"
+     data-idle-left="{{ session_left.idle_left }}" data-max-left="{{ session_left.max_left }}"
+     data-warning="{{ warning_seconds }}" data-session="{{ base }}/session"
+     data-keepalive="{{ base }}/session/keepalive" data-login="{{ login_url }}"
+     data-expired="{{ login_url }}&amp;expired=1">
+  <div class="header" id="timeoutWarningTitle">Your Session is about to expire.</div>
+  <div class="body">
+    <p id="timeoutWarningText">For your security, this session is about to end due to inactivity. If you want to extend your session, please click the Continue button. If you click the Sign Out button or do not respond, your session will automatically close.</p>
+    <p class="buttons">
+      <button type="button" id="timeoutContinue">Continue</button>
+      <button type="button" id="timeoutSignOut">Sign Out</button>
+    </p>
+  </div>
+</div>
+{%- endif %}

@@ -5,12 +5,12 @@ import threading
 
 import pytest
 
-from ciscoapps.store import MIGRATIONS, Store, StoreError
+from voiceapps.store import MIGRATIONS, Store, StoreError
 
 
 @pytest.fixture
 def store(tmp_path):
-    s = Store(tmp_path / "cisco-apps.db")
+    s = Store(tmp_path / "voice-apps.db")
     yield s
     s.close()
 
@@ -45,7 +45,7 @@ def test_only_what_the_applications_get_makes_a_new_version(store):
 
 
 def test_reopen_keeps_data(tmp_path):
-    path = tmp_path / "cisco-apps.db"
+    path = tmp_path / "voice-apps.db"
     s = Store(path)
     s.set_settings({"web.timezone": "Europe/Paris"}, secrets={"cucm_password": "pw"})
     s.close()
@@ -107,11 +107,11 @@ def test_database_folder_that_cannot_be_created(tmp_path):
     blocker = tmp_path / "not-a-folder"
     blocker.write_text("")
     with pytest.raises(StoreError, match="cannot create the database folder"):
-        Store(blocker / "cisco-apps.db")
+        Store(blocker / "voice-apps.db")
 
 
 def test_the_database_is_readable_by_its_owner_only(tmp_path):
-    path = tmp_path / "cisco-apps.db"
+    path = tmp_path / "voice-apps.db"
     Store(path).close()
     os.chmod(path, 0o644)
     s = Store(path)  # opened again: made private (it holds passwords)
@@ -123,12 +123,12 @@ def test_the_database_is_readable_by_its_owner_only(tmp_path):
 
 
 def test_a_database_of_a_newer_version_is_refused_and_left_as_it_is(tmp_path):
-    path = tmp_path / "cisco-apps.db"
+    path = tmp_path / "voice-apps.db"
     Store(path).close()
     db = sqlite3.connect(path)
     db.execute(f"PRAGMA user_version = {len(MIGRATIONS) + 1}")
     db.close()
-    with pytest.raises(StoreError, match="created by a newer version of Cisco Apps"):
+    with pytest.raises(StoreError, match="created by a newer version of Voice Apps"):
         Store(path)
     db = sqlite3.connect(path)
     try:

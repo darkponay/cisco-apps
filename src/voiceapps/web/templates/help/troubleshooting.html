@@ -1,0 +1,73 @@
+<h2>Troubleshooting</h2>
+<p>What you may see on these pages, why, and what you can do here. "..." stands for a name, a number or a reason.</p>
+
+<h3>Log in</h3>
+<dl>
+  <dt>"Wrong username or password, or account not authorized."</dt>
+  <dd>The page does not say which of them it is. If the password is right, ask somebody who is logged in to look for the
+    account in <a href="{{ help_url }}/administrators">System > Administrators</a>. It is there: it may be locked in CUCM, its
+    password may have expired, or it lacks a role ("Standard CCM End Users" for an end user, an AXL role for an application
+    user). It is not there: see Administrator Access below.</dd>
+  <dt>"Too many attempts. Try again in ... minutes: Voice Apps stops before CUCM locks the account."</dt>
+  <dd>Nothing more is sent to CUCM until then. Wait: even the right password is refused meanwhile. See
+    <a href="{{ help_url }}/login">Login and Sessions</a>.</dd>
+  <dt>"The list of administrators could not be read from CUCM: no login possible for now."</dt>
+  <dd>CUCM does not answer, or it refuses the AXL account. The login works again once CUCM can be read. If you are still logged
+    in, use Test Connection in <a href="{{ help_url }}/cucm-settings">System > CUCM Settings</a>. If nobody is, the server's
+    command line is needed (see below).</dd>
+</dl>
+
+<h3>The connection to CUCM</h3>
+<dl>
+  <dt>"CUCM refuses the password of Voice Apps' account ... (locked?)", on every page</dt>
+  <dd>The AXL account is locked in CUCM, or its password was changed there. Locked: unlock it in CUCM; the reads go on by
+    themselves at the time shown. Changed: save the new password in
+    <a href="{{ help_url }}/cucm-settings">System > CUCM Settings</a>.</dd>
+  <dt>"The certificate presented by ... is not recognized (...)"</dt>
+  <dd>Often, CUCM's certificate was renewed. Click Use the Certificate Presented by CUCM, compare its SHA-256 with the "tomcat"
+    certificate in Cisco Unified OS Administration, then Save.</dd>
+  <dt>"Voice Apps cannot reach ... on port 8443", or "... does not answer on port 8443"</dt>
+  <dd>Check the publisher's name, that CUCM runs, and that the firewall lets this server reach port 8443.</dd>
+  <dt>"CUCM accepts the account ... and its password, but refuses AXL (HTTP 403)"</dt>
+  <dd>In CUCM, give the access control group of this account the role "Standard AXL API Access".</dd>
+  <dt>"CUCM has no access control group “...”: nobody can log in through it.", or somebody is not in the list</dt>
+  <dd>In <a href="{{ help_url }}/access">System > Administrator Access</a>, write the group's name exactly as CUCM shows it. In
+    CUCM, check that the account is in this group, and active.</dd>
+</dl>
+
+<h3>The applications</h3>
+<dl>
+  <dt>An application does not run, in System > Installed Applications</dt>
+  <dd>Install the same version again, with the same link: this repairs it, and its settings and data stay. If it stops again,
+    its log on the server says why.</dd>
+  <dt>An application still shows an old setting</dt>
+  <dd>A change saved here reaches the applications within 30 seconds. Reload the page after that.</dd>
+</dl>
+
+<h3>Install/Upgrade</h3>
+<dl>
+  <dt>"... needs voice-apps level ...: upgrade Voice Apps first."</dt>
+  <dd>Give the link of Voice Apps in <a href="{{ help_url }}/software">Install/Upgrade</a>, then the application's again.</dd>
+  <dt>"This server does not install software from ...", or "This server cannot reach github.com."</dt>
+  <dd>The first is a choice of the server, in <code>/etc/voice-apps/install.toml</code>. For the second, the firewall must let
+    this server reach github.com on port 443.</dd>
+  <dt>"... was put back and is running."</dt>
+  <dd>The new version did not run, so the one before is in service again. The end of the log, in Installation Status, says
+    why.</dd>
+</dl>
+
+<h3>Pictures are missing</h3>
+<p>The logo and the icons come from your CUCM publisher. The pages work without them. On the server, as root,
+<code>voice-apps-update --images</code> fetches them again and says why one is missing.</p>
+
+<h3>What needs the server</h3>
+<p>Some things cannot be corrected from these pages: a service that is stopped, a login page that does not open, a password
+of the AXL account changed while nobody is logged in. <code>docs/troubleshoot.md</code>, in the repository of Voice Apps
+(<code>https://github.com/darkponay/voice-apps</code>), lists every message, with the commands to use on the server.</p>
+
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="{{ help_url }}/login">Login and Sessions</a></li>
+  <li><a href="{{ help_url }}/cucm-settings">CUCM Settings</a></li>
+  <li><a href="{{ help_url }}/software">Install/Upgrade</a></li>
+</ul>

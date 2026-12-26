@@ -1,0 +1,7 @@
+# CLM in the menu Navigation: its entry while /etc/voice-apps.d/voice-clm.toml exists (CLM's
+# installer writes that file; a key set there wins over this one).
+name = "Certificate Lifecycle Manager"
+url = "/clm/about"
+order = 40
+notice = "CLM renews the certificates of Cisco Unified Communications servers and puts them in service."
+cucm_certificate = true

@@ -1,5 +1,5 @@
-"""The library's common pages (ciscoapps_client.web), in a small application. Each test runs twice: with the real service
-behind it, and with the stand-in the applications' own tests use (ciscoapps_client.testing), which must answer alike."""
+"""The library's common pages (voiceapps_client.web), in a small application. Each test runs twice: with the real service
+behind it, and with the stand-in the applications' own tests use (voiceapps_client.testing), which must answer alike."""
 
 import asyncio
 import re
@@ -8,36 +8,36 @@ from pathlib import Path
 import httpx
 import jinja2
 import pytest
-from ciscoapps_client import COOKIE, CiscoApps, LoginNeeded, Refused, Unavailable
-from ciscoapps_client.pages import PageKit
-from ciscoapps_client.reading import tree
-from ciscoapps_client.testing import APPS, FakeCiscoApps
-from ciscoapps_client.web import CommonPages, common_templates
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.responses import HTMLResponse, PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
+from voiceapps_client import COOKIE, LoginNeeded, Refused, Unavailable, VoiceApps
+from voiceapps_client.pages import PageKit
+from voiceapps_client.reading import tree
+from voiceapps_client.testing import APPS, FakeVoiceApps
+from voiceapps_client.web import CommonPages, common_templates
 
-from ciscoapps.private import Private
-from ciscoapps.products import read_product
-from ciscoapps.web import access
 from tests.fakes import APP_USER, END_USER, PUBLISHER, SITE, SUPER
+from voiceapps.private import Private
+from voiceapps.products import read_product
+from voiceapps.web import access
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = {"Origin": SITE}
-PAGE = ('<head>{% include "ciscoapps/idle_head.html" %}</head><body>{% include "ciscoapps/header.html" %}<p>Hello</p>'
-        '{% include "ciscoapps/idle.html" %}</body>')
+PAGE = ('<head>{% include "voiceapps/idle_head.html" %}</head><body>{% include "voiceapps/header.html" %}<p>Hello</p>'
+        '{% include "voiceapps/idle.html" %}</body>')
 
 
 class Views(CommonPages):
     def __init__(self, apps):
-        self.set_up_common(apps, f"{SITE}/pdm", name="Cisco Phone Directories Manager", scripts=("/static/own.js",),
+        self.set_up_common(apps, f"{SITE}/pdm", name="Phone Directories Manager", scripts=("/static/own.js",),
                            calls=("/own/data",))
         self._env = jinja2.Environment(loader=common_templates(), autoescape=True)
 
     def _https(self, request):
-        return request.headers.get("x-cisco-pdm-https") == "1"
+        return request.headers.get("x-voice-pdm-https") == "1"
 
     async def about(self, request):
         session, refused = await self._guard(request, post=False)
@@ -55,10 +55,10 @@ class Real:
 
     def __init__(self, web):
         self.web = web
-        self.apps = CiscoApps("cisco-pdm", transport=httpx.ASGITransport(app=Private(web.state, "cisco-pdm").app()))
+        self.apps = VoiceApps("voice-pdm", transport=httpx.ASGITransport(app=Private(web.state, "voice-pdm").app()))
 
     def log_in(self):
-        self.web.login(app="cisco-pdm")
+        self.web.login(app="voice-pdm")
         return self.web.cookie
 
     def pass_time(self, seconds):
@@ -69,7 +69,7 @@ class Real:
         asyncio.run(self.web.read_admins())
 
     def lose_cucm(self, monkeypatch):
-        monkeypatch.setattr("ciscoapps.server.ADMIN_MAX_AGE", -1)
+        monkeypatch.setattr("voiceapps.server.ADMIN_MAX_AGE", -1)
 
     def open_sessions(self):
         return len(self.web.state.sessions._sessions)
@@ -77,7 +77,7 @@ class Real:
 
 class Fake:
     def __init__(self):
-        self.fake = FakeCiscoApps("cisco-pdm")
+        self.fake = FakeVoiceApps("voice-pdm")
         self.apps = self.fake.client()
 
     def log_in(self):
@@ -105,7 +105,7 @@ def host(request):
                             Route("/ui/save", views.save, methods=["POST"])],
                     exception_handlers={HTTPException: views.http_error})
     backend.views = views
-    backend.browser = TestClient(app, base_url=SITE, headers={"X-Cisco-Pdm-Https": "1"}, follow_redirects=False)
+    backend.browser = TestClient(app, base_url=SITE, headers={"X-Voice-Pdm-Https": "1"}, follow_redirects=False)
     return backend
 
 
@@ -118,14 +118,14 @@ def logged_in(host):
 
 def test_without_a_session_every_page_leads_to_the_login_page(host):
     page = host.browser.get("/ui/about")
-    assert (page.status_code, page.headers["location"]) == (303, f"{SITE}/?app=cisco-pdm")
+    assert (page.status_code, page.headers["location"]) == (303, f"{SITE}/?app=voice-pdm")
     # After a link on another site the browser sends no cookie, and may well have one: it keeps it.
     assert "set-cookie" not in page.headers
     for answer in (host.browser.get("/ui/session"), host.browser.post("/ui/logout", headers=ORIGIN)):
         assert answer.status_code in (401, 303) and "set-cookie" not in answer.headers
     host.browser.cookies.set(COOKIE, "gone")
     page = host.browser.get("/ui/about")
-    assert page.headers["location"] == f"{SITE}/?app=cisco-pdm&expired=1"
+    assert page.headers["location"] == f"{SITE}/?app=voice-pdm&expired=1"
     assert f'{COOKIE}=""' in page.headers["set-cookie"] and "Secure" in page.headers["set-cookie"]
 
 
@@ -136,7 +136,7 @@ def test_the_applications_address_and_its_old_login_page_open_its_home_page(host
 
 
 def test_nothing_over_plain_http(host):
-    host.browser.headers.pop("X-Cisco-Pdm-Https")
+    host.browser.headers.pop("X-Voice-Pdm-Https")
     host.browser.cookies.set(COOKIE, host.log_in())
     for path in ("/ui/", "/ui/about", "/ui/session"):
         assert (host.browser.get(path).status_code, host.browser.get(path).text) == (403, "HTTPS only.")
@@ -148,11 +148,11 @@ def test_nothing_over_plain_http(host):
 def test_the_header_has_the_whole_menu(host):
     page, _ = logged_in(host)
     options = re.findall(r'<option value="([^"]+)"( selected)?>([^<]+)</option>', page.text)
-    assert options[0][:2] == ("cisco-pdm", " selected")
-    assert [key for key, selected, _ in options if selected] == ["cisco-pdm"]
-    assert options[-2:] == [("cisco-apps", "", "Cisco Apps Administration"),
+    assert options[0][:2] == ("voice-pdm", " selected")
+    assert [key for key, selected, _ in options if selected] == ["voice-pdm"]
+    assert options[-2:] == [("voice-apps", "", "Voice Apps Administration"),
                             ("ccmadmin", "", "Cisco Unified CM Administration")]
-    assert f'<form method="get" action="{SITE}/cisco-apps/go" class="hdr-jump">' in page.text
+    assert f'<form method="get" action="{SITE}/voice-apps/go" class="hdr-jump">' in page.text
     assert "<b>Bob Jones</b>" in page.text and f'href="{SITE}/pdm/about">About</a>' in page.text
 
 
@@ -186,12 +186,12 @@ def test_logout_needs_this_pages_token(host):
         assert host.browser.post("/ui/logout", data=data, headers=headers).status_code == 403
     assert host.open_sessions() == 1
     page = host.browser.post("/ui/logout", data={"csrf": csrf}, headers=ORIGIN)
-    assert (page.status_code, page.headers["location"]) == (303, f"{SITE}/?app=cisco-pdm")
+    assert (page.status_code, page.headers["location"]) == (303, f"{SITE}/?app=voice-pdm")
     assert host.open_sessions() == 0 and f'{COOKIE}=""' in page.headers["set-cookie"]
     # Again, with the page still open in another tab: to the login page.
     host.browser.cookies.set(COOKIE, "gone")
     page = host.browser.post("/ui/logout", data={"csrf": csrf}, headers=ORIGIN)
-    assert page.headers["location"] == f"{SITE}/?app=cisco-pdm&expired=1"
+    assert page.headers["location"] == f"{SITE}/?app=voice-pdm&expired=1"
 
 
 def test_while_the_rights_cannot_be_checked_no_page_but_logout_works(host, monkeypatch):
@@ -220,14 +220,14 @@ def test_who_is_no_longer_an_administrator_loses_the_page(host):
     logged_in(host)
     host.dismiss()
     page = host.browser.get("/ui/about")
-    assert page.headers["location"] == f"{SITE}/?app=cisco-pdm&ended=1" and host.open_sessions() == 0
+    assert page.headers["location"] == f"{SITE}/?app=voice-pdm&ended=1" and host.open_sessions() == 0
 
 
 def test_the_inactivity_box(host):
     page, csrf = logged_in(host)
     assert 'data-warning="300"' in page.text and f'data-session="{SITE}/pdm/session"' in page.text
-    assert f'data-login="{SITE}/?app=cisco-pdm"' in page.text
-    assert f'data-expired="{SITE}/?app=cisco-pdm&amp;expired=1"' in page.text
+    assert f'data-login="{SITE}/?app=voice-pdm"' in page.text
+    assert f'data-expired="{SITE}/?app=voice-pdm&amp;expired=1"' in page.text
     host.pass_time(1000)
     left = host.browser.get("/ui/session", headers={"X-CSRF-Token": csrf}).json()
     assert 790 <= left["idle_left"] <= 800 and left["max_left"] > 28000
@@ -242,48 +242,48 @@ def test_the_inactivity_box(host):
     host.pass_time(1801)
     for answer in (host.browser.get("/ui/session"),
                    host.browser.post("/ui/session/keepalive", headers={**ORIGIN, "X-CSRF-Token": csrf})):
-        assert (answer.status_code, answer.json()) == (401, {"login": f"{SITE}/?app=cisco-pdm&expired=1"})
+        assert (answer.status_code, answer.json()) == (401, {"login": f"{SITE}/?app=voice-pdm&expired=1"})
 
 
-def test_while_cisco_apps_is_down_the_pages_say_so_and_logout_is_not_pretended(caplog):
+def test_while_voice_apps_is_down_the_pages_say_so_and_logout_is_not_pretended(caplog):
     caplog.set_level("INFO")
     host = Fake()
     assert host.apps.answering is None
     views = Views(host.apps)
     browser = TestClient(Starlette(routes=[*views.common_routes(), Route("/ui/about", views.about)]), base_url=SITE,
-                         headers={"X-Cisco-Pdm-Https": "1"}, follow_redirects=False)
+                         headers={"X-Voice-Pdm-Https": "1"}, follow_redirects=False)
     host.browser = browser
     _, csrf = logged_in(host)
     host.fake.down = True
     for answer in (browser.get("/ui/about"), browser.get("/ui/session"),
                    browser.post("/ui/logout", data={"csrf": csrf}, headers=ORIGIN)):
-        assert answer.status_code == 503 and "cisco-apps" in answer.text and "set-cookie" not in answer.headers
+        assert answer.status_code == 503 and "voice-apps" in answer.text and "set-cookie" not in answer.headers
     assert host.apps.answering is False
-    assert [r.levelname for r in caplog.records if "cisco-apps does not answer" in r.message] == ["WARNING"]  # once
+    assert [r.levelname for r in caplog.records if "voice-apps does not answer" in r.message] == ["WARNING"]  # once
     host.fake.down = False
     assert browser.get("/ui/about").status_code == 200 and host.apps.answering
-    assert "cisco-apps answers again" in caplog.text
+    assert "voice-apps answers again" in caplog.text
 
 
-# ----- cisco-apps' own pages and the stand-in -----------------------------------------------------------------
+# ----- voice-apps' own pages and the stand-in -----------------------------------------------------------------
 
 
 class KitViews(PageKit, Views):
-    """An application whose pages are the kit's, at the address of Cisco Apps' own."""
+    """An application whose pages are the kit's, at the address of Voice Apps' own."""
 
     def __init__(self, apps):
-        self.set_up_common(apps, f"{SITE}/cisco-apps", name="Cisco Apps Administration")
+        self.set_up_common(apps, f"{SITE}/voice-apps", name="Voice Apps Administration")
         self.set_up_pages(static="")
 
 
-def test_an_applications_header_and_box_are_as_cisco_apps_own(web):
-    """The kit draws both, from what two programs give it: Cisco Apps' own (web/views.py) and the library
+def test_an_applications_header_and_box_are_as_voice_apps_own(web):
+    """The kit draws both, from what two programs give it: Voice Apps' own (web/views.py) and the library
     (CommonPages.common_context())."""
     web.login()
-    own = tree(web.browser.get("/cisco-apps/settings/general").text)
-    views = KitViews(CiscoApps("cisco-apps", transport=httpx.ASGITransport(app=Private(web.state, "cisco-pdm").app())))
+    own = tree(web.browser.get("/voice-apps/settings/general").text)
+    views = KitViews(VoiceApps("voice-apps", transport=httpx.ASGITransport(app=Private(web.state, "voice-pdm").app())))
     session = asyncio.run(views.apps.session(web.cookie))
-    drawn = tree(views.page("ciscoapps/form.html", session, title="General Settings").body.decode())
+    drawn = tree(views.page("voiceapps/form.html", session, title="General Settings").body.decode())
     for find in ({"tag": "header"}, {"class_": "timeoutWarningDialog"}, {"id": "logoutForm"}):
         parts = [root.first(**find) for root in (own, drawn)]
         described = [[(node.tag, {name: value.replace(session.csrf, "token").replace(web.session.csrf, "token")
@@ -296,8 +296,8 @@ def test_an_applications_header_and_box_are_as_cisco_apps_own(web):
 def test_the_stand_in_answers_as_the_service_does(web):
     """The shape of each answer, for the applications' tests."""
     web.login()
-    real = CiscoApps("cisco-pdm", transport=httpx.ASGITransport(app=Private(web.state, "cisco-pdm").app()))
-    fake = FakeCiscoApps("cisco-pdm", password=True)
+    real = VoiceApps("voice-pdm", transport=httpx.ASGITransport(app=Private(web.state, "voice-pdm").app()))
+    fake = FakeVoiceApps("voice-pdm", password=True)
     apps = fake.client()
 
     async def ask():
@@ -317,7 +317,7 @@ def test_the_stand_in_answers_as_the_service_does(web):
         for client, known in ((real, web.cookie), (apps, cookie)):
             with pytest.raises(Refused, match="a page of an earlier session"):
                 await client.logout(known, "x")
-            assert await client.logout("gone", "x") == "/?app=cisco-pdm&expired=1"
+            assert await client.logout("gone", "x") == "/?app=voice-pdm&expired=1"
         await apps.logout(cookie, (await apps.session(cookie)).csrf)
         with pytest.raises(LoginNeeded):
             await apps.session(cookie)

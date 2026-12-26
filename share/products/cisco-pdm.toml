@@ -1,7 +1,0 @@
-# Cisco PDM in the menu Navigation: its entry while /etc/cisco-apps.d/cisco-pdm.toml exists (Cisco PDM's
-# installer writes that file; a key set there wins over this one).
-name = "Cisco Phone Directories Manager"
-url = "/pdm/about"
-order = 10
-notice = "Cisco PDM gives Cisco IP phones their line directories and additional directories."
-cucm_password = true

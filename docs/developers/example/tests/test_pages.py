@@ -1,18 +1,18 @@
-"""The pages, as a browser behind Apache sees them. FakeCiscoApps, of Cisco Apps' library, answers in the place of Cisco
+"""The pages, as a browser behind Apache sees them. FakeVoiceApps, of Voice Apps' library, answers in the place of Voice
 Apps' login: these tests need no server and no CUCM."""
 
 from pathlib import Path
 
 import pytest
-from ciscoapps_client import COOKIE
-from ciscoapps_client.reading import read
-from ciscoapps_client.testing import FakeCiscoApps
 from starlette.testclient import TestClient
+from voiceapps_client import COOKIE
+from voiceapps_client.reading import read
+from voiceapps_client.testing import FakeVoiceApps
 
-from ciscohello.config import Config
-from ciscohello.server import State, create_app
-from ciscohello.store import Store
-from ciscohello.web.views import Views
+from voicehello.config import Config
+from voicehello.server import State, create_app
+from voicehello.store import Store
+from voicehello.web.views import Views
 
 SITE = "https://testserver"
 ORIGIN = {"Origin": SITE}  # browsers send it with every form
@@ -20,18 +20,18 @@ ORIGIN = {"Origin": SITE}  # browsers send it with every form
 
 @pytest.fixture
 def fake():
-    return FakeCiscoApps("cisco-hello")
+    return FakeVoiceApps("voice-hello")
 
 
 @pytest.fixture
 def state(tmp_path, fake):
-    config = Config(Path("config.toml"), tmp_path / "test.db", "/run/cisco-hello/http.sock", f"{SITE}/ui")
+    config = Config(Path("config.toml"), tmp_path / "test.db", "/run/voice-hello/http.sock", f"{SITE}/ui")
     return State(config, Store(config.database), fake.client())
 
 
 @pytest.fixture
 def browser(state):
-    return TestClient(create_app(state, Views(state)), base_url=SITE, headers={"X-Cisco-Hello-Https": "1"},
+    return TestClient(create_app(state, Views(state)), base_url=SITE, headers={"X-Voice-Hello-Https": "1"},
                       follow_redirects=False)
 
 
@@ -42,12 +42,12 @@ def log_in(browser, fake):
 def test_without_a_session_every_page_leads_to_the_login_page(browser):
     for path in ("/ui/about", "/ui/greeting"):
         page = browser.get(path)
-        assert (page.status_code, page.headers["location"]) == (303, f"{SITE}/?app=cisco-hello")
+        assert (page.status_code, page.headers["location"]) == (303, f"{SITE}/?app=voice-hello")
 
 
 def test_nothing_is_shown_over_plain_http(browser, fake):
     log_in(browser, fake)
-    assert browser.get("/ui/about", headers={"X-Cisco-Hello-Https": ""}).status_code == 403
+    assert browser.get("/ui/about", headers={"X-Voice-Hello-Https": ""}).status_code == 403
 
 
 def test_the_about_page(browser, fake):
@@ -104,13 +104,13 @@ def test_the_online_help(browser, fake):
     assert browser.get("/ui/help/another").status_code == 404
 
 
-def test_health_answers_with_and_without_cisco_apps(state, browser, fake):
+def test_health_answers_with_and_without_voice_apps(state, browser, fake):
     said = browser.get("/health")
-    assert (said.status_code, said.json()["login (cisco-apps)"]) == (503, "not asked yet")
-    with browser:  # the service runs: it follows Cisco Apps' settings
+    assert (said.status_code, said.json()["login (voice-apps)"]) == (503, "not asked yet")
+    with browser:  # the service runs: it follows Voice Apps' settings
         while state.settings.publisher == "":
             browser.get("/health")
-        assert browser.get("/health").json() == {"ready": True, "login (cisco-apps)": "answers"}
+        assert browser.get("/health").json() == {"ready": True, "login (voice-apps)": "answers"}
         fake.down = True
         assert browser.get("/ui/about").status_code == 503
-        assert browser.get("/health").json() == {"ready": False, "login (cisco-apps)": "does not answer"}
+        assert browser.get("/health").json() == {"ready": False, "login (voice-apps)": "does not answer"}

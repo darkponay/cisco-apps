@@ -1,0 +1,24 @@
+# Started by voice-apps-install.socket, once for each request. A unit of its own, tied in no way to voice-apps.service:
+# the installation of voice-apps itself restarts that one, and must go on.
+[Unit]
+Description=Voice Apps: install or upgrade an application
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+# Debian's Python, not voice-apps' environment, which an installation may be replacing. -I: only its own library.
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/voice-apps-install --socket
+StandardInput=socket
+# Not the socket, which systemd takes by default when the input is one: the caller goes away before the end.
+StandardOutput=journal
+StandardError=journal
+Environment=HOME=/root
+# The services must be able to read the Python environments the installers make.
+UMask=0022
+PrivateTmp=yes
+# The applications in service come first: the phones do not wait for a compilation, and when memory runs out, a
+# process of the installation is stopped before theirs. The rest of the unit goes on: it says that it failed.
+Nice=10
+OOMPolicy=continue
+OOMScoreAdjust=500
+# No ProtectSystem, NoNewPrivileges...: the applications' installers write in /etc, /opt and /usr/local, and add users.

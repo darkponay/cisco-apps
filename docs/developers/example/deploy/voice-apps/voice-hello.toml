@@ -1,0 +1,15 @@
+# Hello in Voice Apps' lists. deploy/install.sh copies this file to /etc/voice-apps.d/voice-hello.toml, and removing it
+# there takes Hello out of the login page and of the Navigation menu.
+
+# The name in the Navigation menu and on the login page.
+name = "Hello"
+# The page that opens after the login: a path of this server.
+url = "/hello/about"
+# The place in the menu, the lowest number first. The five applications of Voice Apps have 10 to 50.
+order = 60
+# The sentence of the login page. The About page says the same.
+notice = "Hello keeps a greeting and shows it: it is the example application of Voice Apps."
+# It uses the common login. Without this line nobody can log in to it.
+shared_login = true
+# Only for an application that works with CUCM itself: it may then read CUCM's account and its password.
+# cucm_password = true

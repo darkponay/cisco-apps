@@ -6,9 +6,9 @@ import asyncio
 import httpx
 import pytest
 
-from ciscoapps.cucm import soap
-from ciscoapps.cucm.axl import AxlClient
-from ciscoapps.secrets import SecretRefused
+from voiceapps.cucm import soap
+from voiceapps.cucm.axl import AxlClient
+from voiceapps.secrets import SecretRefused
 
 
 def cucm_pair(handler):

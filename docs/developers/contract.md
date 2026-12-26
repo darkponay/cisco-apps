@@ -1,52 +1,52 @@
-# What Cisco Apps expects of an application
+# What Voice Apps expects of an application
 
-The exact rules, for the developer of an application that Cisco Apps installs. This document is a reference: look up a
+The exact rules, for the developer of an application that Voice Apps installs. This document is a reference: look up a
 rule, a name, a limit or a message in it.
 
 - To write an application step by step, read the [guide](README.md). A complete small one is in [example](example/).
 - To make its pages, read [pages.md](pages.md).
 
-In the examples, your application is `cisco-xyz`, its address is `/xyz/`, and the server is `svc.example.net`. `<site>`
+In the examples, your application is `voice-xyz`, its address is `/xyz/`, and the server is `svc.example.net`. `<site>`
 is the first part of the server's name: `svc`. `<name>` is your application's full name, as its product file gives it.
 
-`cisco-apps-install` is the command that installs the applications. The page **Software Upgrades > Install/Upgrade**
+`voice-apps-install` is the command that installs the applications. The page **Software Upgrades > Install/Upgrade**
 uses the same command: **Next** shows what a link gives, **Install** installs it.
 
 The tables say how each rule is checked:
 
 | Checked | Meaning |
 |---|---|
-| before | `cisco-apps-install` reads your repository and refuses it. Nothing of the repository is run, nothing is changed |
+| before | `voice-apps-install` reads your repository and refuses it. Nothing of the repository is run, nothing is changed |
 | after | It is looked at once your installer has ended. The installation is undone, or a line is shown under its result |
 | no | A convention: nothing checks it. The table says what goes wrong |
 
 ## In one page
 
-1. The repository is public on GitHub, `https://github.com/<owner>/cisco-xyz`. The server allows its owner.
-2. `pyproject.toml` holds `name = "cisco-xyz"` and `version = "1.2.3"`.
+1. The repository is public on GitHub, `https://github.com/<owner>/voice-xyz`. The server allows its owner.
+2. `pyproject.toml` holds `name = "voice-xyz"` and `version = "1.2.3"`.
 3. The tag `v1.2.3` is on the commit whose version is 1.2.3.
-4. `deploy/install.sh` holds the line `CISCO_APPS_LEVEL=8`. It asks nothing. It ends with 0 only when all is done, else
+4. `deploy/install.sh` holds the line `VOICE_APPS_LEVEL=8`. It asks nothing. It ends with 0 only when all is done, else
    with a line `error: ` and one sentence.
-5. It leaves the code in `/opt/cisco-xyz/src` (a new folder), the Python environment in `/opt/cisco-xyz/venv`, the
+5. It leaves the code in `/opt/voice-xyz/src` (a new folder), the Python environment in `/opt/voice-xyz/venv`, the
    service, two Apache files and the product file, each with its exact name.
-6. The service `cisco-xyz.service` runs as the system user `cisco-xyz`. It is enabled, and restarted by each
-   installation. It answers `GET /health` on `/run/cisco-xyz/http.sock`, whatever the state of CUCM and of Cisco Apps.
-7. The product file `/etc/cisco-apps.d/cisco-xyz.toml` holds `name`, `url` and `shared_login = true`.
+6. The service `voice-xyz.service` runs as the system user `voice-xyz`. It is enabled, and restarted by each
+   installation. It answers `GET /health` on `/run/voice-xyz/http.sock`, whatever the state of CUCM and of Voice Apps.
+7. The product file `/etc/voice-apps.d/voice-xyz.toml` holds `name`, `url` and `shared_login = true`.
 8. The two Apache files remove the marker header from the browsers' requests. The HTTPS one also sets it, lets the
-   login's cookie through, and proxies to `http://cisco-xyz/ui/`.
-9. Each page asks Cisco Apps whose session it is, through the library `ciscoapps_client`, at each request.
-10. The database is a SQLite file that `cisco-xyz` can read. A version that changes the tables raises
+   login's cookie through, and proxies to `http://voice-xyz/ui/`.
+9. Each page asks Voice Apps whose session it is, through the library `voiceapps_client`, at each request.
+10. The database is a SQLite file that `voice-xyz` can read. A version that changes the tables raises
     `PRAGMA user_version`.
 
-Cisco Apps itself does not change: it does not need to know your application.
+Voice Apps itself does not change: it does not need to know your application.
 
 ## The repository and its link
 
 | Rule | Checked | When it is not kept |
 |---|---|---|
 | It is on github.com, and public | before | `GitHub has no public repository at this address.` |
-| Its name is `cisco-` and 2 to 20 small letters or digits. No second hyphen | before | `This repository is not an application of this server: its name must be cisco-...` |
-| Its owner is in `owners` of `/etc/cisco-apps/install.toml`, on the server | before | `This server does not install software from <owner>. The owners it allows are in /etc/cisco-apps/install.toml, on the server.` |
+| Its name is `voice-` and 2 to 20 small letters or digits. No second hyphen | before | `This repository is not an application of this server: its name must be voice-...` |
+| Its owner is in `owners` of `/etc/voice-apps/install.toml`, on the server | before | `This server does not install software from <owner>. The owners it allows are in /etc/voice-apps/install.toml, on the server.` |
 | A release is a tag `v` and three numbers of 1 to 4 digits: `v1.2.3` | before, for the link of a release | `<tag> is not a release of an application: their names are of the form v1.2.3.` From the repository's link, another tag is ignored without a message |
 | The tag and the version agree | before | `The release v1.2.3 holds version 1.2.2: its files were not changed for it.` |
 | The version is not older than the one installed | before | `<name> 1.3.0 is installed: an older version, 1.2.3, is not installed over it.` The same version is accepted: a repair |
@@ -68,10 +68,10 @@ How the version is chosen:
 Only the files are taken, without the history. Those marked `export-ignore` in `.gitattributes` are left out.
 
 Before the installation, three files are read: `pyproject.toml`, `deploy/install.sh`, and, when it is there,
-`deploy/cisco-apps/cisco-xyz.toml`. Of the last one, only `name` is read, to show it on the page. Without it, the page
-shows `cisco-xyz`. A mistake in any other file is only seen once your installer runs.
+`deploy/voice-apps/voice-xyz.toml`. Of the last one, only `name` is read, to show it on the page. Without it, the page
+shows `voice-xyz`. A mistake in any other file is only seen once your installer runs.
 
-To try a version before it is published, on a test server, as root: `cisco-apps-install --folder /root/cisco-xyz`. It
+To try a version before it is published, on a test server, as root: `voice-apps-install --folder /root/voice-xyz`. It
 needs no owner, no tag and no GitHub. It copies the folder without `.git`, `.venv`, `__pycache__` and `.pytest_cache`.
 Everything else comes with it, a `config.toml` or a database of your own too.
 
@@ -82,12 +82,12 @@ Which links the page accepts: [Which links](../reference.md#which-links).
 | Rule | Checked | When it is not kept |
 |---|---|---|
 | The file is at the root, and is valid TOML | before | `This repository is not an application of this server: its pyproject.toml is missing, or names none.` |
-| `[project] name` has the form `cisco-xyz` | before | The same message |
-| `name` is the repository's name | before | `This repository is not an application of this server: cisco-xyz holds cisco-abc.` |
+| `[project] name` has the form `voice-xyz` | before | The same message |
+| `name` is the repository's name | before | `This repository is not an application of this server: voice-xyz holds voice-abc.` |
 | `[project] version` is three numbers of 1 to 4 digits, written there. Never `dynamic` | before | `This repository is not an application of this server: it gives no version of the form 1.2.3.` |
 | No number of the version begins with a zero: `1.2.3`, not `1.02.3` | no | pip writes the version in its own way: the version installed is no longer the one expected |
-| The package installs under this name in `/opt/cisco-xyz/venv` | no | The page always says `It is not on this server yet.`, and **Installed Applications** shows no version |
-| `dependencies` does not name `cisco-apps-client`, the library's package | no | It is on no package index: pip does not find it, or takes a stranger's package of this name |
+| The package installs under this name in `/opt/voice-xyz/venv` | no | The page always says `It is not on this server yet.`, and **Installed Applications** shows no version |
+| `dependencies` does not name `voice-apps-client`, the library's package | no | It is on no package index: pip does not find it, or takes a stranger's package of this name |
 
 Nothing else of the file is read. Python on the server is 3.11 or later.
 
@@ -98,9 +98,9 @@ Nothing else of the file is read. Python on the server is 3.11 or later.
 | Rule | Checked | When it is not kept |
 |---|---|---|
 | The file is there. Its mode does not matter | before | `This repository is not an application of this server: it has no deploy/install.sh.` |
-| It holds the line `CISCO_APPS_LEVEL=8`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
+| It holds the line `VOICE_APPS_LEVEL=8`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
 | The level is 6 or more: 6 is the first one with the shared login | before | `<name> 1.2.3 does not use this server's login: a newer version is needed.` |
-| The level is the server's or less | before | `<name> 1.2.3 needs cisco-apps level 9: upgrade Cisco Apps first.` |
+| The level is the server's or less | before | `<name> 1.2.3 needs voice-apps level 9: upgrade Voice Apps first.` |
 
 The first such line counts. What each level gives: [Levels](#levels).
 
@@ -116,39 +116,39 @@ The first such line counts. What each level gives: [Levels](#levels).
 | Environment | `PATH`, `HOME=/root`, `LANG=C.UTF-8`, and `http_proxy`, `https_proxy`, `no_proxy` when the process that starts it has them. Nothing else |
 | umask | 022 |
 | Time | 2 hours at most. Then it is stopped, with all it started: `the installer had not ended after 2 hours: it was stopped` |
-| From the pages | In the systemd unit `cisco-apps-install@.service`: with a lower priority than the services (`Nice=10`), a `/tmp` of its own, and no proxy |
-| Network | Its own affair. pip takes your dependencies from PyPI: Cisco Apps has no package index and no cache |
+| From the pages | In the systemd unit `voice-apps-install@.service`: with a lower priority than the services (`Nice=10`), a `/tmp` of its own, and no proxy |
+| Network | Its own affair. pip takes your dependencies from PyPI: Voice Apps has no package index and no cache |
 
-Before it runs, Cisco Apps has copied the version in service (see [Backups](#backups-and-the-way-back)). It has also
-removed a Python environment without `bin/pip`, and moved a `.git` out of `/opt/cisco-xyz/src`.
+Before it runs, Voice Apps has copied the version in service (see [Backups](#backups-and-the-way-back)). It has also
+removed a Python environment without `bin/pip`, and moved a `.git` out of `/opt/voice-xyz/src`.
 
 ### What it may use
 
 | Command | What it does |
 |---|---|
-| `cisco-apps-update --require 8` | Ends with 0 when Cisco Apps gives this level. Else with 1 and `error: this cisco-apps gives level 7, level 8 is needed: update cisco-apps` |
-| `cisco-apps-update --site` | Prints `<site>`, the name of Apache's two sites. Never work it out yourself |
-| `cisco-apps-update --host` | Prints the server's name: `svc.example.net` |
-| `cisco-apps-update` | Makes the private socket's folder, fetches CUCM's missing images. Run it after writing the product file |
-| `cisco-apps-update --check` | Reads the product files and says what is wrong in them; writes nothing |
-| `runuser -u cisco-apps -- /opt/cisco-apps/venv/bin/cisco-apps settings --ready` | Ends with 0 when CUCM is set up and answers Cisco Apps. For an application that needs CUCM for its own work |
+| `voice-apps-update --require 8` | Ends with 0 when Voice Apps gives this level. Else with 1 and `error: this voice-apps gives level 7, level 8 is needed: update voice-apps` |
+| `voice-apps-update --site` | Prints `<site>`, the name of Apache's two sites. Never work it out yourself |
+| `voice-apps-update --host` | Prints the server's name: `svc.example.net` |
+| `voice-apps-update` | Makes the private socket's folder, fetches CUCM's missing images. Run it after writing the product file |
+| `voice-apps-update --check` | Reads the product files and says what is wrong in them; writes nothing |
+| `runuser -u voice-apps -- /opt/voice-apps/venv/bin/voice-apps settings --ready` | Ends with 0 when CUCM is set up and answers Voice Apps. For an application that needs CUCM for its own work |
 
-The full path of the first five is `/usr/local/sbin/cisco-apps-update`.
+The full path of the first five is `/usr/local/sbin/voice-apps-update`.
 
 ### What it must do
 
 | Rule | Checked | When it is not kept |
 |---|---|---|
 | Make every check before the first change | no | A change made before a failed check stays, and the page says `Nothing was changed.` |
-| Replace `/opt/cisco-xyz/src` by a new folder: copy beside, then rename. This is the first change that matters | no | With a copy over the old folder (or `git pull`), a failure is not undone, and the page says `Nothing was changed.` |
-| Install the library, then your package, in `/opt/cisco-xyz/venv` | after a failure: the version is compared | The new version does not count as running: it is undone |
-| Run `systemctl enable cisco-xyz` | no | All is well until the server restarts. Then your application is gone |
-| Run `systemctl restart cisco-xyz` | no, when your installer ends with 0 | The old process goes on, and the page says `Complete` |
-| Write `/etc/cisco-xyz/config.toml` only when it is not there | no | The administrator's changes are lost |
+| Replace `/opt/voice-xyz/src` by a new folder: copy beside, then rename. This is the first change that matters | no | With a copy over the old folder (or `git pull`), a failure is not undone, and the page says `Nothing was changed.` |
+| Install the library, then your package, in `/opt/voice-xyz/venv` | after a failure: the version is compared | The new version does not count as running: it is undone |
+| Run `systemctl enable voice-xyz` | no | All is well until the server restarts. Then your application is gone |
+| Run `systemctl restart voice-xyz` | no, when your installer ends with 0 | The old process goes on, and the page says `Complete` |
+| Write `/etc/voice-xyz/config.toml` only when it is not there | no | The administrator's changes are lost |
 | Leave Apache with files it accepts | after | They are taken back: see [Apache](#apache) |
 | Write the product file, mode 0644 | no | See [The product file](#the-product-file) |
 | Work again on the same version (a repair), and after a try that left the system user, some files, the database | no | The next installation fails |
-| Install no Debian package, enable no Apache module or site, change no file of the two sites | no | The other applications share them. Ask for a [new level](#changing-cisco-apps-for-an-application) |
+| Install no Debian package, enable no Apache module or site, change no file of the two sites | no | The other applications share them. Ask for a [new level](#changing-voice-apps-for-an-application) |
 
 ### How its output is read
 
@@ -162,7 +162,7 @@ The log keeps all of it, without colors, up to 1 MB. The page shows the end, 64 
 
 The exit status is 0 only when all is done.
 
-### What Cisco Apps does after it
+### What Voice Apps does after it
 
 1. It watches the service (see [The service](#the-service)).
 2. It runs `apache2ctl configtest`. When Apache accepts its files, it reloads Apache, whether they changed or not.
@@ -172,7 +172,7 @@ The exit status is 0 only when all is done.
 
 A failure in 3 or 4 is only a line under the result:
 
-- `The shared login does not answer <name>: nobody can log in to it yet (on the server: systemctl status cisco-apps).`
+- `The shared login does not answer <name>: nobody can log in to it yet (on the server: systemctl status voice-apps).`
 - `<name> does not answer at https://svc.example.net/xyz/about (HTTP 503): see Apache's error log on the server.`
 
 ### How an installation ends
@@ -184,7 +184,7 @@ A failure in 3 or 4 is only a line under the result:
 | The new version runs, but your installer or Apache failed | `Failed: <reason>. <name> 1.2.3 runs: it is not undone. Install it again.` |
 | The new version does not run, at an upgrade | `Failed: <reason>. <name> 1.2.2 was put back and is running.` |
 | The new version does not run, at a first installation | `Failed: <reason>. <name> was removed again. Its settings and its data are kept.` If something could not be removed: `<name> does not run, and not all of it could be removed (the log says what).` |
-| The previous version does not run either | `Failed: <reason>. <name> 1.2.2 could not be put back: <name> does not run. Its copy is in /var/backups/cisco-apps/cisco-xyz.` Without a copy: `There was no copy of it.` |
+| The previous version does not run either | `Failed: <reason>. <name> 1.2.2 could not be put back: <name> does not run. Its copy is in /var/backups/voice-apps/voice-xyz.` Without a copy: `There was no copy of it.` |
 | The previous version runs, but a file or the database could not be put back | `Failed: <reason>. <name> runs, but not all of version 1.2.2 could be put back (the log says what). Install it again.` |
 
 The reason is your installer's `error: ` line, or one of these:
@@ -199,28 +199,28 @@ Python environment holds the new version.
 
 ## The names
 
-They all come from the application's name. The code of Cisco Apps uses them as they are: another name is not found, not
+They all come from the application's name. The code of Voice Apps uses them as they are: another name is not found, not
 saved, not put back.
 
 | What | Name | May it change? |
 |---|---|---|
-| Repository, `name` of `pyproject.toml`, Python distribution | `cisco-xyz` | no |
-| System user | `cisco-xyz`. Its main group may have another name | no |
-| Service | `/etc/systemd/system/cisco-xyz.service` | no |
-| Code | `/opt/cisco-xyz/src` | no |
-| Python environment | `/opt/cisco-xyz/venv` | no |
-| Settings file | `/etc/cisco-xyz/config.toml` | no |
-| Product file | `/etc/cisco-apps.d/cisco-xyz.toml` | no |
-| Apache's file, port 80 | `/etc/apache2/<site>.d/cisco-xyz.conf` | no |
-| Apache's file, port 443 | `/etc/apache2/<site>-ssl.d/cisco-xyz-ssl.conf` | no |
-| Private socket to Cisco Apps | `/run/cisco-apps.d/cisco-xyz/apps.sock` | no: Cisco Apps makes it |
-| Backup | `/var/backups/cisco-apps/cisco-xyz/` | no: Cisco Apps makes it |
-| Apache's socket | `/run/cisco-xyz/http.sock` | with `[web] listen_socket` of `config.toml` |
-| Database | `/var/lib/cisco-xyz/cisco-xyz.db` | with `[database] path` of `config.toml` |
-| Marker header | `X-Cisco-Xyz-Https` | yes, but it keeps the form `X-...-Https` |
-| Python module, command, `/usr/local/bin/cisco-xyz` | `ciscoxyz`, `cisco-xyz` in the present applications | yes |
+| Repository, `name` of `pyproject.toml`, Python distribution | `voice-xyz` | no |
+| System user | `voice-xyz`. Its main group may have another name | no |
+| Service | `/etc/systemd/system/voice-xyz.service` | no |
+| Code | `/opt/voice-xyz/src` | no |
+| Python environment | `/opt/voice-xyz/venv` | no |
+| Settings file | `/etc/voice-xyz/config.toml` | no |
+| Product file | `/etc/voice-apps.d/voice-xyz.toml` | no |
+| Apache's file, port 80 | `/etc/apache2/<site>.d/voice-xyz.conf` | no |
+| Apache's file, port 443 | `/etc/apache2/<site>-ssl.d/voice-xyz-ssl.conf` | no |
+| Private socket to Voice Apps | `/run/voice-apps.d/voice-xyz/apps.sock` | no: Voice Apps makes it |
+| Backup | `/var/backups/voice-apps/voice-xyz/` | no: Voice Apps makes it |
+| Apache's socket | `/run/voice-xyz/http.sock` | with `[web] listen_socket` of `config.toml` |
+| Database | `/var/lib/voice-xyz/voice-xyz.db` | with `[database] path` of `config.toml` |
+| Marker header | `X-Voice-Xyz-Https` | yes, but it keeps the form `X-...-Https` |
+| Python module, command, `/usr/local/bin/voice-xyz` | `voicexyz`, `voice-xyz` in the present applications | yes |
 
-`cisco-apps` is the name of Cisco Apps itself: no application may take it.
+`voice-apps` is the name of Voice Apps itself: no application may take it.
 
 ### The address
 
@@ -238,12 +238,12 @@ differs, the links, the style sheet and the inactivity box do not work.
 
 | Address | Application |
 |---|---|
-| `/` and `/cisco-apps/` | Cisco Apps |
-| `/pdm/` | Cisco PDM |
-| `/umb/` | Cisco UMB |
-| `/prc/` | Cisco PRC |
-| `/clm/` | Cisco CLM |
-| `/stm/` | Cisco STM |
+| `/` and `/voice-apps/` | Voice Apps |
+| `/pdm/` | Phone Directories Manager (PDM) |
+| `/umb/` | Unified Messaging Bridge (UMB) |
+| `/prc/` | Phone Remote Control (PRC) |
+| `/clm/` | Certificate Lifecycle Manager (CLM) |
+| `/stm/` | SIP Trunk Manager (STM) |
 
 The present installers write the server's names in their example files: `svc.example.net`, then the word `svc`,
 everywhere in the file. If yours does the same, no address, folder or header of your Apache files may hold the word
@@ -256,29 +256,29 @@ An application needs no TCP port: it listens on its Unix socket. These are taken
 | Port | By |
 |---|---|
 | TCP 80, 443 | Apache |
-| TCP and UDP 5060, TCP 5061 | Cisco STM: the telephone providers (default) |
-| TCP 5071 to 5090 (or UDP, as set on its page) | Cisco STM: CUCM (default) |
-| UDP 10000 to 10999 | Cisco STM: the sound of the calls (default) |
-| TCP 8085, 8086, 8087 | Cisco PDM, Cisco UMB, Cisco PRC: only when their `listen_socket` is empty |
-| TCP 8088 | Cisco CLM and Cisco STM: only when their `listen_socket` is empty |
+| TCP and UDP 5060, TCP 5061 | STM: the telephone providers (default) |
+| TCP 5071 to 5090 (or UDP, as set on its page) | STM: CUCM (default) |
+| UDP 10000 to 10999 | STM: the sound of the calls (default) |
+| TCP 8085, 8086, 8087 | PDM, UMB, PRC: only when their `listen_socket` is empty |
+| TCP 8088 | CLM and STM: only when their `listen_socket` is empty |
 
 ## The product file
 
-`/etc/cisco-apps.d/cisco-xyz.toml` puts your application in the **Navigation** menu, on the login page and on
-**Installed Applications**. Your installer writes it. Root owns it, with mode 0644: Cisco Apps' service must read it.
+`/etc/voice-apps.d/voice-xyz.toml` puts your application in the **Navigation** menu, on the login page and on
+**Installed Applications**. Your installer writes it. Root owns it, with mode 0644: Voice Apps' service must read it.
 Without it, your application is in no menu, and nobody can log in to it.
 
 ```toml
-name = "Cisco Xyz Manager"
+name = "Xyz Manager"
 url = "/xyz/about"
 order = 60
-notice = "Cisco XYZ does this, in one sentence."
+notice = "XYZ does this, in one sentence."
 shared_login = true
 ```
 
 | Key | Type | Default | Limits | What it does |
 |---|---|---|---|---|
-| `name` | string | required | 1 to 100 characters, one line | The full name, everywhere it is shown |
+| `name` | string | required | 1 to 100 characters, one line | The full name, everywhere it is shown. Without the word "Cisco": only Cisco's own products carry that name |
 | `url` | string | required | `/`, then up to 300 characters among `A-Z a-z 0-9 . _ ~ % / + : @ = & ? # -`. Not `//` | The page that the menu and the login open: your About page |
 | `order` | whole number | 100 | 0 to 9999 | The place in the menu; then by name. The present applications have 10, 20, 30, 40 and 50 |
 | `notice` | string | empty | 2000 characters, one line | What it is, in one short sentence: shown on the login page. Your About page says the same |
@@ -288,21 +288,21 @@ shared_login = true
 
 ### The rights
 
-`cucm_password` and `cucm_certificate` are what your own product file says. Cisco Apps keeps no list of the applications
+`cucm_password` and `cucm_certificate` are what your own product file says. Voice Apps keeps no list of the applications
 that may have them. Take only what you need:
 
 - `cucm_password`: your application works with CUCM itself, by AXL for example. All the applications share this account.
   When CUCM refuses the password, do not send it again and again: CUCM would lock the account for every application.
   CUCM's "Default Credential Policy" locks it after 5 wrong passwords in 30 minutes, for 30 minutes. Its "Enhanced
-  Security Credential Policy" locks it after 3 in 15 minutes, until an administrator unlocks it. Cisco PDM and Cisco PRC
-  try again after 35 minutes.
-- `cucm_certificate`: your application renews CUCM's certificate. Only Cisco CLM does.
+  Security Credential Policy" locks it after 3 in 15 minutes, until an administrator unlocks it. PDM and PRC try again
+  after 35 minutes.
+- `cucm_certificate`: your application renews CUCM's certificate. Only CLM does.
 
 There is no limit of the administrators: each one may use every application.
 
 ### The presets
 
-Cisco Apps holds a preset for each of the five present applications, in `share/products/`: a file with the same keys.
+Voice Apps holds a preset for each of the five present applications, in `share/products/`: a file with the same keys.
 Their product files need only `shared_login = true`. A key they set wins over the preset's. A preset alone lists
 nothing.
 
@@ -310,18 +310,18 @@ A new application needs no preset: it writes all its keys itself.
 
 ### A mistake in it
 
-A product file that cannot be used is left out. **Nothing fails**: `cisco-apps-update` still ends with 0. It only prints
-a warning, and Cisco Apps' journal has it too:
+A product file that cannot be used is left out. **Nothing fails**: `voice-apps-update` still ends with 0. It only prints
+a warning, and Voice Apps' journal has it too:
 
 ```
-warning: /etc/cisco-apps.d/cisco-xyz.toml is left out: <why>
+warning: /etc/voice-apps.d/voice-xyz.toml is left out: <why>
 ```
 
 `<why>` is one of these:
 
 ```
-the file's name must be the application's name, in lower case, then .toml (e.g. cisco-pdm.toml)
-cisco-apps is not an application's name
+the file's name must be the application's name, in lower case, then .toml (e.g. voice-pdm.toml)
+voice-apps is not an application's name
 not valid TOML: ...
 cannot be read: ...
 name is missing                      (or url)
@@ -339,50 +339,50 @@ ignored without a message: a `.bak` beside does no harm.
 While the file cannot be used, your pages say, with HTTP 503:
 
 ```
-cisco-xyz is not among the applications of this server now (its product file cannot be used?). Try again in a moment.
+voice-xyz is not among the applications of this server now (its product file cannot be used?). Try again in a moment.
 ```
 
-To be sure, read the output of the plain `cisco-apps-update`:
+To be sure, read the output of the plain `voice-apps-update`:
 
 - it has no `warning: ` line;
-- its line `the shared login: ...` names `cisco-xyz`. It does so only when the system user is there.
+- its line `the shared login: ...` names `voice-xyz`. It does so only when the system user is there.
 
 Without the system user, it says:
 
 ```
-warning: cisco-xyz uses the shared login, but there is no system user cisco-xyz: its installer makes it, then runs this command again
+warning: voice-xyz uses the shared login, but there is no system user voice-xyz: its installer makes it, then runs this command again
 ```
 
-`cisco-apps-update --check` proves less: it does not look for the system user.
+`voice-apps-update --check` proves less: it does not look for the system user.
 
 ## The service
 
 | Rule | Checked | When it is not kept |
 |---|---|---|
-| Its unit is `cisco-xyz.service` | after | `<name> 1.2.3 does not stay in service`: undone |
-| It runs as the system user `cisco-xyz` | no | Cisco Apps closes the connections of any other system user, but root: `The common login of this server does not answer ...` |
+| Its unit is `voice-xyz.service` | after | `<name> 1.2.3 does not stay in service`: undone |
+| It runs as the system user `voice-xyz` | no | Voice Apps closes the connections of any other system user, but root: `The common login of this server does not answer ...` |
 | It answers `GET /health` | after | Undone |
 | The same process answers for 30 seconds in a row, 90 seconds after the end of your installer at the latest | after | Undone. So it must start in less than 60 seconds |
-| It starts, and answers `/health`, without CUCM and without Cisco Apps | no | A stopped CUCM would undo a good version |
+| It starts, and answers `/health`, without CUCM and without Voice Apps | no | A stopped CUCM would undo a good version |
 | It is enabled (`WantedBy=multi-user.target`, `systemctl enable`) | no | It does not come back when the server restarts |
-| It goes on when Cisco Apps restarts: `After=cisco-apps.service`, never `Requires=` | no | An upgrade of Cisco Apps would stop it |
+| It goes on when Voice Apps restarts: `After=voice-apps.service`, never `Requires=` | no | An upgrade of Voice Apps would stop it |
 | It starts again after a crash: `Restart=on-failure` | no | One crash stops it until somebody looks |
 | Its socket's folder is closed to the others: `RuntimeDirectoryMode=0750`, with Apache's `www-data` in the group | no | uvicorn opens the socket itself to everybody: only the folder protects it. Without `www-data`, Apache answers "Service Unavailable" |
 
 ### /health
 
-- It is asked on `/run/cisco-xyz/http.sock`, or on `[web] listen_socket` of `/etc/cisco-xyz/config.toml`. When
+- It is asked on `/run/voice-xyz/http.sock`, or on `[web] listen_socket` of `/etc/voice-xyz/config.toml`. When
   `listen_socket` is empty: on `[web] listen_host` (default 127.0.0.1) and `listen_port`.
 - It must begin to answer within 5 seconds, and end within 10. Do not wait for CUCM in it.
 - **Any HTTP status is a good answer**, 503 too: "I run, and I wait for CUCM".
-- The body may be anything. When it is JSON, one key is read, `"login (cisco-apps)"`. With another value than
+- The body may be anything. When it is JSON, one key is read, `"login (voice-apps)"`. With another value than
   `"answers"` for 60 seconds, the page says that the shared login does not answer. Without this key, it says nothing.
 - Do not publish it with Apache.
 
-The present applications answer 200 or 503 with `"ready"`, `"login (cisco-apps)"`, and what helps to find a fault:
+The present applications answer 200 or 503 with `"ready"`, `"login (voice-apps)"`, and what helps to find a fault:
 
 ```json
-{"ready": true, "login (cisco-apps)": "answers"}
+{"ready": true, "login (voice-apps)": "answers"}
 ```
 
 ### On a TCP port
@@ -395,8 +395,8 @@ Your `_https` must then also check that the request comes from Apache's address.
 
 | Rule | Checked | When it is not kept |
 |---|---|---|
-| It is one SQLite file, `/var/lib/cisco-xyz/cisco-xyz.db` or `[database] path` | no | What is elsewhere is not saved, and does not come back |
-| The system user `cisco-xyz` can read it | before an upgrade | Every upgrade is refused: `The installed version cannot be copied (the database /var/lib/cisco-xyz/cisco-xyz.db: ...).` |
+| It is one SQLite file, `/var/lib/voice-xyz/voice-xyz.db` or `[database] path` | no | What is elsewhere is not saved, and does not come back |
+| The system user `voice-xyz` can read it | before an upgrade | Every upgrade is refused: `The installed version cannot be copied (the database /var/lib/voice-xyz/voice-xyz.db: ...).` |
 | It stays small: it is read whole, in memory, in 10 minutes at most | before an upgrade | The same refusal |
 | A version that changes the tables raises `PRAGMA user_version` | no | After a way back, the old version runs with the new tables |
 | Your commands refuse to open it as root | no | Files that root leaves beside it (`-wal`, `-shm`) can stop the service and the upgrades |
@@ -417,26 +417,26 @@ An older version must refuse a database with a higher `user_version` than its ow
 
 What the administrator sees: [Backups, and the way back](../reference.md#backups-and-the-way-back).
 
-Before your installer runs, Cisco Apps watches the version in service for 30 seconds. If it runs, it copies it to
-`/var/backups/cisco-apps/cisco-xyz/`. If it does not, the copy of before stays. It stays too when systemd started the
+Before your installer runs, Voice Apps watches the version in service for 30 seconds. If it runs, it copies it to
+`/var/backups/voice-apps/voice-xyz/`. If it does not, the copy of before stays. It stays too when systemd started the
 service again 3 times or more, the last time less than 10 minutes ago.
 
 | Saved, and put back | Not saved |
 |---|---|
-| `/opt/cisco-xyz/src` and `/opt/cisco-xyz/venv` | `/etc/cisco-xyz/`, so `config.toml` |
-| `/etc/systemd/system/cisco-xyz.service` | A second unit, a timer, a drop-in of `systemctl edit` |
+| `/opt/voice-xyz/src` and `/opt/voice-xyz/venv` | `/etc/voice-xyz/`, so `config.toml` |
+| `/etc/systemd/system/voice-xyz.service` | A second unit, a timer, a drop-in of `systemctl edit` |
 | The two Apache files | Another Apache file |
-| The product file | `/usr/local/bin/cisco-xyz` |
-| The database, put back only when `user_version` changed | Another file of `/var/lib/cisco-xyz/`, another folder of `/opt/cisco-xyz/` |
+| The product file | `/usr/local/bin/voice-xyz` |
+| The database, put back only when `user_version` changed | Another file of `/var/lib/voice-xyz/`, another folder of `/opt/voice-xyz/` |
 
 Hence a new version must work with the `config.toml` of the version before, and leave it usable by that version.
 
 The way back, in this order: stop the service, the files, the database, `systemctl daemon-reload`, start the service,
-`cisco-apps-update`, Apache when its files changed, 30 seconds of watching.
+`voice-apps-update`, Apache when its files changed, 30 seconds of watching.
 
-After a first installation that does not run, Cisco Apps disables the service and removes the code, the Python
+After a first installation that does not run, Voice Apps disables the service and removes the code, the Python
 environment, the two Apache files and the product file. These stay, and your installer must accept them: the unit's
-file, the system user, `/etc/cisco-xyz/`, `/var/lib/cisco-xyz/`, `/usr/local/bin/cisco-xyz` (which leads nowhere).
+file, the system user, `/etc/voice-xyz/`, `/var/lib/voice-xyz/`, `/usr/local/bin/voice-xyz` (which leads nowhere).
 
 An installation also needs 300 MB free on the disks of `/opt` and `/var/backups`. An upgrade needs more: the size of
 what is copied, a second Python environment, and three times the database. Else nothing is changed:
@@ -444,35 +444,35 @@ what is copied, a second Python environment, and three times the database. Else 
 
 ## Apache
 
-Cisco Apps owns the two sites, `<site>` (port 80) and `<site>-ssl` (port 443). Your application only adds one file to
+Voice Apps owns the two sites, `<site>` (port 80) and `<site>-ssl` (port 443). Your application only adds one file to
 the folder of each. These modules are on: `alias`, `headers`, `proxy`, `proxy_http`, `setenvif`, `ssl`.
 
-`/etc/apache2/<site>.d/cisco-xyz.conf`, port 80:
+`/etc/apache2/<site>.d/voice-xyz.conf`, port 80:
 
 ```apache
-RequestHeader unset X-Cisco-Xyz-Https early
+RequestHeader unset X-Voice-Xyz-Https early
 RedirectMatch 301 "^/xyz(/.*)?$" "https://svc.example.net/xyz$1"
 ```
 
-`/etc/apache2/<site>-ssl.d/cisco-xyz-ssl.conf`, port 443:
+`/etc/apache2/<site>-ssl.d/voice-xyz-ssl.conf`, port 443:
 
 ```apache
-RequestHeader unset X-Cisco-Xyz-Https early
+RequestHeader unset X-Voice-Xyz-Https early
 RedirectMatch 301 "^/xyz$" "/xyz/"
 
 ProxyPass /xyz/static/cucm/ !
-Alias /xyz/static/cucm/ /var/www/cisco-apps/cucm/
+Alias /xyz/static/cucm/ /var/www/voice-apps/cucm/
 <Location /xyz/static/cucm/>
     Header always set X-Content-Type-Options "nosniff"
     Header set Cache-Control "max-age=86400"
 </Location>
 
-ProxyPass        /xyz/ "unix:/run/cisco-xyz/http.sock|http://cisco-xyz/ui/" timeout=30 retry=0 ttl=60
-ProxyPassReverse /xyz/ http://cisco-xyz/ui/
+ProxyPass        /xyz/ "unix:/run/voice-xyz/http.sock|http://voice-xyz/ui/" timeout=30 retry=0 ttl=60
+ProxyPassReverse /xyz/ http://voice-xyz/ui/
 
 <Location /xyz/>
-    RequestHeader set X-Cisco-Xyz-Https "1"
-    SetEnvIf Request_URI "^" cisco_apps_login
+    RequestHeader set X-Voice-Xyz-Https "1"
+    SetEnvIf Request_URI "^" voice_apps_login
     LimitRequestBody 1048576
     Require all granted
 </Location>
@@ -480,16 +480,16 @@ ProxyPassReverse /xyz/ http://cisco-xyz/ui/
 
 | Line | Why | When it is missing |
 |---|---|---|
-| `RequestHeader unset X-Cisco-Xyz-Https early`, at the top of **both** files | The marker header tells your service that the request came by HTTPS. Only Apache may say it: a browser's own copy is dropped first | A browser could pass a plain HTTP request for an HTTPS one. Your installation says nothing. **The next upgrade of Cisco Apps stops**: `an application's Apache snippets do not remove its HTTPS header (above): upgrade that application first` |
-| `RequestHeader set X-Cisco-Xyz-Https "1"` | Your `_https` reads it | Every page answers `HTTPS only.` |
-| `SetEnvIf Request_URI "^" cisco_apps_login` | Apache removes the login's cookie from the requests to an application that does not say this | The login page and your application send the browser to each other for ever |
+| `RequestHeader unset X-Voice-Xyz-Https early`, at the top of **both** files | The marker header tells your service that the request came by HTTPS. Only Apache may say it: a browser's own copy is dropped first | A browser could pass a plain HTTP request for an HTTPS one. Your installation says nothing. **The next upgrade of Voice Apps stops**: `an application's Apache snippets do not remove its HTTPS header (above): upgrade that application first` |
+| `RequestHeader set X-Voice-Xyz-Https "1"` | Your `_https` reads it | Every page answers `HTTPS only.` |
+| `SetEnvIf Request_URI "^" voice_apps_login` | Apache removes the login's cookie from the requests to an application that does not say this | The login page and your application send the browser to each other for ever |
 | `ProxyPass /xyz/static/cucm/ !` and `Alias`, before the other `ProxyPass` | Apache serves CUCM's images itself | No image |
-| `http://cisco-xyz/` in `ProxyPass` | A name of its own, never `localhost`. Apache names a socket's connections by this address only, and takes the one that is the longest beginning of the address to call | Two applications with the same name share one socket (`http://localhost/` and `http://localhost/ui/` too): one answers for both. Only an installation of Cisco Apps warns of it |
+| `http://voice-xyz/` in `ProxyPass` | A name of its own, never `localhost`. Apache names a socket's connections by this address only, and takes the one that is the longest beginning of the address to call | Two applications with the same name share one socket (`http://localhost/` and `http://localhost/ui/` too): one answers for both. Only an installation of Voice Apps warns of it |
 | `/ui/` in `ProxyPass` | The library's pages begin there (`CommonPages.ROOT`) | HTTP 404 |
-| `timeout=30` | A page must answer within 30 seconds. Cisco Apps' own pages wait at most 20 for CUCM | Apache's own limit holds: a longer one |
+| `timeout=30` | A page must answer within 30 seconds. Voice Apps' own pages wait at most 20 for CUCM | Apache's own limit holds: a longer one |
 | `retry=0` | After a restart of the service, Apache tries it again at once | The pages may stay closed for 60 seconds after a restart |
 | `ttl=60` | Apache drops an idle connection after 60 seconds. Your service must keep it longer (75 seconds in the present ones) | An error now and then |
-| `ProxyPassReverse` | It corrects the addresses of the redirects. Without `unix:...`, and as `ProxyPass` writes it | A redirect may lead to `http://cisco-xyz/` |
+| `ProxyPassReverse` | It corrects the addresses of the redirects. Without `unix:...`, and as `ProxyPass` writes it | A redirect may lead to `http://voice-xyz/` |
 | `LimitRequestBody` | The largest form you expect. Your service checks it too | Only Apache's own limit, far larger |
 | `RedirectMatch` | A browser at `http://` goes to `https://`, and `/xyz` goes to `/xyz/` | HTTP 404 at these addresses |
 
@@ -499,18 +499,18 @@ Other rules:
   number), mark these requests: `SetEnvIf Request_URI "^/xyz/phone/" no_query_log`. The HTTPS site never logs it.
 - **The client's address.** Both sites drop the `X-Forwarded-For` of the browser. Your service gets one address, the
   real one.
-- **`www-data`.** After your installer adds it to the group `cisco-xyz`, it restarts Apache, as the present ones do.
-  Cisco Apps only reloads Apache; whether this is enough for a new group was not tried.
-- **When Apache refuses your files**, your installer takes them back, then stops with an error. If it does not, Cisco
+- **`www-data`.** After your installer adds it to the group `voice-xyz`, it restarts Apache, as the present ones do.
+  Voice Apps only reloads Apache; whether this is enough for a new group was not tried.
+- **When Apache refuses your files**, your installer takes them back, then stops with an error. If it does not, Voice
   Apps does. A refused file would stop Apache at its next restart, and every application with it. Until then, every
   other installation would fail too.
 - **An administrator's own lines** belong in another file of the same folder: an upgrade replaces yours.
 
 ## CUCM's images
 
-The Cisco logo, the icons and the header's pictures are Cisco's. They are never in a repository. Cisco Apps fetches them
-from the CUCM publisher's public files, which any browser loads without logging in, into `/var/www/cisco-apps/cucm/`.
-Your pages have them at `/xyz/static/cucm/<name>`: the style sheet of [the kit](#ciscoapps_clientpages) names them
+The Cisco logo, the icons and the header's pictures are Cisco's. They are never in a repository. Voice Apps fetches them
+from the CUCM publisher's public files, which any browser loads without logging in, into `/var/www/voice-apps/cucm/`.
+Your pages have them at `/xyz/static/cucm/<name>`: the style sheet of [the kit](#voiceapps_clientpages) names them
 there.
 
 | Images | What they are for |
@@ -523,20 +523,20 @@ there.
 | `SortAscending16.gif`, `SortDescending16.gif`, `FirstOn.gif`, `PrevOn.gif`, `NextOn.gif`, `LastOn.gif`, `Add16T.gif`, `Subtract16T.gif` | the sort, the pages and the search of a list |
 | `masthead.jpg` | the band of the login page and of the About page |
 | `favicon.ico` | the browser's tab |
-| `ciscologo.gif` | the page that Apache shows while Cisco Apps is stopped |
+| `ciscologo.gif` | the page that Apache shows while Voice Apps is stopped |
 
 - **Any of the 43 may be missing**: no publisher is set, CUCM did not answer, or it no longer has the file. Every page
   must look right without them. The kit has the same colors under each image: do so too in a style sheet of your own.
-- `cisco-apps-update`, which your installer runs, fetches the missing ones. `cisco-apps-update --images` fetches them
+- `voice-apps-update`, which your installer runs, fetches the missing ones. `voice-apps-update --images` fetches them
   all again, after an upgrade of CUCM for example.
 - They come from CUCM's folder `/ccmadmin/themes/VtgBlaf/`, on port 8443. Six come from elsewhere: `masthead.jpg`,
   `directory_number.gif`, `Add16T.gif` and `Subtract16T.gif` from `/ccmadmin/images/`, `favicon.ico` from `/`, and
   `ciscologo.gif` from `/` on port 443.
 - Each file is checked before it is kept: a GIF, a JPEG or an ICO by its first bytes, 128 KB at most.
 - CUCM's certificate is checked too: by the server's authorities, or by the fingerprint accepted at the installation of
-  Cisco Apps.
+  Voice Apps.
 - Level 8 gives them all. At level 7 there are 26 or fewer: `Next24.gif` for example may be missing.
-- You need another image: see [Changing Cisco Apps](#changing-cisco-apps-for-an-application).
+- You need another image: see [Changing Voice Apps](#changing-voice-apps-for-an-application).
 
 ## The shared login
 
@@ -544,12 +544,12 @@ What the administrator sees, and how long a session lasts: [The login](../use.md
 
 ### The private socket
 
-Your service asks Cisco Apps on `/run/cisco-apps.d/cisco-xyz/apps.sock`, in JSON over HTTP. The library does it for you.
+Your service asks Voice Apps on `/run/voice-apps.d/voice-xyz/apps.sock`, in JSON over HTTP. The library does it for you.
 
-- Only the system user `cisco-xyz` and root are answered. The system says who connects: there is no password.
-- `cisco-apps-update` makes the folder. The socket opens up to 8 seconds later. So a check at the end of your installer
+- Only the system user `voice-xyz` and root are answered. The system says who connects: there is no password.
+- `voice-apps-update` makes the folder. The socket opens up to 8 seconds later. So a check at the end of your installer
   must try again for 10 seconds or more.
-- The socket may be missing at any time: Cisco Apps restarts, or is upgraded. Your service must accept it.
+- The socket may be missing at any time: Voice Apps restarts, or is upgraded. Your service must accept it.
 
 | Request | Answers |
 |---|---|
@@ -579,7 +579,7 @@ session, also after a restart of your service.
 ### The rights of the administrators
 
 Whoever may log in may use every application: [Administrators](../use.md#administrators). There is no right for one
-application, and no read-only access. If yours needs one, it is a change of Cisco Apps.
+application, and no read-only access. If yours needs one, it is a change of Voice Apps.
 
 ### CUCM's settings
 
@@ -590,23 +590,23 @@ application, and no read-only access. If yours needs one, it is a change of Cisc
 - each time they change: at once when somebody opens a page of yours, else within 30 seconds;
 - again, when your function ended with an error. The error is in the journal.
 
-Without `known`, it asks every 2 seconds until Cisco Apps answers. Settings without a publisher never replace good ones:
-Cisco Apps was installed again and is not set up yet.
+Without `known`, it asks every 2 seconds until Voice Apps answers. Settings without a publisher never replace good ones:
+Voice Apps was installed again and is not set up yet.
 
 An application that works without its pages (phones, calls...) keeps the last settings in its own database, with
 `settings.dump()`. At its start it reads them with `Settings.load(text)`, and gives them as `known` when they are
-`ready`. It then works while Cisco Apps does not answer.
+`ready`. It then works while Voice Apps does not answer.
 
 ## The library
 
-`ciscoapps_client` is in Cisco Apps' repository, in `client/`. It is on no package index. Your installer puts it in your
+`voiceapps_client` is in Voice Apps' repository, in `client/`. It is on no package index. Your installer puts it in your
 Python environment, before your own package:
 
 ```bash
-/opt/cisco-xyz/venv/bin/pip install --upgrade /opt/cisco-apps/src/client
+/opt/voice-xyz/venv/bin/pip install --upgrade /opt/voice-apps/src/client
 ```
 
-It brings `httpx` only. For the pages (`ciscoapps_client.web` and `ciscoapps_client.pages`), your `dependencies` name
+It brings `httpx` only. For the pages (`voiceapps_client.web` and `voiceapps_client.pages`), your `dependencies` name
 these three:
 
 ```toml
@@ -615,23 +615,23 @@ dependencies = ["starlette>=1.10,<2", "jinja2>=3.1.6", "python-multipart>=0.0.18
 
 Without `python-multipart`, **Logout** fails: it reads a form.
 
-The library in your environment is the one of the day of your installation. An upgrade of Cisco Apps does not change it:
+The library in your environment is the one of the day of your installation. An upgrade of Voice Apps does not change it:
 install your application again for that.
 
-### ciscoapps_client
+### voiceapps_client
 
 | Name | What it is |
 |---|---|
-| `COOKIE` | The name of the login's cookie, `__Host-cisco-apps` |
-| `CiscoApps(key, *, transport=None)` | The connection to Cisco Apps. `key` is `"cisco-xyz"`. `transport` is for tests |
+| `COOKIE` | The name of the login's cookie, `__Host-voice-apps` |
+| `VoiceApps(key, *, transport=None)` | The connection to Voice Apps. `key` is `"voice-xyz"`. `transport` is for tests |
 | `App` | One entry of the menu: `key`, `name`, `url` |
 | `Session` | Who is logged in |
 | `Settings` | What the applications share |
 | `LoginNeeded` | Nobody is logged in. `.location` is the path to send the browser to |
-| `Unavailable` | Cisco Apps does not answer, or cannot say who may log in. Its text is for the page, with HTTP 503 |
-| `Refused` | Cisco Apps refuses what was asked. Its text says why |
+| `Unavailable` | Voice Apps does not answer, or cannot say who may log in. Its text is for the page, with HTTP 503 |
+| `Refused` | Voice Apps refuses what was asked. Its text says why |
 
-`CiscoApps`: each request waits 10 seconds at most.
+`VoiceApps`: each request waits 10 seconds at most.
 
 | Name | What it does |
 |---|---|
@@ -642,7 +642,7 @@ install your application again for that.
 | `await cucm_certificate_renewed(pem)` | Gives CUCM's new certificate. It needs the right `cucm_certificate`. Raises `Refused`, `Unavailable` |
 | `await aclose()` | At the end of the service |
 | `key`, `socket` | The application's name; the private socket's path |
-| `login_path` | The login page with your application chosen: `/?app=cisco-xyz` |
+| `login_path` | The login page with your application chosen: `/?app=voice-xyz` |
 | `menu` | The entries of **Navigation**, as last answered |
 | `answering` | `None` (not asked yet), `True` or `False`: for your `/health` |
 
@@ -672,14 +672,14 @@ install your application again for that.
 | `api_user`, `password` | CUCM's account. Empty without the right `cucm_password` |
 | `timezone` | The pages' time zone |
 | `ready` | True when CUCM is set up |
-| `tls_context()` | An `ssl.SSLContext` that trusts CUCM as Cisco Apps does. Use it for every connection to CUCM |
+| `tls_context()` | An `ssl.SSLContext` that trusts CUCM as Voice Apps does. Use it for every connection to CUCM |
 | `dump()`, `load(text)` | To keep them in your database. The text may hold the password |
 
-### ciscoapps_client.web
+### voiceapps_client.web
 
 What is behind the pages of every application, for Starlette and Jinja2: the checks of each page, **Logout**, the
 inactivity box, the security headers. Your class of pages takes the mixin `CommonPages`, after the kit's `PageKit`:
-`class Views(PageKit, CommonPages)`. How the pages look and work is in [the next section](#ciscoapps_clientpages).
+`class Views(PageKit, CommonPages)`. How the pages look and work is in [the next section](#voiceapps_clientpages).
 
 What your class gives:
 
@@ -690,7 +690,7 @@ What your class gives:
 | The page `/ui/about` | The application's address leads there, and so does **About** in the header |
 | `http_error` as Starlette's handler of `HTTPException` | Else the answers 404 and 405 have no security headers |
 | `server_error` as the handler of `Exception`, with the kit | Else an error of your code shows a line without a page |
-| `app.router.redirect_slashes = False` | Else Starlette sends the browser to `http://cisco-xyz/` |
+| `app.router.redirect_slashes = False` | Else Starlette sends the browser to `http://voice-xyz/` |
 
 What it gives:
 
@@ -715,8 +715,8 @@ These names are taken too, do not use them in your class: `apps`, `base`, `app_n
 |---|---|
 | 403 `HTTPS only.` | `_https` says no |
 | 303 to the login page | Nobody is logged in, or no longer an administrator |
-| 503 `The common login of this server does not answer (its service, cisco-apps, is not running?). Try again in a moment.` | Cisco Apps does not answer |
-| 503 `The rights cannot be checked: the list of administrators could not be read from CUCM for 15 minutes. Try again later.` | CUCM does not answer Cisco Apps |
+| 503 `The common login of this server does not answer (its service, voice-apps, is not running?). Try again in a moment.` | Voice Apps does not answer |
+| 503 `The rights cannot be checked: the list of administrators could not be read from CUCM for 15 minutes. Try again later.` | CUCM does not answer Voice Apps |
 | 403 `Form refused (wrong origin).` | With `post=True`: the form comes from another address |
 
 With the kit, a person gets these sentences on a page, and a program gets the line alone.
@@ -728,7 +728,7 @@ The rest of the module: `common_templates()`, `public_origin(url)`, `csp_path(pa
 `SECURITY_HEADERS`, `WARNING_SECONDS` (300: the inactivity box opens 5 minutes before the end), `IDLE_SCRIPT`,
 `SESSION_PATH`, `CSRF_HEADER`, `SMALL_BODY`.
 
-### ciscoapps_client.pages
+### voiceapps_client.pages
 
 The *kit*: it draws the pages from what you give it, as CUCM's own. It came with level 8. How to use it is in
 [pages.md](pages.md#the-kit). Here is what it asks of your class, and what it adds to it.
@@ -738,7 +738,7 @@ What your class gives:
 | | |
 |---|---|
 | A call of `set_up_pages(templates=None, *, sheet=None, static="/static", calls=())`, after `set_up_common` | `templates` is the loader of your own templates: the texts of your online help, in `help/`. `sheet` is a style sheet of your own, (its path, its text): most applications have none. `calls` are the paths of the pages that load themselves again |
-| `*self.page_routes()` among the routes | `/ui/go`, `/ui/help`, `/ui/help/`, `/ui/help/{topic}`, `/ui/static/ciscoapps.css`, `/ui/static/ciscoapps.js`, and your own sheet |
+| `*self.page_routes()` among the routes | `/ui/go`, `/ui/help`, `/ui/help/`, `/ui/help/{topic}`, `/ui/static/voiceapps.css`, `/ui/static/voiceapps.js`, and your own sheet |
 | `help`, a `Help` | The table of contents of the online help. Without it, the menu **Help** has only **About** |
 | `menus(session)` | The menus. The kit adds **Help** at the end |
 | `targets()` | The pages that Related Links open, by name. Nothing without it |
@@ -774,16 +774,16 @@ The modules beside it are `forms`, `lists`, `texts`, `onlinehelp`, and `reading`
 
 ### The templates
 
-With the kit, there is nothing to include: its page `ciscoapps/page.html` has all of this.
+With the kit, there is nothing to include: its page `voiceapps/page.html` has all of this.
 
 An application that draws its pages itself, as those of level 7 did, needs a Jinja2 environment with `autoescape`, whose
 loader has its templates and `common_templates()`. It includes these three:
 
 | Template | Where to include it |
 |---|---|
-| `ciscoapps/idle_head.html` | in `<head>` |
-| `ciscoapps/header.html` | at the top of the page |
-| `ciscoapps/idle.html` | at the end of the page |
+| `voiceapps/idle_head.html` | in `<head>` |
+| `voiceapps/header.html` | at the top of the page |
+| `voiceapps/idle.html` | at the end of the page |
 
 - Its page has an element with `id="navskip"`: **Skip to Content** leads there.
 - Its own style sheet gives their look to these classes, which the kit's sheet does not know: `cuesheader`, `hdr-beg`,
@@ -794,23 +794,23 @@ loader has its templates and `common_templates()`. It includes these three:
 - These `id` are taken: `appNav`, `logoutForm`, `timeoutWarningDialog`, `timeoutWarningTitle`, `timeoutWarningText`,
   `timeoutContinue`, `timeoutSignOut`.
 
-In both cases, **Navigation** lists the installed applications, then Cisco Apps Administration, then Cisco Unified CM
-Administration. Its **Go** asks Cisco Apps, at `/cisco-apps/go`: an application installed later is there at once.
+In both cases, **Navigation** lists the installed applications, then Voice Apps Administration, then Cisco Unified CM
+Administration. Its **Go** asks Voice Apps, at `/voice-apps/go`: an application installed later is there at once.
 
-### ciscoapps_client.testing
+### voiceapps_client.testing
 
-`FakeCiscoApps` answers your tests as Cisco Apps does, without a server.
+`FakeVoiceApps` answers your tests as Voice Apps does, without a server.
 
 | Name | What it does |
 |---|---|
-| `FakeCiscoApps(key, *, password=False, timezone="")` | `password=True`: your application has the right `cucm_password` |
-| `client()` | A `CiscoApps` to give to your pages |
+| `FakeVoiceApps(key, *, password=False, timezone="")` | `password=True`: your application has the right `cucm_password` |
+| `client()` | A `VoiceApps` to give to your pages |
 | `log_in(userid="bjones", name="Bob Jones", kind="end", **more)` | Somebody logs in. It gives the cookie's value. `more`: `idle_left`, `max_left`, `previous_login` |
 | `set_cucm(**values)` | Somebody saves CUCM's settings |
-| `down` | `True`: Cisco Apps does not run |
+| `down` | `True`: Voice Apps does not run |
 | `rights_unknown` | A text: the administrators cannot be read, and this is what the page says |
 | `not_admin` | A set of accounts that are no longer administrators |
-| `refuses_certificate` | A text: why Cisco Apps refuses the certificate |
+| `refuses_certificate` | A text: why Voice Apps refuses the certificate |
 | `certificates` | The certificates your application gave |
 | `logins` | The open sessions, by cookie |
 | `key`, `version`, `timezone`, `cucm` | What it answers |
@@ -825,78 +825,84 @@ It differs from the real one in two things:
 
 ## Levels
 
-The level says what an application may rely on. It is raised when Cisco Apps gives something more, and nothing of a
-level goes away. `cisco-apps-update --version` prints it. A new application asks for level 8.
+The level says what an application may rely on. It is raised when Voice Apps gives something more, and nothing of a
+level goes away (but the old names, at level 8). `voice-apps-update --version` prints it. A new application asks for
+level 8.
 
 **Level 1**: the Debian packages `python3` (3.11 or later), `python3-venv`, `apache2` and `ssl-cert`; Apache's modules
 and its two sites, each with the folder of the applications' files; CUCM's images; the product files and
-`cisco-apps-update`; the presets of Cisco PDM and Cisco UMB.
+`voice-apps-update`; the presets of PDM and UMB.
 
-**Level 2** (cisco-apps 0.2.2): level 1, and the preset of Cisco PRC.
+**Level 2** (voice-apps 0.2.2): level 1, and the preset of PRC.
 
-**Level 3** (cisco-apps 0.3.0): level 2, and the Debian packages `git` (the repositories), `ca-certificates` (HTTPS to
+**Level 3** (voice-apps 0.3.0): level 2, and the Debian packages `git` (the repositories), `ca-certificates` (HTTPS to
 GitHub, PyPI and CUCM), `curl` and `sudo` (the commands of the documents). An application's installer then installs no
 package.
 
-**Level 4** (cisco-apps 0.4.0): level 3, and the preset of Cisco CLM.
+**Level 4** (voice-apps 0.4.0): level 3, and the preset of CLM.
 
-**Level 5** (cisco-apps 0.5.0): level 4, the preset of Cisco STM, and the Debian packages that compile its Asterisk:
+**Level 5** (voice-apps 0.5.0): level 4, the preset of STM, and the Debian packages that compile its Asterisk:
 `build-essential`, `pkg-config`, `patch`, `bzip2`, `libedit-dev`, `libjansson-dev`, `libsqlite3-dev`, `libssl-dev`,
 `libsrtp2-dev`, `libxml2-dev`, `uuid-dev`. They take about 400 MB.
 
-**Level 6** (cisco-apps 1.0.0): level 5, the shared login and CUCM's settings: the service `cisco-apps`, a private
-socket for each application, and the library `ciscoapps_client`. An application that asks for a lower level is refused.
+**Level 6** (voice-apps 1.0.0): level 5, the shared login and CUCM's settings: the service `voice-apps`, a private
+socket for each application, and the library `voiceapps_client`. An application that asks for a lower level is refused.
 
-**Level 7** (cisco-apps 1.1.0): level 6, and the library's common pages, `ciscoapps_client.web`: the same header,
+**Level 7** (voice-apps 1.1.0): level 6, and the library's common pages, `voiceapps_client.web`: the same header,
 **Navigation** menu, **Logout** and inactivity box in every application.
 
-**Level 8** (cisco-apps 1.3.0): level 7, and the library's page kit, `ciscoapps_client.pages`, with its style sheet and
+**Level 8** (voice-apps 1.3.0): level 7, and the library's page kit, `voiceapps_client.pages`, with its style sheet and
 its script: menus, forms, lists, questions and online help drawn as CUCM's. Also the images of CUCM that it uses: 43 in
 all.
 
-## What Cisco Apps does not do for you
+All the names changed with level 8: "voice" took the place of "cisco". The lines above have the new ones. They are the
+names of the repositories, the services and the folders (`voice-xyz`), the library `voiceapps_client`, the header
+`X-Voice-Xyz-Https`, the Apache variable `voice_apps_login`, the line `VOICE_APPS_LEVEL=` and the address
+`/voice-apps/`. An application written for an earlier level must take the new names: the old ones are no longer known.
+
+## What Voice Apps does not do for you
 
 | What it does not do | What follows |
 |---|---|
-| Save, stop or put back a second systemd unit, a timer or a drop-in | An upgrade that fails leaves the new one. Keep all in one service, or [change Cisco Apps](#changing-cisco-apps-for-an-application) |
-| Save `/etc/cisco-xyz/config.toml` | A version that changes it cannot be undone completely. Keep the settings in the database |
+| Save, stop or put back a second systemd unit, a timer or a drop-in | An upgrade that fails leaves the new one. Keep all in one service, or [change Voice Apps](#changing-voice-apps-for-an-application) |
+| Save `/etc/voice-xyz/config.toml` | A version that changes it cannot be undone completely. Keep the settings in the database |
 | Notice that your installer ended with 0 without restarting the service | `Complete`, with the old version still running |
 | Notice that the service is not enabled | It is gone when the server restarts |
-| Undo a change made inside the old `/opt/cisco-xyz/src` | It is undone only when `src` is another folder than before |
+| Undo a change made inside the old `/opt/voice-xyz/src` | It is undone only when `src` is another folder than before |
 | Compare the addresses of two applications | The Apache file that is read first wins |
 | Check your two Apache files, but for what Apache itself refuses | A missing marker or cookie line shows later: see [Apache](#apache) |
-| Check your product file during the installation | Your application is in no menu. Read the output of `cisco-apps-update` |
+| Check your product file during the installation | Your application is in no menu. Read the output of `voice-apps-update` |
 | Fix the versions of your Python dependencies | pip takes the latest ones that your `pyproject.toml` allows. The commit shown does not name them |
-| Give a proxy to an installation from the pages | Behind a proxy, two units need `https_proxy` in their environment (not tried): `systemctl edit cisco-apps.service` for **Next**, `systemctl edit cisco-apps-install@.service` for **Install**. On the command line, root's own variables count |
-| Uninstall | Your `docs/setup.md` gives the commands. They remove the service, the two Apache files and the product file, then run `cisco-apps-update` |
+| Give a proxy to an installation from the pages | Behind a proxy, two units need `https_proxy` in their environment (not tried): `systemctl edit voice-apps.service` for **Next**, `systemctl edit voice-apps-install@.service` for **Install**. On the command line, root's own variables count |
+| Uninstall | Your `docs/setup.md` gives the commands. They remove the service, the two Apache files and the product file, then run `voice-apps-update` |
 | Limit an administrator to some applications | Each one has them all |
 | Give an installer | Each application has its own copy. Take the example's: see the [guide](README.md) |
 
-## Changing Cisco Apps for an application
+## Changing Voice Apps for an application
 
-Most applications need no change of Cisco Apps. These do:
+Most applications need no change of Voice Apps. These do:
 
 | You need | Files | Tests |
 |---|---|---|
 | A Debian package | `PACKAGES` in `deploy/install.sh` | the list in `tests/test_install.py` |
 | An Apache module | `MODULES` in `deploy/install.sh` | none names them |
-| Another image of CUCM: a GIF, a JPEG or an ICO of 128 KB at most | `CUCM_IMAGES` in `bin/cisco-apps-update` | the number and the paths in `tests/test_update.py` |
-| Something that the page kit does not have, and that another application needs too | `client/ciscoapps_client/`, and [pages.md](pages.md) | `tests/test_page_kit.py` |
-| A preset (never required) | `share/products/cisco-xyz.toml`, `APPS` in `client/ciscoapps_client/testing.py`, the documents' tables of the applications | the list and the number of presets in `tests/test_update.py`; `tests/test_common_pages.py` compares `APPS` with the presets |
-| A second unit, or another folder of `/opt/cisco-xyz/`, saved and put back | `units()` and `files_of()` in `bin/cisco-apps-install`; `Found.restarts` in `src/ciscoapps/web/software.py`, what the page says it restarts | `tests/test_software_install.py`, `tests/test_software_pages.py` |
-| A limit of the administrators for one application | `State.admin()` in `src/ciscoapps/server.py` | `tests/test_admins.py` |
+| Another image of CUCM: a GIF, a JPEG or an ICO of 128 KB at most | `CUCM_IMAGES` in `bin/voice-apps-update` | the number and the paths in `tests/test_update.py` |
+| Something that the page kit does not have, and that another application needs too | `client/voiceapps_client/`, and [pages.md](pages.md) | `tests/test_page_kit.py` |
+| A preset (never required) | `share/products/voice-xyz.toml`, `APPS` in `client/voiceapps_client/testing.py`, the documents' tables of the applications | the list and the number of presets in `tests/test_update.py`; `tests/test_common_pages.py` compares `APPS` with the presets |
+| A second unit, or another folder of `/opt/voice-xyz/`, saved and put back | `units()` and `files_of()` in `bin/voice-apps-install`; `Found.restarts` in `src/voiceapps/web/software.py`, what the page says it restarts | `tests/test_software_install.py`, `tests/test_software_pages.py` |
+| A limit of the administrators for one application | `State.admin()` in `src/voiceapps/server.py` | `tests/test_admins.py` |
 
-Today, only Cisco STM has a second unit and another folder (its Asterisk). Both are written by name in the code.
+Today, only STM has a second unit and another folder (its Asterisk). Both are written by name in the code.
 
 Each of the first five raises the level, so that your installer can ask for it:
 
-1. add 1 to `LEVEL` in `src/ciscoapps/__init__.py`, with its line in the comment above it;
+1. add 1 to `LEVEL` in `src/voiceapps/__init__.py`, with its line in the comment above it;
 2. change the version in the same file, and in `client/pyproject.toml`;
 3. add the level to [Levels](#levels), in the same form: the tests read it;
 4. change the level and the version expected in `tests/test_update.py`;
-5. write the new level in your `CISCO_APPS_LEVEL=` line.
+5. write the new level in your `VOICE_APPS_LEVEL=` line.
 
-An application that asks for this level is refused until the administrator upgrades Cisco Apps.
+An application that asks for this level is refused until the administrator upgrades Voice Apps.
 
-Another owner of repositories is no change of the code: root adds it to `/etc/cisco-apps/install.toml`, on the server.
+Another owner of repositories is no change of the code: root adds it to `/etc/voice-apps/install.toml`, on the server.
 What is installed runs as root there: name only the accounts you trust.

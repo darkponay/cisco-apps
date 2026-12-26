@@ -1,7 +1,0 @@
-# Cisco PRC in the menu Navigation: its entry while /etc/cisco-apps.d/cisco-prc.toml exists (Cisco PRC's
-# installer writes that file; a key set there wins over this one).
-name = "Cisco Phone Remote Control"
-url = "/prc/about"
-order = 30
-notice = "Cisco PRC shows the screen of Cisco IP phones and presses their keys, from the web."
-cucm_password = true

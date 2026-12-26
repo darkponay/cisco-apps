@@ -3,8 +3,8 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cisco-apps"
-description = "The foundation of a host of Cisco applications: their common login page and CUCM settings"
+name = "voice-apps"
+description = "The foundation of a host of applications for CUCM: their common login page and CUCM settings"
 requires-python = ">=3.11"
 dynamic = ["version"]
 dependencies = [
@@ -21,19 +21,19 @@ dependencies = [
 test = ["pytest>=8"]
 
 [project.scripts]
-cisco-apps = "ciscoapps.cli:main"
+voice-apps = "voiceapps.cli:main"
 
 [tool.setuptools.dynamic]
-version = { attr = "ciscoapps.__version__" }
+version = { attr = "voiceapps.__version__" }
 
 [tool.setuptools.packages.find]
-# client/ is the library of the common login and pages: Cisco Apps draws its own pages with it too.
+# client/ is the library of the common login and pages: Voice Apps draws its own pages with it too.
 where = ["src", "client"]
-include = ["ciscoapps*"]
+include = ["voiceapps*"]
 
 [tool.setuptools.package-data]
-"ciscoapps.web" = ["templates/*.html", "templates/help/*.html"]
-ciscoapps_client = ["templates/ciscoapps/*.html", "static/*.js", "static/*.css"]
+"voiceapps.web" = ["templates/*.html", "templates/help/*.html"]
+voiceapps_client = ["templates/voiceapps/*.html", "static/*.js", "static/*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

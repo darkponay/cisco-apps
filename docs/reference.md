@@ -1,11 +1,11 @@
-# Reference of Cisco Apps
+# Reference of Voice Apps
 
-Where everything is, and how Cisco Apps behaves exactly. To do something: [Use](use.md). When something is wrong:
+Where everything is, and how Voice Apps behaves exactly. To do something: [Use](use.md). When something is wrong:
 [Troubleshoot](troubleshoot.md).
 
 ## Settings
 
-They are set on the pages, and kept in the database. `cisco-apps settings` lists them with the names of the second
+They are set on the pages, and kept in the database. `voice-apps settings` lists them with the names of the second
 column.
 
 | Page and field | Setting | Default | Values |
@@ -22,17 +22,17 @@ column.
 
 - A value that is the default is not kept in the database. If a later version has another default, that one then counts.
 - "Also Trusted", in **System > CUCM Settings**, is not a field. It is CUCM's new certificate, given by the
-  application that renewed it (Cisco CLM). A new publisher or certificate saved there removes it.
+  application that renewed it (CLM). A new publisher or certificate saved there removes it.
 - One of "Administration Groups" and "Administrator Accounts" must hold a name.
 
 The applications get the publisher, the AXL version, the certificates and the time zone. Only an application whose
-product file says `cucm_password = true` also gets the AXL account and its password. Today: Cisco PDM and Cisco PRC.
+product file says `cucm_password = true` also gets the AXL account and its password. Today: PDM and PRC.
 
 ## Configuration file
 
 Two files on the server. No page changes them, and neither holds a secret.
 
-**`/etc/cisco-apps/cisco-apps.toml`** is written by the installer. Run the installer again to change the publisher.
+**`/etc/voice-apps/voice-apps.toml`** is written by the installer. Run the installer again to change the publisher.
 
 | Key | Meaning |
 |---|---|
@@ -40,7 +40,7 @@ Two files on the server. No page changes them, and neither holds a secret.
 | `publisher` | the CUCM publisher that the pages' images come from; empty: none |
 | `publisher_sha256` | the certificate accepted for these images; not there when this server's authorities trust it |
 
-**`/etc/cisco-apps/install.toml`** is written once by the installer, then it is yours. It says whose GitHub
+**`/etc/voice-apps/install.toml`** is written once by the installer, then it is yours. It says whose GitHub
 repositories may be installed: see [What is accepted](#what-is-accepted).
 
 ```toml
@@ -51,7 +51,7 @@ owners = ["darkponay"]
 
 | Link | What is installed |
 |---|---|
-| The repository: `https://github.com/<owner>/cisco-pdm` | its latest release; its default branch while it has no release |
+| The repository: `https://github.com/<owner>/voice-pdm` | its latest release; its default branch while it has no release |
 | Its releases: `.../releases`, `.../releases/latest`, `.../tags` | its latest release |
 | One release: `.../releases/tag/v0.3.0` | this release |
 | A file of a release: `.../releases/download/v0.3.0/<file>`, `.../archive/refs/tags/v0.3.0.zip` (or `.tar.gz`) | this release. The file itself is not used |
@@ -66,13 +66,13 @@ owners = ["darkponay"]
 
 What is installed runs as root on this server, and whoever may log in may ask for it. So:
 
-- **Only the GitHub accounts of `/etc/cisco-apps/install.toml`.** To allow another one, add its name to the list, as
+- **Only the GitHub accounts of `/etc/voice-apps/install.toml`.** To allow another one, add its name to the list, as
   root: `owners = ["darkponay", "example"]`. It counts at once. Name only accounts that you trust. Remove one that is
   renamed or deleted on GitHub: anybody can then take its name.
-- **Only what is made for Cisco Apps.** The repository's name, its `pyproject.toml` and its release must agree. The
-  exact rules: [What Cisco Apps expects of an application](developers/contract.md).
+- **Only what is made for Voice Apps.** The repository's name, its `pyproject.toml` and its release must agree. The
+  exact rules: [What Voice Apps expects of an application](developers/contract.md).
 - **Never an older version** over a newer one. The same version may be installed again: that repairs it.
-- **Not an application that needs a newer Cisco Apps**, until Cisco Apps is upgraded. Not one that does not use this
+- **Not an application that needs a newer Voice Apps**, until Voice Apps is upgraded. Not one that does not use this
   login.
 - **Only what the page showed.** If the link leads to another commit in the meantime, nothing is changed.
 - **One installation at a time**, and only with enough free disk space: 300 MB and, for an upgrade, the size of what is
@@ -91,15 +91,15 @@ versions: the commit shown does not name them.
 
 ## Backups and the way back
 
-Before an installation changes anything, the version in service is copied to `/var/backups/cisco-apps/<application>/`.
+Before an installation changes anything, the version in service is copied to `/var/backups/voice-apps/<application>/`.
 There is one copy per application: the last version that ran.
 
 | In the copy | Not in the copy |
 |---|---|
 | its code and its Python environment (`/opt/<application>/src`, `venv`) | `/etc/<application>/config.toml` |
-| its systemd unit; for Cisco STM, Asterisk and its unit too | your changes made with `systemctl edit` |
-| its files in Apache's two folders; for Cisco Apps, the two sites too | the other files of `/etc/apache2` |
-| its product file; for Cisco Apps, `/etc/cisco-apps/cisco-apps.toml` | `/etc/cisco-apps/install.toml` |
+| its systemd unit; for STM, Asterisk and its unit too | your changes made with `systemctl edit` |
+| its files in Apache's two folders; for Voice Apps, the two sites too | the other files of `/etc/apache2` |
+| its product file; for Voice Apps, `/etc/voice-apps/voice-apps.toml` | `/etc/voice-apps/install.toml` |
 | its database | the other files of `/var/lib/<application>` |
 
 What happens then:
@@ -122,9 +122,9 @@ What happens then:
 What was replaced is in the folder `failed` of the copy, for 30 days. After several tries, it holds the files of the
 last one, and every database.
 
-The copies are for root only, because the databases hold passwords. (Cisco CLM's holds those of the servers, and the
-key of its own certificate authority.) You may delete the copy of an application that runs well:
-`rm -r /var/backups/cisco-apps/cisco-xxx`.
+The copies are for root only, because the databases hold passwords. (CLM's holds those of the servers, and the key of
+its own certificate authority.) You may delete the copy of an application that runs well:
+`rm -r /var/backups/voice-apps/voice-xxx`.
 
 These copies are for a failed upgrade only: they are on the same disk. Your own backup of the server should hold `/etc`,
 `/var/lib` and `/opt`.
@@ -133,23 +133,23 @@ These copies are for a failed upgrade only: they are on the same disk. Your own 
 
 | Path | What it is |
 |---|---|
-| `/opt/cisco-apps/src`, `/opt/cisco-apps/venv` | the code, and its Python environment |
-| `/usr/local/bin/cisco-apps` | the service's command (a link into the environment) |
-| `/usr/local/sbin/cisco-apps-update` | the command for the images and the private sockets (a link into the code) |
-| `/usr/local/sbin/cisco-apps-install` | the command that installs (a file of its own) |
-| `/etc/cisco-apps/` | the two [configuration files](#configuration-file) |
-| `/etc/cisco-apps.d/<application>.toml` | the installed applications' product files. An application is in the menu while its file is there. [What is in it](developers/contract.md#the-product-file) |
-| `/var/lib/cisco-apps/cisco-apps.db` | the database: the settings, the AXL account's password, the failed logins, the last login of each administrator. Its folder is the service's alone (mode 700) |
-| `/var/lib/cisco-apps-install/state.json`, `log` | the last installation, as the page shows it |
-| `/var/backups/cisco-apps/<application>/` | the [copies](#backups-and-the-way-back), root's alone (mode 700) |
-| `/var/www/cisco-apps/cucm/` | CUCM's images. [Which ones](developers/contract.md#cucms-images) |
-| `/var/www/cisco-apps/index.html`, `root.css` | the page shown while the service is stopped |
-| `/etc/systemd/system/cisco-apps.service` | the service |
-| `/etc/systemd/system/cisco-apps-install.socket`, `cisco-apps-install@.service` | what the pages ask to install |
-| `/etc/tmpfiles.d/cisco-apps.conf` | makes `/run/cisco-apps.d` again at each start of the server |
-| `/run/cisco-apps/http.sock` | where Apache reaches the service |
-| `/run/cisco-apps.d/<application>/apps.sock` | where each application asks who is logged in. Only its own system user can |
-| `/run/cisco-apps-install.sock` | where the pages ask for an installation |
+| `/opt/voice-apps/src`, `/opt/voice-apps/venv` | the code, and its Python environment |
+| `/usr/local/bin/voice-apps` | the service's command (a link into the environment) |
+| `/usr/local/sbin/voice-apps-update` | the command for the images and the private sockets (a link into the code) |
+| `/usr/local/sbin/voice-apps-install` | the command that installs (a file of its own) |
+| `/etc/voice-apps/` | the two [configuration files](#configuration-file) |
+| `/etc/voice-apps.d/<application>.toml` | the installed applications' product files. An application is in the menu while its file is there. [What is in it](developers/contract.md#the-product-file) |
+| `/var/lib/voice-apps/voice-apps.db` | the database: the settings, the AXL account's password, the failed logins, the last login of each administrator. Its folder is the service's alone (mode 700) |
+| `/var/lib/voice-apps-install/state.json`, `log` | the last installation, as the page shows it |
+| `/var/backups/voice-apps/<application>/` | the [copies](#backups-and-the-way-back), root's alone (mode 700) |
+| `/var/www/voice-apps/cucm/` | CUCM's images. [Which ones](developers/contract.md#cucms-images) |
+| `/var/www/voice-apps/index.html`, `root.css` | the page shown while the service is stopped |
+| `/etc/systemd/system/voice-apps.service` | the service |
+| `/etc/systemd/system/voice-apps-install.socket`, `voice-apps-install@.service` | what the pages ask to install |
+| `/etc/tmpfiles.d/voice-apps.conf` | makes `/run/voice-apps.d` again at each start of the server |
+| `/run/voice-apps/http.sock` | where Apache reaches the service |
+| `/run/voice-apps.d/<application>/apps.sock` | where each application asks who is logged in. Only its own system user can |
+| `/run/voice-apps-install.sock` | where the pages ask for an installation |
 | `/etc/apache2/sites-available/svc.conf`, `svc-ssl.conf` | the two sites, ports 80 and 443 |
 | `/etc/apache2/svc.d/`, `/etc/apache2/svc-ssl.d/` | what each application adds to these sites |
 | `/var/log/apache2/svc-*.log` | Apache's logs |
@@ -162,25 +162,25 @@ or `.old` at its end.
 | From | To | Port | For |
 |---|---|---|---|
 | the administrators' browsers | this server | TCP 443 | every page |
-| the administrators' browsers | this server | TCP 80 | `/` and `/cisco-apps/` are sent to HTTPS. The other paths are the applications': phones and servers may use them without HTTPS |
+| the administrators' browsers | this server | TCP 80 | `/` and `/voice-apps/` are sent to HTTPS. The other paths are the applications': phones and servers may use them without HTTPS |
 | this server | the CUCM publisher | TCP 8443 | AXL (the groups, application users' passwords), UDS (end users' passwords), the images |
 | this server | the CUCM publisher | TCP 443 | one image, `ciscologo.gif` |
 | this server | GitHub (`github.com`) | TCP 443 | only when a link is read or something is installed |
 | this server | PyPI (`pypi.org`, `files.pythonhosted.org`) | TCP 443 | the Python libraries, during an installation |
-| this server | the Debian mirror | its own | only when the installer of Cisco Apps misses a package |
+| this server | the Debian mirror | its own | only when the installer of Voice Apps misses a package |
 
 The service itself listens on no port: Apache reaches it on a Unix socket.
 
-Cisco Apps reads the groups in CUCM every 60 seconds: a few short AXL requests. When CUCM does not answer, it tries
+Voice Apps reads the groups in CUCM every 60 seconds: a few short AXL requests. When CUCM does not answer, it tries
 again every 30 seconds.
 
 **Behind a proxy.** git's own settings are not used. The installations take the proxy from the variables `http_proxy`,
 `https_proxy` and `no_proxy`:
 
 - on the command line, from root's shell;
-- from the pages, from the two units: `cisco-apps.service` (for **Next**) and `cisco-apps-install@.service` (for
-  **Install**). Give them the variables with `systemctl edit cisco-apps.service` and
-  `systemctl edit cisco-apps-install@.service`:
+- from the pages, from the two units: `voice-apps.service` (for **Next**) and `voice-apps-install@.service` (for
+  **Install**). Give them the variables with `systemctl edit voice-apps.service` and
+  `systemctl edit voice-apps-install@.service`:
 
   ```ini
   [Service]
@@ -189,18 +189,18 @@ again every 30 seconds.
   Environment=no_proxy=cucm-pub.example.net
   ```
 
-  Then `systemctl restart cisco-apps`. This was not tried on a server.
+  Then `systemctl restart voice-apps`. This was not tried on a server.
 
-In `cisco-apps.service`, `no_proxy` must name the CUCM publisher as in **System > CUCM Settings**: else the
+In `voice-apps.service`, `no_proxy` must name the CUCM publisher as in **System > CUCM Settings**: else the
 connections to CUCM use the proxy too.
 
 ## The service and Apache
 
-**The service `cisco-apps`** runs as the system user `cisco-apps`. systemd starts it with the server, and again 5
-seconds after a fault. It may write in `/var/lib/cisco-apps`, `/run/cisco-apps` and `/run/cisco-apps.d` only. Your own
-changes to the unit go in `systemctl edit cisco-apps`: an upgrade replaces the unit file.
+**The service `voice-apps`** runs as the system user `voice-apps`. systemd starts it with the server, and again 5
+seconds after a fault. It may write in `/var/lib/voice-apps`, `/run/voice-apps` and `/run/voice-apps.d` only. Your own
+changes to the unit go in `systemctl edit voice-apps`: an upgrade replaces the unit file.
 
-Its state, for a monitoring tool: `GET /health` on `/run/cisco-apps/http.sock`. HTTP 200 when CUCM is set up and the
+Its state, for a monitoring tool: `GET /health` on `/run/voice-apps/http.sock`. HTTP 200 when CUCM is set up and the
 last read of CUCM worked, else 503. The answer is explained in [First checks](troubleshoot.md#first-checks). Apache does
 not publish it. From outside, ask for `https://svc.example.net/`: 200 is the login page, 503 the page that says that the
 service is stopped.
@@ -210,7 +210,7 @@ service is stopped.
 | Site | Port | What it does |
 |---|---|---|
 | `svc` | 80 | sends browsers to HTTPS, and serves the applications' paths for phones and servers |
-| `svc-ssl` | 443 | the login page, Cisco Apps' pages, and the applications |
+| `svc-ssl` | 443 | the login page, Voice Apps' pages, and the applications |
 
 - Each application adds a file to `svc.d/` and one to `svc-ssl.d/`. It never changes the two sites. Your own additions
   belong in a file of your own in these folders: the installers replace theirs.
@@ -230,10 +230,9 @@ The rules that the applications follow there: [Apache](developers/contract.md#ap
 
 - **An administrator's password** goes from the browser to Apache by HTTPS, then to CUCM by HTTPS, once per login. It
   is not stored, and not in any log.
-- **The AXL account's password** is in the database, as it is: Cisco Apps needs it to read CUCM. The database can be
-  read by the system user `cisco-apps` and by root only. No page and no command shows it. Copies of it: the backup of
-  Cisco Apps, and the databases of Cisco PDM and Cisco PRC, which keep the last settings so as to work without Cisco
-  Apps.
+- **The AXL account's password** is in the database, as it is: Voice Apps needs it to read CUCM. The database can be
+  read by the system user `voice-apps` and by root only. No page and no command shows it. Copies of it: the backup of
+  Voice Apps, and the databases of PDM and PRC, which keep the last settings so as to work without Voice Apps.
 - **CUCM's certificate** is always checked, name and dates included.
 - **Every administrator can install software** that runs as root, from the accounts of `install.toml` only. To forbid
   it: [The installations](use.md#the-installations).
@@ -246,14 +245,14 @@ How many wrong passwords reach CUCM, and how long a session lasts: [The login](u
 
 ## What the installer does
 
-`deploy/install.sh` is run by hand the first time, then by `cisco-apps-install` at each upgrade. In this order:
+`deploy/install.sh` is run by hand the first time, then by `voice-apps-install` at each upgrade. In this order:
 
 1. It checks that this is Debian 13, and that it runs as root.
 2. It asks for the server's full name, or reads the one saved. It names the two Apache sites after the first part of it.
 3. It reads the applications' files in Apache. It warns when two of them would answer for each other. It stops when
    one lets a client pretend that its request came by HTTPS.
-4. It installs the Debian packages that are missing, for Cisco Apps and for every application. The last two lines are
-   what compiles Cisco STM's Asterisk:
+4. It installs the Debian packages that are missing, for Voice Apps and for every application. The last two lines are
+   what compiles STM's Asterisk:
 
    ```
    python3 python3-venv apache2 ssl-cert git ca-certificates curl sudo
@@ -262,16 +261,16 @@ How many wrong passwords reach CUCM, and how long a session lasts: [The login](u
    ```
 
    Debian's `sudo` lets the members of the group `sudo` become root. The installer adds nobody to this group.
-5. It uses the code of `/opt/cisco-apps/src`. Run from another folder, it first copies that folder there. It makes the
-   command `cisco-apps-update`.
-6. It makes `/etc/cisco-apps.d/` and `/var/www/cisco-apps/`.
+5. It uses the code of `/opt/voice-apps/src`. Run from another folder, it first copies that folder there. It makes the
+   command `voice-apps-update`.
+6. It makes `/etc/voice-apps.d/` and `/var/www/voice-apps/`.
 7. It asks for the CUCM publisher of the images, and reads its certificate. If this server does not trust it, it shows
    its SHA-256 and asks.
-8. It writes `/etc/cisco-apps/cisco-apps.toml`.
+8. It writes `/etc/voice-apps/voice-apps.toml`.
 9. It makes the system user, the Python environment and the database's folder. It fetches CUCM's images.
 10. It installs and starts the service. If the service does not start, it stops there: Apache serves what it served.
 11. Apache: it enables the modules `alias`, `headers`, `proxy`, `proxy_http`, `setenvif` and `ssl`, writes the two
-    sites and their folders, adds `www-data` to the group `cisco-apps`, enables the sites, checks them, and restarts
+    sites and their folders, adds `www-data` to the group `voice-apps`, enables the sites, checks them, and restarts
     Apache. If Apache refuses the files, they are taken back.
 12. It installs what installs the applications: the command, its two units, its folders, and `install.toml` if it is
     not there. The socket of the pages is enabled the first time only.

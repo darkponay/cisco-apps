@@ -1,67 +1,68 @@
 #!/usr/bin/env bash
-# Install or update cisco-apps on Debian 13: the host's foundation and its login page. As root:
+# Install or update voice-apps on Debian 13: the host's foundation and its login page. As root:
 #
 #   bash deploy/install.sh [--dry-run] [--host svc.example.net] [--publisher cucm-pub.example.net] [--repo URL]
 #
-# cisco-apps comes first, before any application (Cisco PDM, Cisco UMB, Cisco PRC, Cisco CLM, Cisco STM, each optional): it
-# installs every Debian package the applications need (git, curl, sudo...: their installers install
-# none), sets up their prerequisites (Apache, its modules, the host's two sites and their .d folders,
-# Python, CUCM's images), and the service cisco-apps: the login page, https://<host>/, and the CUCM
-# settings all of them share. Each application's installer checks it (cisco-apps-update --require), and
-# adds only its own Apache snippets (in the folders cisco-apps-update --site names) and its product file.
+# voice-apps comes first, before any application (PDM, UMB, PRC, CLM, STM, each optional): it installs
+# every Debian package the applications need (git, curl, sudo...: their installers install none), sets up
+# their prerequisites (Apache, its modules, the host's two sites and their .d folders, Python, CUCM's
+# images), and the service voice-apps: the login page, https://<host>/, and the CUCM settings all of them
+# share. Each application's installer checks it (voice-apps-update --require), and adds only its own Apache
+# snippets (in the folders voice-apps-update --site names) and its product file.
 #
 # It asks for the host's name (--host) and for the CUCM publisher whose images the pages show
 # (--publisher; --publisher "" for none). When this system's authorities do not trust the publisher's
 # certificate, it shows its SHA-256 fingerprint and asks whether to accept it.
 #
-# The first time, run it from a clone of the repository in /opt/cisco-apps/src (docs/setup.md, "Install"): the
-# code is used where it is. Then cisco-apps-install, which this script puts on the host, runs it: it installs and
-# upgrades the applications, cisco-apps included, from their repositories' links, on the pages (Software
+# The first time, run it from a clone of the repository in /opt/voice-apps/src (docs/setup.md, "Install"): the
+# code is used where it is. Then voice-apps-install, which this script puts on the host, runs it: it installs and
+# upgrades the applications, voice-apps included, from their repositories' links, on the pages (Software
 # Upgrades > Install/Upgrade) or on the server's command line (docs/setup.md, "The applications").
-# From a copy elsewhere (path/to/cisco-apps: what cisco-apps-install does), it copies that copy to
-# /opt/cisco-apps/src; alone (not in a copy of the repository), it clones --repo (default: the public GitHub
-# repository) into /opt/cisco-apps/src, or updates that clone. Each time:
+# From a copy elsewhere (path/to/voice-apps: what voice-apps-install does), it copies that copy to
+# /opt/voice-apps/src; alone (not in a copy of the repository), it clones --repo (default: the public GitHub
+# repository) into /opt/voice-apps/src, or updates that clone. Each time:
 #   - it warns when two snippets of a site proxy to the same backend host through different sockets
 #     (one application would answer for the other), and stops before any change while an
 #     application's snippet sets its HTTPS marker header and its snippets do not remove the one
 #     clients send (docs/developers/contract.md, "Apache");
-#   - the product files of /etc/cisco-apps.d/ (the installed applications') are left as they are;
-#   - a site file of Apache that differs from cisco-apps' is shown, and replaced (kept as .bak) only if
-#     you say so; without a terminal, it is kept. cisco-apps' own two snippets are replaced (kept as
+#   - the product files of /etc/voice-apps.d/ (the installed applications') are left as they are;
+#   - a site file of Apache that differs from voice-apps' is shown, and replaced (kept as .bak) only if
+#     you say so; without a terminal, it is kept. voice-apps' own two snippets are replaced (kept as
 #     .bak) unless you say no: the login page needs this version's. When Apache refuses its configuration with
 #     these files, they are taken back, and Apache is not restarted;
-#   - CUCM's images are fetched again (cisco-apps-update --images); the service cisco-apps is restarted
+#   - CUCM's images are fetched again (voice-apps-update --images); the service voice-apps is restarted
 #     (everybody has to log in again), then apache2 (the applications behind it are unreachable for a
 #     moment);
-#   - cisco-apps-install is replaced by this version's. Its socket, which the pages use, is enabled the first
-#     time only: "systemctl disable --now cisco-apps-install.socket" turns the pages' installations off for
-#     good. /etc/cisco-apps/install.toml (where the applications may come from) is written when it is not there;
+#   - voice-apps-install is replaced by this version's. Its socket, which the pages use, is enabled the first
+#     time only: "systemctl disable --now voice-apps-install.socket" turns the pages' installations off for
+#     good. /etc/voice-apps/install.toml (where the applications may come from) is written when it is not there;
 #   - a setup code is printed only while CUCM is not set up: https://<host>/ then opens the setup
 #     wizard, which asks for it.
 #
-# No secret file at any point: CUCM's address, cisco-apps' CUCM account and its password are set in the
-# setup wizard, then on its pages ("cisco-apps setup-code" opens the wizard again if nobody can log in).
+# No secret file at any point: CUCM's address, voice-apps' CUCM account and its password are set in the
+# setup wizard, then on its pages ("voice-apps setup-code" opens the wizard again if nobody can log in).
 #
 # --dry-run: says what each step would do, changes nothing (it may be run as any user).
 
 set -euo pipefail
 
-REPO_URL="https://github.com/darkponay/cisco-apps.git"
-PREFIX=/opt/cisco-apps
+REPO_URL="https://github.com/darkponay/voice-apps.git"
+PREFIX=/opt/voice-apps
 SRC=$PREFIX/src
 VENV=$PREFIX/venv
-STATE=/var/lib/cisco-apps
-UNIT=/etc/systemd/system/cisco-apps.service
-SOCKET=/run/cisco-apps/http.sock         # where Apache reaches the service
-APPS=/etc/cisco-apps.d
-PAGE=/var/www/cisco-apps
-COMMAND=/usr/local/sbin/cisco-apps-update
-INSTALLER=/usr/local/sbin/cisco-apps-install    # what installs the applications, its units and its folders
+STATE=/var/lib/voice-apps
+UNIT=/etc/systemd/system/voice-apps.service
+SOCKET=/run/voice-apps/http.sock         # where Apache reaches the service
+APPS=/etc/voice-apps.d
+PAGE=/var/www/voice-apps
+COMMAND=/usr/local/sbin/voice-apps-update
+INSTALLER=/usr/local/sbin/voice-apps-install    # what installs the applications, its units and its folders
 SYSTEMD=/etc/systemd/system
-INSTALLS=/var/lib/cisco-apps-install            # its last installation: what the pages show
-BACKUPS=/var/backups/cisco-apps                 # what it puts back when a new version does not run
-ETC=/etc/cisco-apps
-SETTINGS=$ETC/cisco-apps.toml
+INSTALLS=/var/lib/voice-apps-install            # its last installation: what the pages show
+BACKUPS=/var/backups/voice-apps                 # what it puts back when a new version does not run
+ETC=/etc/voice-apps
+SETTINGS=$ETC/voice-apps.toml
+OLD_NAMES=(/etc/cisco-apps /var/lib/cisco-apps /usr/local/sbin/cisco-apps-update)   # the last goes when all is moved
 OWNERS=$ETC/install.toml                 # whose repositories it installs from
 APACHE=/etc/apache2
 SITE=""                                  # the host's sites: $SITE (80) and $SITE-ssl (443), named after
@@ -70,13 +71,13 @@ EXAMPLE_HOST_RE='svc\.example\.net'      # the host name written in deploy/apach
 EXAMPLE_SITE_RE='\bsvc\b'                # and its sites' name, there too (svc.d/, svc-ssl.conf...)
 # The applications' Debian packages (docs/developers/contract.md, "Levels": 3 and 5), all of them, however
 # this script is run: the applications' installers install none. ssl-cert: Debian's self-signed
-# certificate for this host's name, until a real one. git: cisco-apps-install fetches every application
-# (cisco-apps too) from its public GitHub repository. ca-certificates: HTTPS to GitHub,
+# certificate for this host's name, until a real one. git: voice-apps-install fetches every application
+# (voice-apps too) from its public GitHub repository. ca-certificates: HTTPS to GitHub,
 # PyPI, and CUCM / Unity Connection / Stalwart when no CA is pasted. curl: the health and redirect
 # checks the documents give. sudo: the "sudo -u <app> <app> ..." commands the applications print and
 # document (their command line names the actor from SUDO_USER); Debian's sudo lets the members of
 # group sudo become root, and this script adds nobody to it.
-# From build-essential on (level 5): the compiler and the libraries Cisco STM's Asterisk is built with.
+# From build-essential on (level 5): the compiler and the libraries STM's Asterisk is built with.
 PACKAGES=(python3 python3-venv apache2 ssl-cert git ca-certificates curl sudo
           build-essential pkg-config patch bzip2 libedit-dev libjansson-dev libsqlite3-dev
           libssl-dev libsrtp2-dev libxml2-dev uuid-dev)
@@ -156,7 +157,7 @@ valid_publisher() {  # a host name (one label or more) or an IPv4 address
     [[ $1 =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ ]]
 }
 
-valid_sha256() {  # AB:CD:... (32 bytes), as cisco-apps-update --probe prints it
+valid_sha256() {  # AB:CD:... (32 bytes), as voice-apps-update --probe prints it
     [[ $1 =~ ^([0-9A-F]{2}:){31}[0-9A-F]{2}$ ]]
 }
 
@@ -215,7 +216,7 @@ find_host() {
     HOST=$(lower "$HOST")
     if [ -n "$saved" ]; then
         if [ -n "$HOST" ] && [ "$HOST" != "$saved" ]; then
-            die "cisco-apps is installed for $saved ($SETTINGS): this script does not move it to another name ($HOST)"
+            die "voice-apps is installed for $saved ($SETTINGS): this script does not move it to another name ($HOST)"
         fi
         HOST=$saved
         note "$HOST (saved in $SETTINGS)"
@@ -291,7 +292,7 @@ backends() {
 }
 
 # The applications' HTTPS markers. An application tells its service that a request came over HTTPS
-# with a request header of its own (Cisco PDM: X-Cisco-Pdm-Https), set in its snippet of $SITE-ssl.d.
+# with a request header of its own (PDM: X-Voice-Pdm-Https), set in its snippet of $SITE-ssl.d.
 # The host's sites do not remove that header from clients' requests: each application's snippets do,
 # at their top, in both folders (docs/developers/contract.md, "Apache"). Without that, a client could say its
 # plain HTTP request came over HTTPS: checked before anything is changed.
@@ -334,17 +335,27 @@ CHECKOUT=$(cd "$HERE/.." && pwd)
 FROM=clone
 CODE=$SRC       # where the files below are read from (bin/, share/, deploy/...)
 
+# Before 1.3.0, voice-apps and its applications had other names. Beside them, this script would make a second, empty
+# installation: no settings, no database.
+old_names() {
+    local path
+    for path in "${OLD_NAMES[@]}"; do
+        [ ! -e "$path" ] || die "$path: this server still has the names of before (cisco-apps, cisco-pdm...). Move it" \
+            "first: python3 $CHECKOUT/deploy/from-cisco-names.py (docs/setup.md, \"From the old names\")"
+    done
+}
+
 find_code() {
-    if [ -f "$CHECKOUT/bin/cisco-apps-update" ] && [ -f "$CHECKOUT/share/index.html" ]; then
+    if [ -f "$CHECKOUT/bin/voice-apps-update" ] && [ -f "$CHECKOUT/share/index.html" ]; then
         FROM=copy
         CODE=$CHECKOUT
     elif [ -z "$REPO_URL" ] && [ ! -d "$SRC/.git" ]; then
-        die "run this script from a clone of the cisco-apps repository, or give --repo URL"
+        die "run this script from a clone of the voice-apps repository, or give --repo URL"
     fi
 }
 
 # Every Debian package of the level, whichever way the code comes: the applications' installers
-# install none, and cisco-apps-install fetches them with git.
+# install none, and voice-apps-install fetches them with git.
 packages() {
     say "Debian packages"
     local missing=() p
@@ -360,7 +371,7 @@ packages() {
     fi
     if [ "$DRY_RUN" = 0 ]; then
         python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
-            die "cisco-apps and the applications need Python 3.11 or later"
+            die "voice-apps and the applications need Python 3.11 or later"
     fi
     if [ ! -d /run/systemd/system ]; then
         [ "$DRY_RUN" = 1 ] || die "systemd is not running here: the applications run as systemd services"
@@ -369,8 +380,8 @@ packages() {
 }
 
 # git clone and git pull keep root's umask (027 or 077 on a hardened system): the files they write,
-# and the folders git makes on the way (/opt/cisco-apps, for the first clone), would be root's
-# alone. cisco-apps-update must stay readable by any user (--check: its docstring), and share/ next
+# and the folders git makes on the way (/opt/voice-apps, for the first clone), would be root's
+# alone. voice-apps-update must stay readable by any user (--check: its docstring), and share/ next
 # to it: after each of them, the code is made readable by all, as a copy is. X: the folders, and the
 # files git made executable (git status stays clean).
 copy_code() {
@@ -393,7 +404,7 @@ copy_code() {
         fi
         return
     fi
-    # -ef: the same folder however its path is written (/opt/cisco-apps/./src, a link to it...).
+    # -ef: the same folder however its path is written (/opt/voice-apps/./src, a link to it...).
     # Never copied onto itself: it would lose its .git.
     if [ "$CHECKOUT" -ef "$SRC" ]; then
         note "running from $SRC: the code is already there"
@@ -423,7 +434,7 @@ copy_code() {
             -cf - . | tar -C "$SRC.new" --no-same-owner -xf -
     fi
     run chmod -R u=rwX,go=rX "$SRC.new"
-    run chmod 755 "$SRC.new/bin/cisco-apps-update"
+    run chmod 755 "$SRC.new/bin/voice-apps-update"
     if [ -e "$SRC" ]; then
         run rm -rf "$SRC.old"
         run mv "$SRC" "$SRC.old"
@@ -436,7 +447,7 @@ copy_code() {
 
 command_link() {
     say "The command: $COMMAND"
-    run ln -sfn "$SRC/bin/cisco-apps-update" "$COMMAND"
+    run ln -sfn "$SRC/bin/voice-apps-update" "$COMMAND"
     note "each application's installer runs it after writing its product file in $APPS"
 }
 
@@ -452,7 +463,7 @@ folders() {
 # system's authorities, else by the SHA-256 fingerprint the admin compares with CUCM's and accepts.
 publisher() {
     say "CUCM's images (Cisco logo, header and toolbar images, icons, favicon), from the CUCM publisher"
-    note "its public files, the ones any browser loads on CUCM's login page; they are never part of cisco-apps"
+    note "its public files, the ones any browser loads on CUCM's login page; they are never part of voice-apps"
     local saved saved_pin answer result fp
     saved=$(setting publisher)
     saved_pin=$(setting publisher_sha256)
@@ -476,18 +487,18 @@ publisher() {
         note "its certificate: not checked here (no python3 yet; without --dry-run, it is installed first)"
         return
     fi
-    if [ ! -f "$CODE/bin/cisco-apps-update" ]; then   # a dry run that would clone the code
+    if [ ! -f "$CODE/bin/voice-apps-update" ]; then   # a dry run that would clone the code
         note "its certificate: not checked here (without --dry-run, the code is cloned first)"
         return
     fi
     # Reads the certificate only: nothing is changed, also with --dry-run.
-    if ! result=$(python3 "$CODE/bin/cisco-apps-update" --probe "$PUBLISHER"); then
+    if ! result=$(python3 "$CODE/bin/voice-apps-update" --probe "$PUBLISHER"); then
         warn "$PUBLISHER cannot be reached on port 8443 (above): CUCM's images are not fetched now"
-        note "cisco-apps-update fetches the missing ones later (each application's installer runs it)"
+        note "voice-apps-update fetches the missing ones later (each application's installer runs it)"
         return
     fi
     fp=${result#* }
-    valid_sha256 "$fp" || die "unexpected answer from cisco-apps-update --probe: $result"
+    valid_sha256 "$fp" || die "unexpected answer from voice-apps-update --probe: $result"
     case $result in
         trusted\ *)
             PIN=""
@@ -512,14 +523,14 @@ publisher() {
                     "the certificate of $PUBLISHER is not accepted"
             fi
             ;;
-        *) die "unexpected answer from cisco-apps-update --probe: $result" ;;
+        *) die "unexpected answer from voice-apps-update --probe: $result" ;;
     esac
 }
 
 settings_file() {
     say "The settings: $SETTINGS"
     {
-        printf '# cisco-apps'"'"' settings, written by deploy/install.sh: run it again to change them.\n'
+        printf '# voice-apps'"'"' settings, written by deploy/install.sh: run it again to change them.\n'
         printf '# The host'"'"'s name (its Apache sites are named after its first label).\n'
         printf 'host = "%s"\n' "$HOST"
         printf '# The CUCM publisher whose public images the pages show (empty: none).\n'
@@ -528,23 +539,23 @@ settings_file() {
             printf '# Its certificate, accepted by its SHA-256 fingerprint: the only one trusted for its images.\n'
             printf 'publisher_sha256 = "%s"\n' "$PIN"
         fi
-    } > "$TMP/cisco-apps.toml"   # $HOST, $PUBLISHER, $PIN: checked above, safe in quotes
+    } > "$TMP/voice-apps.toml"   # $HOST, $PUBLISHER, $PIN: checked above, safe in quotes
     run install -d -m 755 "$ETC"
-    if [ -f "$SETTINGS" ] && cmp -s "$TMP/cisco-apps.toml" "$SETTINGS"; then
+    if [ -f "$SETTINGS" ] && cmp -s "$TMP/voice-apps.toml" "$SETTINGS"; then
         note "unchanged"
     else
-        run install -m 644 "$TMP/cisco-apps.toml" "$SETTINGS"
+        run install -m 644 "$TMP/voice-apps.toml" "$SETTINGS"
     fi
 }
 
 # ----- 4. the service -----------------------------------------------------------
 
 system_user() {
-    say "The cisco-apps system user"
-    if getent passwd cisco-apps >/dev/null 2>&1; then
-        note "cisco-apps exists"
+    say "The voice-apps system user"
+    if getent passwd voice-apps >/dev/null 2>&1; then
+        note "voice-apps exists"
     else
-        run useradd --system --user-group --home-dir "$STATE" --no-create-home --shell /usr/sbin/nologin cisco-apps
+        run useradd --system --user-group --home-dir "$STATE" --no-create-home --shell /usr/sbin/nologin voice-apps
     fi
 }
 
@@ -556,17 +567,17 @@ python_env() {
     # which the applications' installers install in their own environments.
     run rm -rf "$SRC/build" "$SRC/client/build"
     run "$VENV/bin/pip" install --quiet --disable-pip-version-check --upgrade "$SRC"
-    run ln -sfn "$VENV/bin/cisco-apps" /usr/local/bin/cisco-apps
-    note "the command line: sudo -u cisco-apps cisco-apps ... (as the cisco-apps user)"
+    run ln -sfn "$VENV/bin/voice-apps" /usr/local/bin/voice-apps
+    note "the command line: sudo -u voice-apps voice-apps ... (as the voice-apps user)"
 }
 
 state_dir() {
-    say "The database folder: $STATE (0700, cisco-apps)"
-    run install -d -m 700 -o cisco-apps -g cisco-apps "$STATE"
+    say "The database folder: $STATE (0700, voice-apps)"
+    run install -d -m 700 -o voice-apps -g voice-apps "$STATE"
 }
 
 unit() {
-    local file=$CODE/deploy/systemd/cisco-apps.service
+    local file=$CODE/deploy/systemd/voice-apps.service
     say "The systemd unit: $UNIT"
     if [ ! -f "$file" ]; then
         note "would install $file (not there yet: the code is cloned first)"
@@ -575,7 +586,7 @@ unit() {
     else
         if [ -f "$UNIT" ]; then
             note "replaced by this version's; the old one is kept as $UNIT.old"
-            note "(local changes belong in a drop-in: systemctl edit cisco-apps)"
+            note "(local changes belong in a drop-in: systemctl edit voice-apps)"
             run cp -p "$UNIT" "$UNIT.old"
         fi
         run install -m 644 "$file" "$UNIT"
@@ -585,8 +596,8 @@ unit() {
 service() {
     unit
     run systemctl daemon-reload
-    run systemctl enable cisco-apps
-    run systemctl restart cisco-apps
+    run systemctl enable voice-apps
+    run systemctl restart voice-apps
     if [ "$DRY_RUN" = 1 ]; then
         return
     fi
@@ -595,9 +606,9 @@ service() {
         [ -S "$SOCKET" ] && break
         sleep 0.5
     done
-    if [ ! -S "$SOCKET" ] || ! systemctl is-active --quiet cisco-apps; then
-        journalctl -u cisco-apps -n 30 --no-pager || true
-        die "cisco-apps did not start (above: its last log lines; systemctl status cisco-apps): Apache was not changed"
+    if [ ! -S "$SOCKET" ] || ! systemctl is-active --quiet voice-apps; then
+        journalctl -u voice-apps -n 30 --no-pager || true
+        die "voice-apps did not start (above: its last log lines; systemctl status voice-apps): Apache was not changed"
     fi
     note "running, listening on $SOCKET"
 }
@@ -605,9 +616,9 @@ service() {
 setup_code() {
     say "CUCM's settings, shared by the applications"
     if [ "$DRY_RUN" = 1 ]; then
-        note "would run: runuser -u cisco-apps -- $VENV/bin/cisco-apps setup-code --if-needed"
+        note "would run: runuser -u voice-apps -- $VENV/bin/voice-apps setup-code --if-needed"
     else
-        (cd / && runuser -u cisco-apps -- "$VENV/bin/cisco-apps" setup-code --if-needed) || die "no setup code (see above)"
+        (cd / && runuser -u voice-apps -- "$VENV/bin/voice-apps" setup-code --if-needed) || die "no setup code (see above)"
     fi
 }
 
@@ -632,7 +643,7 @@ place() {
     elif cmp -s "$new" "$dest"; then
         note "$dest: unchanged"
     else
-        note "$dest differs from cisco-apps' version:"
+        note "$dest differs from voice-apps' version:"
         diff -u "$dest" "$new" | sed 's/^/      /' | head -n 80 || true
         if ask "Replace $dest (kept as $dest.bak)?" "$default"; then
             run cp -p "$dest" "$dest.bak"
@@ -651,13 +662,13 @@ apache() {
     note "each application adds its own snippets to $APACHE/$SITE.d/ and $APACHE/$SITE-ssl.d/"
     PLACED=()
     place svc.conf "$APACHE/sites-available/$SITE.conf"
-    place cisco-apps.conf "$APACHE/$SITE.d/cisco-apps.conf" y
+    place voice-apps.conf "$APACHE/$SITE.d/voice-apps.conf" y
     place svc-ssl.conf "$APACHE/sites-available/$SITE-ssl.conf"
-    place cisco-apps-ssl.conf "$APACHE/$SITE-ssl.d/cisco-apps-ssl.conf" y
-    if id -nG www-data 2>/dev/null | tr ' ' '\n' | grep -x cisco-apps >/dev/null; then
-        note "www-data is in the cisco-apps group (it opens the service's socket)"
+    place voice-apps-ssl.conf "$APACHE/$SITE-ssl.d/voice-apps-ssl.conf" y
+    if id -nG www-data 2>/dev/null | tr ' ' '\n' | grep -x voice-apps >/dev/null; then
+        note "www-data is in the voice-apps group (it opens the service's socket)"
     else
-        run usermod -aG cisco-apps www-data
+        run usermod -aG voice-apps www-data
     fi
 
     local others enable=1 host_re site
@@ -687,10 +698,10 @@ apache() {
         # Never leave Apache a configuration it refuses: it would not start again at the next reboot, and
         # every application stops with it, the phones' directories included.
         [ ${#PLACED[@]} -gt 0 ] ||
-            die "Apache refuses its configuration (above; not cisco-apps' files: unchanged): apache2 was not restarted"
+            die "Apache refuses its configuration (above; not voice-apps' files: unchanged): apache2 was not restarted"
         take_back
         run apache2ctl configtest || true
-        die "Apache refused cisco-apps' files (above): they were taken back, apache2 was not restarted"
+        die "Apache refused voice-apps' files (above): they were taken back, apache2 was not restarted"
     fi
     run systemctl restart apache2   # a restart, not a reload: modules, or www-data's group, may be new
     certificate
@@ -735,8 +746,8 @@ certificate() {
 page() {
     say "CUCM's images ($PAGE/cucm), the applications' private sockets, and the page shown while the service is down"
     if [ "$DRY_RUN" = 1 ]; then
-        if command -v python3 >/dev/null 2>&1 && [ -f "$CODE/bin/cisco-apps-update" ]; then
-            python3 "$CODE/bin/cisco-apps-update" --check --apps "$APPS" --page "$PAGE" --settings "$SETTINGS" || true
+        if command -v python3 >/dev/null 2>&1 && [ -f "$CODE/bin/voice-apps-update" ]; then
+            python3 "$CODE/bin/voice-apps-update" --check --apps "$APPS" --page "$PAGE" --settings "$SETTINGS" || true
         fi
         note "would run: $COMMAND --images"
     elif ! "$COMMAND" --images; then
@@ -755,8 +766,8 @@ owners() {
         return
     fi
     {
-        printf '# Whose GitHub repositories cisco-apps-install (Software Upgrades > Install/Upgrade) installs from:\n'
-        printf '# "example" is for https://github.com/example/cisco-... What it installs runs as root on this server:\n'
+        printf '# Whose GitHub repositories voice-apps-install (Software Upgrades > Install/Upgrade) installs from:\n'
+        printf '# "example" is for https://github.com/example/voice-... What it installs runs as root on this server:\n'
         printf '# name only the accounts you trust, and remove one that is renamed or deleted (anybody can then take\n'
         printf '# its name). deploy/install.sh writes this file when it is not there, and never changes it.\n'
         printf 'owners = ["darkponay"]\n'
@@ -765,16 +776,16 @@ owners() {
     run install -m 644 "$TMP/install.toml" "$OWNERS"
 }
 
-# cisco-apps-install: a file of its own, not a link into $SRC, which it replaces when it upgrades cisco-apps. The
+# voice-apps-install: a file of its own, not a link into $SRC, which it replaces when it upgrades voice-apps. The
 # pages ask it through its socket, which is their off switch: enabled the first time, then left as it is found.
 installer() {
-    local units=$CODE/deploy/systemd socket=cisco-apps-install.socket was=same
+    local units=$CODE/deploy/systemd socket=voice-apps-install.socket was=same
     say "What installs the applications: $INSTALLER"
-    run install -m 755 "$CODE/bin/cisco-apps-install" "$INSTALLER"
-    run install -d -m 750 -o root -g cisco-apps "$INSTALLS"
+    run install -m 755 "$CODE/bin/voice-apps-install" "$INSTALLER"
+    run install -d -m 750 -o root -g voice-apps "$INSTALLS"
     run install -d -m 700 "$BACKUPS"   # copies of the databases are in it: root's alone
     owners
-    run install -m 644 "$units/cisco-apps-install@.service" "$SYSTEMD/cisco-apps-install@.service"
+    run install -m 644 "$units/voice-apps-install@.service" "$SYSTEMD/voice-apps-install@.service"
     if [ ! -e "$SYSTEMD/$socket" ]; then
         was=missing
     elif ! cmp -s "$units/$socket" "$SYSTEMD/$socket"; then
@@ -791,11 +802,12 @@ installer() {
     elif [ "$was" = different ]; then
         run systemctl restart "$socket"   # an installation in progress goes on, in a unit of its own
     fi
-    note "on this server's command line, as root: cisco-apps-install https://github.com/<owner>/cisco-..."
+    note "on this server's command line, as root: voice-apps-install https://github.com/<owner>/voice-..."
 }
 
 main() {
     check_system
+    old_names
     find_code
     find_host
     backends
@@ -811,14 +823,14 @@ main() {
     system_user
     python_env
     state_dir
-    page        # the private sockets' folders: before the service, which cannot see a /run/cisco-apps.d made after it
+    page        # the private sockets' folders: before the service, which cannot see a /run/voice-apps.d made after it
     service     # before Apache: if it does not start, what Apache served stays
     apache
     installer
     setup_code
     say "Done"
     note "Next: open https://$HOST/, finish the setup if it is not done yet, then install the applications you want in"
-    note "Cisco Apps Administration, Software Upgrades > Install/Upgrade: it asks for the link of each one's repository"
+    note "Voice Apps Administration, Software Upgrades > Install/Upgrade: it asks for the link of each one's repository"
     note "(docs/setup.md, \"The applications\")"
 }
 

@@ -1,5 +1,5 @@
-"""The kit of the pages (ciscoapps_client.pages, forms, lists, onlinehelp), in a small application. Its pages are read
-as a person sees them (ciscoapps_client.reading), and each page that any test gets must be whole: see whole()."""
+"""The kit of the pages (voiceapps_client.pages, forms, lists, onlinehelp), in a small application. Its pages are read
+as a person sees them (voiceapps_client.reading), and each page that any test gets must be whole: see whole()."""
 
 import asyncio
 import hashlib
@@ -13,27 +13,27 @@ from urllib.parse import urlsplit
 
 import jinja2
 import pytest
-from ciscoapps_client import COOKIE, Session, forms, lists, pages, texts
-from ciscoapps_client.forms import Cell, Fact, Field, Grid, Group, Row
-from ciscoapps_client.lists import Column, ListRow
-from ciscoapps_client.onlinehelp import Help, Section, Topic
-from ciscoapps_client.pages import SAVE, SET_TO_DEFAULT, Button, Entry, Menu, PageKit
-from ciscoapps_client.reading import read, tree
-from ciscoapps_client.testing import FakeCiscoApps
-from ciscoapps_client.web import CommonPages
 from starlette.applications import Starlette
 from starlette.datastructures import FormData, QueryParams
 from starlette.exceptions import HTTPException
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
+from voiceapps_client import COOKIE, Session, forms, lists, pages, texts
+from voiceapps_client.forms import Cell, Fact, Field, Grid, Group, Row
+from voiceapps_client.lists import Column, ListRow
+from voiceapps_client.onlinehelp import Help, Section, Topic
+from voiceapps_client.pages import SAVE, SET_TO_DEFAULT, Button, Entry, Menu, PageKit
+from voiceapps_client.reading import read, tree
+from voiceapps_client.testing import FakeVoiceApps
+from voiceapps_client.web import CommonPages
 
 from tests.fakes import SITE
 from tests.test_update import cau
 
 ROOT = Path(__file__).resolve().parents[1]
-CLIENT = ROOT / "client" / "ciscoapps_client"
-SHEET = (CLIENT / "static/ciscoapps.css").read_text(encoding="utf-8")
+CLIENT = ROOT / "client" / "voiceapps_client"
+SHEET = (CLIENT / "static/voiceapps.css").read_text(encoding="utf-8")
 # Of the applications that have not moved to the kit yet: their style sheet is their own.
 BEFORE_THE_KIT = {"header.html", "idle.html"}
 BASE = f"{SITE}/trial"
@@ -70,8 +70,8 @@ COLUMNS = (Column("name", "Name"), Column("status", "Status"), Column("calls", "
 TRUNKS = [SimpleNamespace(id=i, name=f"Trunk {i:03}", status="Unknown" if i % 3 == 0 else "Registered",
                           calls=i * 7 % 200, numbers=[f"10{i:03}", f"20{i:03}"]) for i in range(1, 138)]
 TEMPLATES = {
-    "own.html": '{% extends "ciscoapps/page.html" %}{% block content %}<p>{{ words }}</p>{% endblock %}',
-    "help/trunks.html": '<h2>SIP Trunks</h2>{% import "ciscoapps/fields.html" as kit with context %}'
+    "own.html": '{% extends "voiceapps/page.html" %}{% block content %}<p>{{ words }}</p>{% endblock %}',
+    "help/trunks.html": '<h2>SIP Trunks</h2>{% import "voiceapps/fields.html" as kit with context %}'
                         "{{ kit.descriptions(fields) }}",
     "help/troubleshooting.html": "<h2>Troubleshooting</h2>",
     "help/draft.html": "<h2>Not in the contents</h2>",
@@ -79,13 +79,13 @@ TEMPLATES = {
 
 
 class Views(PageKit, CommonPages):
-    help = Help("Cisco Trial Administration Online Help", (
+    help = Help("Trial Administration Online Help", (
         Section("System Menu", (Topic("trunks", "SIP Trunks"),)),
         Section("Troubleshooting", (Topic("troubleshooting", "Troubleshooting"),)),
     ))
 
     def __init__(self, apps):
-        self.set_up_common(apps, BASE, name="Cisco Trial")
+        self.set_up_common(apps, BASE, name="Trial")
         self.set_up_pages(jinja2.DictLoader(TEMPLATES), sheet=("/static/trial.css", b".trial { color: red; }"),
                           calls=("/work", "/jobs/"))
         self.draw = None  # what /ui/page answers: a function of the session
@@ -100,7 +100,7 @@ class Views(PageKit, CommonPages):
                 Route("/ui/save", self.save, methods=["POST"], max_body_size=32 * 1024)]
 
     def _https(self, request):
-        return request.headers.get("x-cisco-trial-https") == "1"
+        return request.headers.get("x-voice-trial-https") == "1"
 
     def menus(self, session):
         return [Menu("System", [Entry("SIP Trunks", "/trunks")])]
@@ -132,7 +132,7 @@ class Views(PageKit, CommonPages):
                                 search=("name", "status", "number"), words={"number": "Directory Number"})
         texts_of = {"name": lambda t: t.name, "status": lambda t: t.status, "number": lambda t: t.numbers}
         rows = listing.show(self.rows, texts_of, {"calls": lambda t: t.calls})
-        return self.page("ciscoapps/findlist.html", session, title="Find and List SIP Trunks", listing=listing,
+        return self.page("voiceapps/findlist.html", session, title="Find and List SIP Trunks", listing=listing,
                          name="SIP Trunks", object="SIP Trunk", empty="There is no SIP trunk yet.", selected="/save",
                          rows=[ListRow([Cell(t.name, to=f"/trunks/{t.id}"), t.status, t.calls, None],
                                        key=lists.key_of(t.id, t.name) if t.name != "Trunk 002" else "") for t in rows],
@@ -178,7 +178,7 @@ class Browser(TestClient):
                         exception_handlers={HTTPException: views.http_error, Exception: views.server_error})
         app.router.redirect_slashes = False
         super().__init__(app, base_url=SITE, follow_redirects=False, **options, headers={
-            "X-Cisco-Trial-Https": "1", "Origin": SITE, "Accept": "text/html"})
+            "X-Voice-Trial-Https": "1", "Origin": SITE, "Accept": "text/html"})
 
     def path(self, url):
         """The address that Apache asks for this public one."""
@@ -200,14 +200,14 @@ class Browser(TestClient):
 
 @pytest.fixture
 def trial():
-    fake = FakeCiscoApps("cisco-trial", timezone="Europe/Paris")
+    fake = FakeVoiceApps("voice-trial", timezone="Europe/Paris")
     browser = Browser(Views(fake.client()))
     browser.fake, browser.views = fake, browser.app.router.routes[0].endpoint.__self__
     browser.log_in()
     return browser
 
 
-def shown(trial, template="ciscoapps/form.html", **page):
+def shown(trial, template="voiceapps/form.html", **page):
     """The page made of this."""
     trial.views.draw = lambda session: trial.views.page(template, session, **page)
     return trial.open("/trial/page")
@@ -640,7 +640,7 @@ def test_a_list_without_a_row_says_why(trial):
 def test_a_short_list_has_no_search(trial):
     def page_of(rows):
         listing = lists.listing(QueryParams(), {}, "x", path="/page", columns=[Column("name", "Name", sort=False)])
-        return shown(trial, "ciscoapps/findlist.html", listing=listing, name="Phones", object="Phone", empty="",
+        return shown(trial, "voiceapps/findlist.html", listing=listing, name="Phones", object="Phone", empty="",
                      rows=[ListRow([one]) for one in listing.show(rows, {})], groups=[Group("After", [Fact("A", "b")])])
 
     page = page_of(["One", "Two"])
@@ -856,7 +856,7 @@ def test_the_frame(trial):
         "System": [("SIP Trunks", f"{BASE}/trunks")],
         "Help": [("Contents", f"{BASE}/help/"), ("This Page", f"{BASE}/help/trunks"), ("About", f"{BASE}/about")]}
     header = page.root.first("header")
-    assert header.first(class_="cuesHeaderTitleLogo").text == "Cisco Trial"
+    assert header.first(class_="cuesHeaderTitleLogo").text == "Trial"
     user = header.first(class_="cuesHeaderText")
     assert user.text.startswith("bjones") and header.first(class_="cuesHeaderTextBold").text == "bjones"
     assert [n.text for n in user.all() if n.tag in ("a", "button")] == ["About", "Logout"]
@@ -866,7 +866,7 @@ def test_the_frame(trial):
     rule = SHEET[SHEET.index(".navButton {"):]
     assert ":focus-within" not in SHEET and "user-select: none" in rule[:rule.index("}")]
     assert shown(trial, topic="another").menus["Help"][1] == ("This Page", f"{BASE}/help/")
-    assert shown(trial).tab == "Cisco Trial"  # no title
+    assert shown(trial).tab == "Trial"  # no title
     assert header.first("a", href="#navskip") and page.root.first("main").first("a", id="navskip")
 
 
@@ -874,7 +874,7 @@ def test_the_frame_without_a_session(trial):
     holder = Session("", "", "", csrf="of the setup", flash=[("warning", "Not set up yet.")])
     trial.views.said = [("error", "Nobody is there to read this.")]
     trial.views.draw = lambda session: trial.views.page(
-        "ciscoapps/form.html", None, holder=holder, title="Setup", groups=[Group("Setup", [Row(NAME)])],
+        "voiceapps/form.html", None, holder=holder, title="Setup", groups=[Group("Setup", [Row(NAME)])],
         buttons=[SAVE], save="/save")
     page = trial.open("/trial/page")
     assert page.menus == {} and page.status == [("warning", "Not set up yet.")] and holder.flash == []
@@ -885,13 +885,13 @@ def test_the_frame_without_a_session(trial):
 
 
 def test_the_about_page(trial):
-    about = {"facts": ["System version: 1.2.0"], "about": ["Cisco Trial tries."]}
-    page = shown(trial, "ciscoapps/about.html", **about)
+    about = {"facts": ["System version: 1.2.0"], "about": ["Trial tries."]}
+    page = shown(trial, "voiceapps/about.html", **about)
     assert "User bjones has no earlier login to this server on record." in page.root.first("main").text
     assert page.status == [] and page.title == "" and page.toolbar == [] and page.link("Online Help") == f"{BASE}/help/"
     trial.log_in(previous_login=("2026-11-19T16:30:00+00:00", "192.0.2.7"))
     trial.views.said = [("error", "CUCM does not answer.")]
-    page = shown(trial, "ciscoapps/about.html", **about)
+    page = shown(trial, "voiceapps/about.html", **about)
     said = "last logged in to this server on Thursday, November 19, 2026 5:30 PM CET, from 192.0.2.7 using HTTPS"
     assert f"User bjones {said}" in page.root.first("main").text
     assert page.status[-1] == ("error", "CUCM does not answer.")
@@ -900,7 +900,7 @@ def test_the_about_page(trial):
 def test_the_time_out_box_and_the_scripts_find_what_they_look_for(trial):
     page = trial.open("/trial/trunks")
     ids = {n.attrs.get("id") for n in page.root.all()}
-    for script in ("idle.js", "ciscoapps.js"):
+    for script in ("idle.js", "voiceapps.js"):
         text = (CLIENT / "static" / script).read_text(encoding="utf-8")
         wanted = set(re.findall(r'getElementById\("([^"]+)"\)', text)) - {"timeoutContinue", "timeoutSignOut"}
         assert wanted and wanted <= ids, script
@@ -916,9 +916,9 @@ def test_every_template_works_with_as_little_as_it_needs(trial):
     assert env.undefined is jinja2.StrictUndefined
     listing = lists.listing(QueryParams(), {}, "x", path="/page", columns=())
     listing.show([], {})
-    for template, given in (("ciscoapps/page.html", {}), ("ciscoapps/form.html", {}), ("own.html", {"words": "<Own>"}),
-                            ("ciscoapps/about.html", {"facts": [], "about": []}),
-                            ("ciscoapps/findlist.html", {"listing": listing, "name": "", "rows": [], "empty": ""})):
+    for template, given in (("voiceapps/page.html", {}), ("voiceapps/form.html", {}), ("own.html", {"words": "<Own>"}),
+                            ("voiceapps/about.html", {"facts": [], "about": []}),
+                            ("voiceapps/findlist.html", {"listing": listing, "name": "", "rows": [], "empty": ""})):
         assert shown(trial, template, **given).status_code == 200, template
     assert shown(trial, "own.html", words="<Own>").root.first("main").first("p").text == "<Own>"
     with pytest.raises(jinja2.UndefinedError):
@@ -931,7 +931,7 @@ def test_the_first_choice_of_an_addition_stays_in_the_address(trial):
 
 
 def test_a_form_without_a_session_has_no_token(trial):
-    trial.views.draw = lambda session: trial.views.page("ciscoapps/form.html", None, save="/save", groups=[
+    trial.views.draw = lambda session: trial.views.page("voiceapps/form.html", None, save="/save", groups=[
         Group("Code", [Row(NAME)])], buttons=[Button("Next", "next", action="next")])
     page = trial.open("/trial/page")
     assert page.form() == ("post", f"{BASE}/save", [("name", "")]) and page.menus == {}
@@ -940,7 +940,7 @@ def test_a_form_without_a_session_has_no_token(trial):
 def test_a_list_has_its_notes_and_the_form_of_the_fields_after_it(trial):
     listing = lists.listing(QueryParams(), {}, "x", path="/page", columns=[Column("name", "Name")])
     listing.show([], {})
-    page = shown(trial, "ciscoapps/findlist.html", listing=listing, name="Names", rows=[], notes=["A note."],
+    page = shown(trial, "voiceapps/findlist.html", listing=listing, name="Names", rows=[], notes=["A note."],
                  save="/save", buttons=[SAVE], groups=[Group("New", [Row(NAME, "Main")])])
     assert "A note." in page.root.first("fieldset", class_="content-buttonbar").text
     assert "- indicates required item." in page.root.text and page.empty == "There is no record."
@@ -1077,7 +1077,7 @@ def test_a_browser_says_what_it_wants_better_than_accept_does(trial):
 
 
 def test_nothing_but_a_line_over_plain_http(trial):
-    trial.headers.pop("X-Cisco-Trial-Https")
+    trial.headers.pop("X-Voice-Trial-Https")
     for path in ("/ui/page", "/ui/trunks", "/ui/go?to=list", "/ui/help/", "/ui/help/trunks"):
         assert (trial.get(path).status_code, trial.get(path).text) == (403, "HTTPS only.")
     answer = trial.get("/ui/nothing")
@@ -1091,7 +1091,7 @@ def test_each_script_and_each_call_is_allowed_by_its_address(trial):
     answers = [trial.get(path) for path in ("/ui/trunks", "/ui/help/trunks", "/ui/nothing", "/ui/go")]
     for answer in answers:
         allowed = policy(answer)
-        assert allowed["script-src"] == [f"{BASE}/static/idle.js", f"{BASE}/static/ciscoapps.js"]
+        assert allowed["script-src"] == [f"{BASE}/static/idle.js", f"{BASE}/static/voiceapps.js"]
         assert allowed["connect-src"] == [BASE + path for path in ("/session", "/session/keepalive", "/work", "/jobs/")]
         assert allowed["default-src"] == allowed["frame-ancestors"] == allowed["base-uri"] == ["'none'"]
         assert "unsafe" not in answer.headers["content-security-policy"]
@@ -1101,7 +1101,7 @@ def test_each_script_and_each_call_is_allowed_by_its_address(trial):
 def test_the_files_of_the_kit_have_their_version_in_their_address(trial):
     root = trial.open("/trial/trunks").root
     sheets = [n.attrs["href"] for n in root.all("link", rel="stylesheet")]
-    assert [sheet.split("?")[0] for sheet in sheets] == [f"{BASE}/static/ciscoapps.css", f"{BASE}/static/trial.css"]
+    assert [sheet.split("?")[0] for sheet in sheets] == [f"{BASE}/static/voiceapps.css", f"{BASE}/static/trial.css"]
     scripts = [n.attrs["src"] for n in root.all("script")]
     assert len(scripts) == 2
     for address in (*sheets, *scripts):
@@ -1114,7 +1114,7 @@ def test_the_files_of_the_kit_have_their_version_in_their_address(trial):
 
 def kit_templates():
     return {path.name: re.sub(r"\{#.*?#\}", "", path.read_text(encoding="utf-8"), flags=re.S)
-            for path in (CLIENT / "templates/ciscoapps").glob("*.html") if path.name not in BEFORE_THE_KIT}
+            for path in (CLIENT / "templates/voiceapps").glob("*.html") if path.name not in BEFORE_THE_KIT}
 
 
 def test_every_class_of_the_templates_is_in_the_style_sheet():
@@ -1142,7 +1142,7 @@ def test_every_icon_of_a_button_or_of_a_message_is_in_the_style_sheet():
         assert f".content-form-stripe-{shade}" in SHEET and f".content-grid-stripe-{shade}" in SHEET
 
 
-def test_cisco_apps_keeps_every_image_of_the_kit():
+def test_voice_apps_keeps_every_image_of_the_kit():
     templates = {name for text in kit_templates().values() for name in re.findall(r"/cucm/([\w.]+)", text)}
     assert "favicon.ico" in templates and len(pages.images()) > 30
     assert (pages.images() | templates) - set(cau.CUCM_IMAGES) == set()
@@ -1151,7 +1151,7 @@ def test_cisco_apps_keeps_every_image_of_the_kit():
 @pytest.mark.parametrize("project", ["client/pyproject.toml", "pyproject.toml"])
 def test_the_package_holds_every_file_of_the_kit(project):
     settings = tomllib.loads((ROOT / project).read_text(encoding="utf-8"))["tool"]["setuptools"]
-    named = {path for pattern in settings["package-data"]["ciscoapps_client"] for path in CLIENT.glob(pattern)}
+    named = {path for pattern in settings["package-data"]["voiceapps_client"] for path in CLIENT.glob(pattern)}
     assert named == {path for path in CLIENT.rglob("*") if path.is_file() and path.suffix not in (".py", ".pyc")}
     assert {path.parent for path in CLIENT.rglob("*.py")} == {CLIENT}  # one package, without another inside
 
@@ -1200,7 +1200,7 @@ def test_the_help_describes_each_field(trial):
 def test_an_application_without_help_has_only_about(trial):
     trial.views.help = Help("Nothing")
     assert shown(trial).menus["Help"] == [("About", f"{BASE}/about")]
-    assert "Online Help" not in shown(trial, "ciscoapps/about.html", facts=[], about=[]).root.first("main").text
+    assert "Online Help" not in shown(trial, "voiceapps/about.html", facts=[], about=[]).root.first("main").text
 
 
 # ----- the reader itself ----------------------------------------------------------------------------------------------

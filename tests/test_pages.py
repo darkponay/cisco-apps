@@ -1,4 +1,4 @@
-"""What the pages of Cisco Apps Administration have in common. The page kit that draws them has its own tests
+"""What the pages of Voice Apps Administration have in common. The page kit that draws them has its own tests
 (test_page_kit.py); here: that each page is whole, says where it is, and has what the kit cannot know."""
 
 import ast
@@ -6,16 +6,16 @@ import re
 from pathlib import Path
 
 import pytest
-from ciscoapps_client.reading import read
+from voiceapps_client.reading import read
 
-from ciscoapps.plural import plural
-from ciscoapps.web import onlinehelp
-from ciscoapps.web.views import RELATED
 from tests.fakes import BASE, PRODUCTS, hidden
+from voiceapps.plural import plural
+from voiceapps.web import onlinehelp
+from voiceapps.web.views import RELATED
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src" / "ciscoapps"
-SHEET = (ROOT / "client" / "ciscoapps_client" / "static" / "ciscoapps.css").read_text(encoding="utf-8")
+SRC = ROOT / "src" / "voiceapps"
+SHEET = (ROOT / "client" / "voiceapps_client" / "static" / "voiceapps.css").read_text(encoding="utf-8")
 
 # Each page: (its address, its title, its topic of the online help, its buttons).
 PAGES = (
@@ -38,8 +38,8 @@ def unstyled(page) -> set[str]:
 @pytest.mark.parametrize(("path", "title", "topic", "buttons"), PAGES)
 def test_each_page_has_the_frame_of_cucms(web, path, title, topic, buttons):
     web.login()
-    page = read(web.browser.get(f"/cisco-apps{path}"))  # well-formed: read() refuses a wrong tag
-    assert page.status_code == 200 and page.title == title and page.tab == (title or "Cisco Apps Administration")
+    page = read(web.browser.get(f"/voice-apps{path}"))  # well-formed: read() refuses a wrong tag
+    assert page.status_code == 200 and page.title == title and page.tab == (title or "Voice Apps Administration")
     assert page.toolbar == page.bottom == buttons
     assert list(page.menus) == ["System", "Software Upgrades", "Help"]
     assert page.menus["System"] == [
@@ -54,7 +54,7 @@ def test_each_page_has_the_frame_of_cucms(web, path, title, topic, buttons):
 
 
 def test_the_pages_without_a_session_have_the_frame_too(web, fresh):
-    for service, path in ((web, "/"), (web, "/cisco-apps/setup"), (fresh, "/cisco-apps/setup")):
+    for service, path in ((web, "/"), (web, "/voice-apps/setup"), (fresh, "/voice-apps/setup")):
         page = read(service.browser.get(path))
         assert page.status_code == 200 and page.menus == {} and not unstyled(page), path
         assert "Logout" not in page.root.text and page.root.first(id="topnavbar") is not None
@@ -63,13 +63,13 @@ def test_the_pages_without_a_session_have_the_frame_too(web, fresh):
 def test_a_wrong_address_and_a_refused_form_are_pages_for_a_person(web):
     person = {"Accept": "text/html"}
     web.login()
-    page = read(web.browser.get("/cisco-apps/nothing", headers=person))
+    page = read(web.browser.get("/voice-apps/nothing", headers=person))
     assert page.status_code == 404 and page.root.first("h2").text == "The requested page does not exist."
     assert page.link("click here") == f"{BASE}/about" and not unstyled(page)
-    refused = web.browser.post("/cisco-apps/settings/general/save", headers=person, data={})  # no Origin
+    refused = web.browser.post("/voice-apps/settings/general/save", headers=person, data={})  # no Origin
     assert refused.status_code == 403 and "Form refused (wrong origin)." in read(refused).root.text
-    assert web.browser.get("/cisco-apps/nothing").text == "Not Found"  # a program: one line
-    assert web.browser.get("/", headers={**person, "X-Cisco-Apps-Https": ""}).text == "HTTPS only."
+    assert web.browser.get("/voice-apps/nothing").text == "Not Found"  # a program: one line
+    assert web.browser.get("/", headers={**person, "X-Voice-Apps-Https": ""}).text == "HTTPS only."
 
 
 def test_a_program_error_is_a_page_and_says_nothing_of_it(web, monkeypatch, caplog):
@@ -82,7 +82,7 @@ def test_a_program_error_is_a_page_and_says_nothing_of_it(web, monkeypatch, capl
     client = web.new_browser()
     client.cookies = web.browser.cookies
     client._transport.raise_server_exceptions = False
-    answer = client.get("/cisco-apps/applications", headers={"Accept": "text/html"})
+    answer = client.get("/voice-apps/applications", headers={"Accept": "text/html"})
     assert answer.status_code == 500 and "the reason" not in answer.text
 
 
@@ -90,12 +90,12 @@ def test_the_navigation_menu_and_the_related_links_open_fixed_addresses_only(web
     web.login()
 
     def go(name):
-        return web.browser.get("/cisco-apps/go", params={"to": name}).headers["location"]
+        return web.browser.get("/voice-apps/go", params={"to": name}).headers["location"]
 
-    page = read(web.browser.get("/cisco-apps/about"))
+    page = read(web.browser.get("/voice-apps/about"))
     names = [option.attrs["value"] for option in page.root.first(id="appNav").all("option")]
-    assert names == [*PRODUCTS, "cisco-apps", "ccmadmin"]
-    assert go("cisco-pdm") == "https://svc.example.test/pdm/about" and go("admins") == f"{BASE}/admins"
+    assert names == [*PRODUCTS, "voice-apps", "ccmadmin"]
+    assert go("voice-pdm") == "https://svc.example.test/pdm/about" and go("admins") == f"{BASE}/admins"
     for wrong in ("", "nothing", "https://elsewhere.example.test/", "//elsewhere.example.test", "/admins"):
         assert go(wrong) == f"{BASE}/about", wrong
 
@@ -105,12 +105,12 @@ def test_the_online_help_has_every_topic_and_no_other(web):
     folder = SRC / "web" / "templates" / "help"
     assert {path.stem for path in folder.glob("*.html")} == set(onlinehelp.HELP.topics)
     for topic, one in onlinehelp.HELP.topics.items():
-        page = read(web.browser.get(f"/cisco-apps/help/{topic}"))
+        page = read(web.browser.get(f"/voice-apps/help/{topic}"))
         assert page.status_code == 200 and page.root.first("main").first("h2").text == one.title and not unstyled(page)
         for link in page.root.first("main").all("a", href=True):
             asked = link.attrs["href"]
             assert asked.startswith(f"{BASE}/help/") and asked.rsplit("/", 1)[1] in onlinehelp.HELP.topics, (topic, asked)
-    assert web.browser.get("/cisco-apps/help/login.html").status_code == 404
+    assert web.browser.get("/voice-apps/help/login.html").status_code == 404
 
 
 def test_the_texts_are_in_english_without_a_translation_layer():
@@ -145,5 +145,5 @@ def test_english_plurals():
 def test_a_page_opened_twice_has_two_tokens(web):
     """Two tabs: each one can save once."""
     web.login()
-    first, second = (web.browser.get("/cisco-apps/settings/general") for _ in range(2))
+    first, second = (web.browser.get("/voice-apps/settings/general") for _ in range(2))
     assert hidden(first, "form") != hidden(second, "form") and hidden(first, "csrf") == hidden(second, "csrf")

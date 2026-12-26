@@ -1,6 +1,6 @@
-# Work on Cisco Apps
+# Work on Voice Apps
 
-Cisco Apps is a Python application (3.11 or later): Starlette and Jinja2 for the pages, httpx for CUCM, SQLite for the
+Voice Apps is a Python application (3.11 or later): Starlette and Jinja2 for the pages, httpx for CUCM, SQLite for the
 data. To create an application of your own: [Create an application](developers/README.md).
 
 ## Run the tests
@@ -20,7 +20,7 @@ The tests need no server and no CUCM. They have their own:
 | File | What it stands for |
 |---|---|
 | `tests/fakes.py` | CUCM (AXL and UDS), and the service connected to it |
-| `tests/fake_host.py` | a server on which `cisco-apps-install` installs: its folders, its systemd, its applications |
+| `tests/fake_host.py` | a server on which `voice-apps-install` installs: its folders, its systemd, its applications |
 | `tests/idle_js_sim.js` | a browser, for the script of the inactivity box |
 
 Some tests need a program. Without it they are skipped, and pytest says so:
@@ -38,41 +38,41 @@ modes, locks.
 
 | File | What it does |
 |---|---|
-| `src/ciscoapps/` | the service: the login page, the pages, the applications' private sockets |
-| `src/ciscoapps/config.py`, `store.py` | the settings, and the database |
-| `src/ciscoapps/server.py` | the service's state: the settings in use, the administrators read from CUCM |
-| `src/ciscoapps/private.py` | what an application asks: who is logged in, which CUCM, which certificate |
-| `src/ciscoapps/products.py`, `installed.py` | the product files, and the applications installed |
-| `src/ciscoapps/cli.py` | the command `cisco-apps` |
-| `src/ciscoapps/cucm/` | the requests to CUCM. `soap.py` keeps a refused password from being sent again |
-| `src/ciscoapps/web/` | the pages: what is in them, and what their forms do. `sessions.py` holds the sessions and the count of wrong passwords |
-| `src/ciscoapps/web/templates/help/` | the online help, a file per topic. The table of contents is in `web/onlinehelp.py` |
-| `client/` | `ciscoapps_client`, the library that each application installs. Its page kit draws the pages of every application, and those of Cisco Apps |
-| `bin/cisco-apps-update` | CUCM's images, the private sockets, the level |
-| `bin/cisco-apps-install` | the installations, the copies and the way back |
+| `src/voiceapps/` | the service: the login page, the pages, the applications' private sockets |
+| `src/voiceapps/config.py`, `store.py` | the settings, and the database |
+| `src/voiceapps/server.py` | the service's state: the settings in use, the administrators read from CUCM |
+| `src/voiceapps/private.py` | what an application asks: who is logged in, which CUCM, which certificate |
+| `src/voiceapps/products.py`, `installed.py` | the product files, and the applications installed |
+| `src/voiceapps/cli.py` | the command `voice-apps` |
+| `src/voiceapps/cucm/` | the requests to CUCM. `soap.py` keeps a refused password from being sent again |
+| `src/voiceapps/web/` | the pages: what is in them, and what their forms do. `sessions.py` holds the sessions and the count of wrong passwords |
+| `src/voiceapps/web/templates/help/` | the online help, a file per topic. The table of contents is in `web/onlinehelp.py` |
+| `client/` | `voiceapps_client`, the library that each application installs. Its page kit draws the pages of every application, and those of Voice Apps |
+| `bin/voice-apps-update` | CUCM's images, the private sockets, the level |
+| `bin/voice-apps-install` | the installations, the copies and the way back |
 | `deploy/` | the installer, the systemd units, the Apache files |
 | `share/products/` | the presets: the names and the order of the present applications |
 | `share/index.html`, `root.css` | the page shown while the service is stopped |
 | `docs/developers/` | what the developers of applications read, with a complete [example](developers/example/README.md) |
 
-`bin/cisco-apps-update` and `bin/cisco-apps-install` use Python's standard library only: they run before the Python
+`bin/voice-apps-update` and `bin/voice-apps-install` use Python's standard library only: they run before the Python
 environment exists, or while it is replaced.
 
 **The pages** are described in Python: a title, buttons, fields. The page kit of the library draws them, with its own
 templates, its style sheet and its script. How it does, and which words the pages use:
 [Make pages as CUCM does](developers/pages.md). Only the login page and the texts of the online help are templates here.
-The kit has its own tests, `tests/test_page_kit.py`. The other tests read a page with `ciscoapps_client.reading`: its
+The kit has its own tests, `tests/test_page_kit.py`. The other tests read a page with `voiceapps_client.reading`: its
 words, its fields and its buttons, not its HTML.
 
 **The database.** `MIGRATIONS` in `store.py` holds one entry for each version of the tables. Add an entry at the end.
 Never change one that was published.
 
-**The version** is in `src/ciscoapps/__init__.py` and in `client/pyproject.toml`. The tests compare it with
+**The version** is in `src/voiceapps/__init__.py` and in `client/pyproject.toml`. The tests compare it with
 [Commands](use.md#commands) and with the README's Status.
 
 **The level** says what the applications may rely on. When to raise it, and how to add a preset, a Debian package, a
 module of Apache or an image of CUCM:
-[Changing Cisco Apps for an application](developers/contract.md#changing-cisco-apps-for-an-application). The levels
+[Changing Voice Apps for an application](developers/contract.md#changing-voice-apps-for-an-application). The levels
 until now: [Levels](developers/contract.md#levels).
 
 **The documents.** `tests/test_docs_layout.py` checks their titles, their order and their links. The same file is in
@@ -85,12 +85,12 @@ that this section exists.
 
 ```bash
 printf 'host = "svc.example.net"\n' > /tmp/settings.toml
-.venv/bin/cisco-apps --settings-file /tmp/settings.toml --database /tmp/test.db serve \
+.venv/bin/voice-apps --settings-file /tmp/settings.toml --database /tmp/test.db serve \
     --listen 127.0.0.1:8091 --apps-dir /tmp/apps.d --presets share/products
 curl http://127.0.0.1:8091/health
 ```
 
-The pages answer only to requests that Apache marks as HTTPS, with the header `X-Cisco-Apps-Https: 1`. The tests send
+The pages answer only to requests that Apache marks as HTTPS, with the header `X-Voice-Apps-Https: 1`. The tests send
 it. These options of `serve` are for tests only, and the command's help does not show them.
 
 **The installer**, on any Debian 13: `bash deploy/install.sh --dry-run` changes nothing.
@@ -98,7 +98,7 @@ it. These options of `serve` are for tests only, and the command's help does not
 **A version that is not published**, on a test server, as root:
 
 ```bash
-cisco-apps-install --folder /root/cisco-apps
+voice-apps-install --folder /root/voice-apps
 ```
 
 It does what an installation from a link does, with the copy and the way back. It takes an application's folder too.
@@ -108,7 +108,7 @@ It does what an installation from a link does, with the copy and the way back. I
 
 ## Not tested
 
-- **The uninstallation of Cisco Apps.** The commands of [Set up](setup.md#cisco-apps-itself) come from reading the
+- **The uninstallation of Voice Apps.** The commands of [Set up](setup.md#voice-apps-itself) come from reading the
   installer. They were not run.
 - **Another CUCM than version 15.** An older AXL version can be chosen, but no test on an older CUCM is recorded here.
 - **The reduced AXL role**, "Standard AXL Read Only API Access". It is not known if CUCM lets it read the groups. The

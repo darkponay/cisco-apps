@@ -5,18 +5,18 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from ciscoapps_client.testing import FakeCiscoApps
+from voiceapps_client.testing import FakeVoiceApps
 
-from ciscohello import cli
-from ciscohello.config import ConfigError, load
-from ciscohello.store import MIGRATIONS, Store, StoreError
+from voicehello import cli
+from voicehello.config import ConfigError, load
+from voicehello.store import MIGRATIONS, Store, StoreError
 
 EXAMPLE = Path(__file__).parents[1] / "config.example.toml"
 
 
 def written(folder, old="", new=""):
     """The example of the settings file, with `old` replaced, and its database in `folder`."""
-    text = EXAMPLE.read_text(encoding="utf-8").replace("/var/lib/cisco-hello", folder.as_posix())
+    text = EXAMPLE.read_text(encoding="utf-8").replace("/var/lib/voice-hello", folder.as_posix())
     assert old in text
     path = folder / "config.toml"
     path.write_text(text.replace(old, new), encoding="utf-8")
@@ -26,7 +26,7 @@ def written(folder, old="", new=""):
 def test_the_example_of_the_settings_file_is_complete():
     config = load(EXAMPLE)
     assert config.admin_base_url == "https://svc.example.net/hello"
-    assert config.database.as_posix() == "/var/lib/cisco-hello/cisco-hello.db"
+    assert config.database.as_posix() == "/var/lib/voice-hello/voice-hello.db"
 
 
 @pytest.mark.parametrize("old, new, reason", [
@@ -53,10 +53,10 @@ def test_the_database_says_its_version_and_refuses_a_newer_one(tmp_path):
 
 
 def test_the_commands(tmp_path, capsys, monkeypatch):
-    fake = FakeCiscoApps("cisco-hello")
-    monkeypatch.setattr(cli, "CiscoApps", lambda key: fake.client())
+    fake = FakeVoiceApps("voice-hello")
+    monkeypatch.setattr(cli, "VoiceApps", lambda key: fake.client())
     path = str(written(tmp_path))
     assert cli.main(["--config", path, "settings"]) == 0 and "not set yet" in capsys.readouterr().out
-    assert cli.main(["--config", path, "check"]) == 0 and "Cisco Apps answers" in capsys.readouterr().out
+    assert cli.main(["--config", path, "check"]) == 0 and "Voice Apps answers" in capsys.readouterr().out
     fake.down = True
-    assert cli.main(["--config", path, "check"]) == 1 and "systemctl status cisco-apps" in capsys.readouterr().out
+    assert cli.main(["--config", path, "check"]) == 1 and "systemctl status voice-apps" in capsys.readouterr().out

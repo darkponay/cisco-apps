@@ -1,4 +1,4 @@
-"""cisco-apps-update: product files and presets, the page it writes, the settings, CUCM's images, and
+"""voice-apps-update: product files and presets, the page it writes, the settings, CUCM's images, and
 what it refuses."""
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ SHARE = ROOT / "share"
 
 
 def _load():
-    loader = importlib.machinery.SourceFileLoader("cisco_apps_update", str(ROOT / "bin" / "cisco-apps-update"))
+    loader = importlib.machinery.SourceFileLoader("voice_apps_update", str(ROOT / "bin" / "voice-apps-update"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
     sys.modules[loader.name] = module  # dataclasses look their module up there
@@ -34,16 +34,16 @@ def _load():
 
 
 cau = _load()
-read_product = cau.sys.modules["ciscoapps.products"].read_product
+read_product = cau.sys.modules["voiceapps.products"].read_product
 
-PDM_NOTICE = "Cisco PDM gives Cisco IP phones their line directories and additional directories."
-UMB_NOTICE = "Cisco UMB synchronizes voice messages between Cisco Unity Connection and the users' Stalwart mailboxes."
-PRC_NOTICE = "Cisco PRC shows the screen of Cisco IP phones and presses their keys, from the web."
-CLM_NOTICE = "Cisco CLM renews the certificates of Cisco Unified Communications servers and puts them in service."
-STM_NOTICE = "Cisco STM registers SIP trunks to telephone providers and connects them to CUCM."
-# What the applications' installers write: a comment, the entry is cisco-apps' preset.
-PDM = "# Cisco PDM on the host's root page (cisco-apps' preset). Written by Cisco PDM's deploy/install.sh.\n"
-UMB = "# Cisco UMB on the host's root page (cisco-apps' preset). Written by Cisco UMB's deploy/install.sh.\n"
+PDM_NOTICE = "PDM gives Cisco IP phones their line directories and additional directories."
+UMB_NOTICE = "UMB synchronizes voice messages between Cisco Unity Connection and the users' Stalwart mailboxes."
+PRC_NOTICE = "PRC shows the screen of Cisco IP phones and presses their keys, from the web."
+CLM_NOTICE = "CLM renews the certificates of Cisco Unified Communications servers and puts them in service."
+STM_NOTICE = "STM registers SIP trunks to telephone providers and connects them to CUCM."
+# What the applications' installers write: a comment, the entry is voice-apps' preset.
+PDM = "# PDM on the host's root page (voice-apps' preset). Written by PDM's deploy/install.sh.\n"
+UMB = "# UMB on the host's root page (voice-apps' preset). Written by UMB's deploy/install.sh.\n"
 GIF = b"GIF89a" + b"\x00" * 20
 JPG = b"\xff\xd8\xff" + b"\x00" * 20
 ICO = b"\x00\x00\x01\x00" + b"\x00" * 20
@@ -52,7 +52,7 @@ SHA = ":".join(["AB"] * 32)
 
 @pytest.fixture
 def dirs(tmp_path):
-    apps = tmp_path / "cisco-apps.d"
+    apps = tmp_path / "voice-apps.d"
     page = tmp_path / "page"
     apps.mkdir()
     page.mkdir()
@@ -66,7 +66,7 @@ def run(apps, page, check=False, **kwargs):
 
 
 def settings_file(tmp_path, text='host = "svc.example.net"\npublisher = "cucm-pub.example.net"\n'):
-    path = tmp_path / "cisco-apps.toml"
+    path = tmp_path / "voice-apps.toml"
     path.write_text(text, encoding="utf-8")
     return path
 
@@ -96,9 +96,9 @@ def cucm(asked, broken=(), down=(), bodies=None):
 
 
 def test_one_application_is_listed_from_its_preset(dirs):
-    """Cisco PDM's installer writes a comment only: its name, link, order and notice are cisco-apps' preset."""
+    """PDM's installer writes a comment only: its name, link, order and notice are voice-apps' preset."""
     apps, page = dirs
-    (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM, encoding="utf-8")
     code, out, warnings = run(apps, page)
     assert code == 0 and warnings == []
     assert body_of(page) == f"""\
@@ -106,15 +106,15 @@ def test_one_application_is_listed_from_its_preset(dirs):
 <head>
 <meta charset="utf-8">
 <meta http-equiv="refresh" content="5">
-<link rel="stylesheet" href="/cisco-apps/root.css">
+<link rel="stylesheet" href="/voice-apps/root.css">
 </head>
 <body class="root">
 <div class="root-logo"><div class="root-logo-empty"></div></div>
 <div class="root-content">
   <div class="root-content-header">Installed Applications</div>
-  <p>The login page of this server does not answer: its service, cisco-apps, is not running (on the server: systemctl status cisco-apps). If it is being upgraded, this page opens the login page by itself in a moment. The applications below may be running.</p>
+  <p>The login page of this server does not answer: its service, voice-apps, is not running (on the server: systemctl status voice-apps). If it is being upgraded, this page opens the login page by itself in a moment. The applications below may be running.</p>
   <ul>
-    <li><a href="/pdm/about">Cisco Phone Directories Manager</a></li>
+    <li><a href="/pdm/about">Phone Directories Manager</a></li>
   </ul>
   <p></p>
 </div>
@@ -126,88 +126,89 @@ def test_one_application_is_listed_from_its_preset(dirs):
 </body>
 </html>
 """
-    assert out == ["the page lists 1 application(s): Cisco Phone Directories Manager", f"written: {page / 'index.html'}"]
+    assert out == ["the page lists 1 application(s): Phone Directories Manager", f"written: {page / 'index.html'}"]
 
 
 def test_the_presets_are_the_five_applications():
     presets = {p.name: p for p in (SHARE / "products").iterdir()}
-    assert sorted(presets) == ["cisco-clm.toml", "cisco-pdm.toml", "cisco-prc.toml", "cisco-stm.toml", "cisco-umb.toml"]
-    pdm, _ = read_product(presets["cisco-pdm.toml"])
-    umb, _ = read_product(presets["cisco-umb.toml"])
-    prc, _ = read_product(presets["cisco-prc.toml"])
-    clm, _ = read_product(presets["cisco-clm.toml"])
-    stm, warnings = read_product(presets["cisco-stm.toml"])
-    assert pdm == cau.Product("cisco-pdm", "Cisco Phone Directories Manager", "/pdm/about", 10, PDM_NOTICE, cucm_password=True)
-    assert umb == cau.Product("cisco-umb", "Cisco Unified Messaging Bridge", "/umb/about", 20, UMB_NOTICE)
-    assert prc == cau.Product("cisco-prc", "Cisco Phone Remote Control", "/prc/about", 30, PRC_NOTICE, cucm_password=True)
-    assert clm == cau.Product("cisco-clm", "Cisco Certificate Lifecycle Manager", "/clm/about", 40, CLM_NOTICE,
+    assert sorted(presets) == ["voice-clm.toml", "voice-pdm.toml", "voice-prc.toml", "voice-stm.toml", "voice-umb.toml"]
+    pdm, _ = read_product(presets["voice-pdm.toml"])
+    umb, _ = read_product(presets["voice-umb.toml"])
+    prc, _ = read_product(presets["voice-prc.toml"])
+    clm, _ = read_product(presets["voice-clm.toml"])
+    stm, warnings = read_product(presets["voice-stm.toml"])
+    assert pdm == cau.Product("voice-pdm", "Phone Directories Manager", "/pdm/about", 10, PDM_NOTICE, cucm_password=True)
+    assert umb == cau.Product("voice-umb", "Unified Messaging Bridge", "/umb/about", 20, UMB_NOTICE)
+    assert prc == cau.Product("voice-prc", "Phone Remote Control", "/prc/about", 30, PRC_NOTICE, cucm_password=True)
+    assert clm == cau.Product("voice-clm", "Certificate Lifecycle Manager", "/clm/about", 40, CLM_NOTICE,
                               cucm_certificate=True)
-    assert stm == cau.Product("cisco-stm", "Cisco SIP Trunk Manager", "/stm/about", 50, STM_NOTICE)
+    assert stm == cau.Product("voice-stm", "SIP Trunk Manager", "/stm/about", 50, STM_NOTICE)
     assert warnings == []
 
 
-def test_cisco_prcs_product_file_needs_no_key(dirs):
-    """Cisco PRC's installer writes a comment only (level 2): the preset gives everything."""
+def test_prcs_product_file_needs_no_key(dirs):
+    """PRC's installer writes a comment only (level 2): the preset gives everything."""
     apps, page = dirs
-    (apps / "cisco-prc.toml").write_text("# Cisco PRC on the host's root page (cisco-apps' preset). Written by "
-                                         "Cisco PRC's deploy/install.sh.\n", encoding="utf-8")
-    (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
-    (apps / "cisco-umb.toml").write_text(UMB, encoding="utf-8")
+    (apps / "voice-prc.toml").write_text("# PRC on the host's root page (voice-apps' preset). Written by "
+                                         "PRC's deploy/install.sh.\n", encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM, encoding="utf-8")
+    (apps / "voice-umb.toml").write_text(UMB, encoding="utf-8")
     code, _, warnings = run(apps, page)
     body = body_of(page)
     links = [line.strip() for line in body.splitlines() if line.strip().startswith("<li>")]
     assert code == 0 and warnings == []
-    assert links == ['<li><a href="/pdm/about">Cisco Phone Directories Manager</a></li>',
-                     '<li><a href="/umb/about">Cisco Unified Messaging Bridge</a></li>',
-                     '<li><a href="/prc/about">Cisco Phone Remote Control</a></li>']
+    assert links == ['<li><a href="/pdm/about">Phone Directories Manager</a></li>',
+                     '<li><a href="/umb/about">Unified Messaging Bridge</a></li>',
+                     '<li><a href="/prc/about">Phone Remote Control</a></li>']
     assert f"<p>{html.escape(PRC_NOTICE)}</p>" in body
 
 
-def test_cisco_clms_product_file_needs_no_key(dirs):
-    """Cisco CLM's installer writes a comment only (level 4), as Cisco PRC's."""
+def test_clms_product_file_needs_no_key(dirs):
+    """CLM's installer writes a comment only (level 4), as PRC's."""
     apps, page = dirs
-    (apps / "cisco-clm.toml").write_text("# Cisco CLM on the host's root page (cisco-apps' preset). Written by "
-                                         "Cisco CLM's deploy/install.sh.\n", encoding="utf-8")
+    (apps / "voice-clm.toml").write_text("# CLM on the host's root page (voice-apps' preset). Written by "
+                                         "CLM's deploy/install.sh.\n", encoding="utf-8")
     code, _, warnings = run(apps, page)
     assert code == 0 and warnings == []
-    assert '<li><a href="/clm/about">Cisco Certificate Lifecycle Manager</a></li>' in body_of(page)
+    assert '<li><a href="/clm/about">Certificate Lifecycle Manager</a></li>' in body_of(page)
     assert f"<p>{html.escape(CLM_NOTICE)}</p>" in body_of(page)
 
 
 def test_a_key_of_the_product_file_wins_over_the_preset(dirs):
     apps, page = dirs
-    (apps / "cisco-pdm.toml").write_text(PDM + 'url = "/directories/about"\norder = 30\n', encoding="utf-8")
-    (apps / "cisco-umb.toml").write_text(UMB, encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM + 'url = "/directories/about"\norder = 30\n', encoding="utf-8")
+    (apps / "voice-umb.toml").write_text(UMB, encoding="utf-8")
     code, _, warnings = run(apps, page)
     body = body_of(page)
     links = [line.strip() for line in body.splitlines() if line.strip().startswith("<li>")]
     assert code == 0 and warnings == []
-    assert links == ['<li><a href="/umb/about">Cisco Unified Messaging Bridge</a></li>',
-                     '<li><a href="/directories/about">Cisco Phone Directories Manager</a></li>']
+    assert links == ['<li><a href="/umb/about">Unified Messaging Bridge</a></li>',
+                     '<li><a href="/directories/about">Phone Directories Manager</a></li>']
     assert f"<p>{PDM_NOTICE}</p>" in body  # the preset's notice, kept
 
 
 def test_without_its_product_file_a_preset_is_not_listed(dirs):
     apps, page = dirs
-    (apps / "cisco-umb.toml").write_text(UMB, encoding="utf-8")
+    (apps / "voice-umb.toml").write_text(UMB, encoding="utf-8")
     run(apps, page)
-    assert "Cisco Phone Directories Manager" not in body_of(page)  # Cisco PDM is not installed
+    assert "Phone Directories Manager" not in body_of(page)  # PDM is not installed
 
 
 def test_order_then_name(dirs):
     apps, page = dirs
-    (apps / "cisco-umb.toml").write_text(UMB, encoding="utf-8")
-    (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
+    (apps / "voice-umb.toml").write_text(UMB, encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM, encoding="utf-8")
     (apps / "zeta.toml").write_text('name = "Alpha"\nurl = "/zeta/"\norder = 20\n', encoding="utf-8")
     code, _, _ = run(apps, page)
     body = body_of(page)
     links = [line.strip() for line in body.splitlines() if line.strip().startswith("<li>")]
     assert links == [
-        '<li><a href="/pdm/about">Cisco Phone Directories Manager</a></li>',
-        '<li><a href="/zeta/">Alpha</a></li>',  # order 20, "Alpha" before "Cisco Unified..."
-        '<li><a href="/umb/about">Cisco Unified Messaging Bridge</a></li>',
+        '<li><a href="/pdm/about">Phone Directories Manager</a></li>',
+        '<li><a href="/zeta/">Alpha</a></li>',  # order 20, "Alpha" before "Unified..."
+        '<li><a href="/umb/about">Unified Messaging Bridge</a></li>',
     ]
-    assert body.count("<p>Cisco") == 2 and "Alpha" not in body.split("Notice")[1]  # no notice, no paragraph
+    notices = re.findall("<p>(.*)</p>", body.split("Notice")[1])
+    assert notices[:-1] == [PDM_NOTICE, UMB_NOTICE.replace("'", "&#x27;")]  # Alpha has no notice: no paragraph
 
 
 def test_texts_and_addresses_are_escaped(dirs):
@@ -241,7 +242,7 @@ def test_texts_and_addresses_are_escaped(dirs):
 def test_url_must_be_a_path_of_this_host(dirs, url):
     apps, page = dirs
     (apps / "bad.toml").write_text(f"name = 'Bad'\nurl = '{url}'\n", encoding="utf-8")  # TOML literal strings
-    (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM, encoding="utf-8")
     code, out, warnings = run(apps, page)
     assert code == 0  # one bad file never takes the page away
     assert len(warnings) == 1 and "bad.toml is left out" in warnings[0]
@@ -251,7 +252,7 @@ def test_url_must_be_a_path_of_this_host(dirs, url):
 @pytest.mark.parametrize(
     "name, content, reason",
     [
-        ("Cisco-PDM.toml", PDM, "lower case"),
+        ("Voice-PDM.toml", PDM, "lower case"),
         ("broken.toml", "name = ", "not valid TOML"),
         ("noname.toml", 'url = "/x"\n', "name is missing"),
         ("nourl.toml", 'name = "X"\n', "url is missing"),
@@ -259,7 +260,7 @@ def test_url_must_be_a_path_of_this_host(dirs, url):
         ("bool.toml", 'name = "X"\nurl = "/x"\norder = true\n', "order must be"),
         ("ctrl.toml", 'name = "X\\ny"\nurl = "/x"\n', "control character"),
         ("long.toml", f'name = "{"x" * 101}"\nurl = "/x"\n', "longer than 100"),
-        ("cisco-pdm.toml", 'url = "https://cdn.example.net/"\n', "url must be"),  # an override is checked too
+        ("voice-pdm.toml", 'url = "https://cdn.example.net/"\n', "url must be"),  # an override is checked too
     ],
 )
 def test_unusable_files_are_left_out(dirs, name, content, reason):
@@ -272,21 +273,21 @@ def test_unusable_files_are_left_out(dirs, name, content, reason):
 
 
 def test_unknown_keys_warn_but_count(dirs):
-    """logo and favicon are no longer product files' keys: CUCM's images are cisco-apps' own."""
+    """logo and favicon are no longer product files' keys: CUCM's images are voice-apps' own."""
     apps, page = dirs
-    (apps / "cisco-pdm.toml").write_text(PDM + 'colour = "red"\nlogo = "/pdm/static/cucm/ciscologo.gif"\n',
+    (apps / "voice-pdm.toml").write_text(PDM + 'colour = "red"\nlogo = "/pdm/static/cucm/ciscologo.gif"\n',
                                          encoding="utf-8")
     code, out, warnings = run(apps, page)
-    assert code == 0 and warnings == [f"{apps / 'cisco-pdm.toml'}: unknown key 'colour' is ignored",
-                                      f"{apps / 'cisco-pdm.toml'}: unknown key 'logo' is ignored"]
+    assert code == 0 and warnings == [f"{apps / 'voice-pdm.toml'}: unknown key 'colour' is ignored",
+                                      f"{apps / 'voice-pdm.toml'}: unknown key 'logo' is ignored"]
     assert "1 application(s)" in out[0] and "/pdm/static/" not in body_of(page)
 
 
 def test_other_files_are_ignored(dirs):
     apps, page = dirs
-    (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
-    (apps / ".cisco-pdm.toml.swp").write_text("junk", encoding="utf-8")
-    (apps / "cisco-pdm.toml.dpkg-old").write_text("junk", encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM, encoding="utf-8")
+    (apps / ".voice-pdm.toml.swp").write_text("junk", encoding="utf-8")
+    (apps / "voice-pdm.toml.dpkg-old").write_text("junk", encoding="utf-8")
     (apps / "README").write_text("junk", encoding="utf-8")
     code, out, warnings = run(apps, page)
     assert code == 0 and warnings == [] and "1 application(s)" in out[0]
@@ -311,9 +312,9 @@ def test_missing_apps_folder_warns(tmp_path):
 
 def test_check_writes_nothing(dirs):
     apps, page = dirs
-    (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM, encoding="utf-8")
     code, out, _ = run(apps, page, check=True)
-    assert code == 0 and out == ["the page would list 1 application(s): Cisco Phone Directories Manager",
+    assert code == 0 and out == ["the page would list 1 application(s): Phone Directories Manager",
                                  "the shared login: no application uses it yet"]
     assert list(page.iterdir()) == []
 
@@ -327,7 +328,7 @@ def test_missing_page_folder_fails(tmp_path, capsys):
 
 def test_writes_whole_files_readable_by_apache(dirs):
     apps, page = dirs
-    (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM, encoding="utf-8")
     run(apps, page)
     run(apps, page)  # again: replaces, leaves nothing behind
     names = sorted(p.name for p in page.iterdir())
@@ -339,7 +340,7 @@ def test_writes_whole_files_readable_by_apache(dirs):
 
 
 def test_page_needs_no_inline_style_or_script():
-    """The page's CSP (deploy/apache/cisco-apps-ssl.conf) allows no inline style and no script."""
+    """The page's CSP (deploy/apache/voice-apps-ssl.conf) allows no inline style and no script."""
     markup = (SHARE / "index.html").read_text(encoding="utf-8").split("-->", 1)[1]
     for forbidden in ("<style", "style=", "<script", "javascript:"):
         assert forbidden not in markup
@@ -354,7 +355,7 @@ def test_site_and_host_come_from_the_settings(tmp_path, capsys):
     assert cau.main(["--site", "--settings", str(path)]) == 0 and capsys.readouterr().out == "svc\n"
     assert cau.main(["--host", "--settings", str(path)]) == 0 and capsys.readouterr().out == "svc.example.net\n"
     assert cau.main(["--site", "--settings", str(tmp_path / "nowhere.toml")]) == 1
-    assert "cisco-apps is not installed" in capsys.readouterr().err
+    assert "voice-apps is not installed" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -395,7 +396,7 @@ def test_the_images_are_the_ones_the_applications_pages_use():
 
 def test_an_update_fetches_the_missing_images_then_shows_the_logo(dirs, tmp_path):
     apps, page = dirs
-    (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM, encoding="utf-8")
     asked = []
     code, out, warnings = run(apps, page, settings_path=settings_file(tmp_path), get=cucm(asked))
     assert code == 0 and warnings == []
@@ -405,8 +406,8 @@ def test_an_update_fetches_the_missing_images_then_shows_the_logo(dirs, tmp_path
     assert asked[0] == (443, "/ciscologo.gif") and sorted(asked[1:]) == sorted(
         (8443, path) for name, path in cau.CUCM_IMAGES.items() if name != "ciscologo.gif")
     body = body_of(page)
-    assert '<link rel="icon" href="/cisco-apps/cucm/favicon.ico">\n</head>' in body
-    assert '<div class="root-logo"><img src="/cisco-apps/cucm/ciscologo.gif" alt="Cisco Systems logo"></div>' in body
+    assert '<link rel="icon" href="/voice-apps/cucm/favicon.ico">\n</head>' in body
+    assert '<div class="root-logo"><img src="/voice-apps/cucm/ciscologo.gif" alt="Cisco Systems logo"></div>' in body
     assert out[1] == f"CUCM images: all 43 in {folder} (from cucm-pub.example.net)"
     if os.name == "posix":
         assert stat.S_IMODE((folder / "Save24.gif").stat().st_mode) == 0o644
@@ -445,14 +446,14 @@ def test_an_image_that_is_not_one_is_left_out_and_the_others_kept(dirs, tmp_path
 
 def test_cucm_out_of_reach_costs_one_try_per_port_and_keeps_the_page(dirs, tmp_path):
     apps, page = dirs
-    (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM, encoding="utf-8")
     asked = []
     code, out, warnings = run(apps, page, settings_path=settings_file(tmp_path), get=cucm(asked, down={8443}))
     assert code == 0
     assert asked == [(443, "/ciscologo.gif"), (8443, "/ccmadmin/themes/VtgBlaf/HeaderBegLTR.gif")]  # then it stops
     assert warnings == ["CUCM's images on https://cucm-pub.example.net:8443 cannot be fetched: "
                         "[Errno 111] Connection refused"]
-    assert "Cisco Phone Directories Manager" in body_of(page) and 'src="/cisco-apps/cucm/ciscologo.gif"' in body_of(page)
+    assert "Phone Directories Manager" in body_of(page) and 'src="/voice-apps/cucm/ciscologo.gif"' in body_of(page)
     assert 'rel="icon"' not in body_of(page)  # its favicon was not fetched
 
 
@@ -464,15 +465,15 @@ def test_without_a_publisher_nothing_is_fetched(dirs, tmp_path):
     assert code == 0 and asked == [] and warnings == []
     assert out[1] == f"CUCM images: 0 of 43 in {page / 'cucm'} (no CUCM publisher set); missing: " + ", ".join(cau.CUCM_IMAGES)
     code, _, warnings = run(apps, page, settings_path=path, images="all", get=cucm(asked))
-    assert code == 1 and warnings == ["no CUCM publisher is set: run cisco-apps' deploy/install.sh to set one"]
+    assert code == 1 and warnings == ["no CUCM publisher is set: run voice-apps' deploy/install.sh to set one"]
 
 
 def test_unusable_settings_still_give_the_page(dirs, tmp_path):
     apps, page = dirs
-    (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM, encoding="utf-8")
     code, out, warnings = run(apps, page, settings_path=tmp_path / "nowhere.toml", get=cucm([]))
-    assert code == 0 and "Cisco Phone Directories Manager" in body_of(page)
-    assert len(warnings) == 1 and "cisco-apps is not installed" in warnings[0] and "no CUCM image is fetched" in warnings[0]
+    assert code == 0 and "Phone Directories Manager" in body_of(page)
+    assert len(warnings) == 1 and "voice-apps is not installed" in warnings[0] and "no CUCM image is fetched" in warnings[0]
 
 
 def test_check_says_which_images_are_missing_and_fetches_nothing(dirs, tmp_path):
@@ -524,7 +525,7 @@ def tls_cucm(tmp_path_factory):
 
 def test_probe_says_whether_the_system_trusts_cucm_and_gives_its_fingerprint(tls_cucm):
     port, cafile, sha = tls_cucm
-    assert re.fullmatch(cau.sys.modules["ciscoapps.host"].SHA256_RE, sha)
+    assert re.fullmatch(cau.sys.modules["voiceapps.host"].SHA256_RE, sha)
     trusted, seen, why = cau.probe("127.0.0.1", port, cafile=cafile)
     assert (trusted, seen, why) == (True, sha, "")
     trusted, seen, why = cau.probe("127.0.0.1", port)  # the system's authorities do not know it
@@ -552,7 +553,7 @@ def test_a_certificate_that_changed_stops_the_fetch_and_says_what_to_do(dirs, tm
 
     code, _, warnings = run(apps, page, settings_path=settings_file(tmp_path), get=get)
     assert code == 0 and len(warnings) == 4  # each port: why, and what to do
-    assert warnings[1] == "run cisco-apps' deploy/install.sh again: it shows CUCM's certificate, to accept it"
+    assert warnings[1] == "run voice-apps' deploy/install.sh again: it shows CUCM's certificate, to accept it"
 
 
 # ----- the command line ---------------------------------------------------------------------------
@@ -560,17 +561,17 @@ def test_a_certificate_that_changed_stops_the_fetch_and_says_what_to_do(dirs, tm
 
 def test_version(capsys):
     assert cau.main(["--version"]) == 0
-    assert capsys.readouterr().out == f"cisco-apps {cau.VERSION} (level {cau.LEVEL})\n"
+    assert capsys.readouterr().out == f"voice-apps {cau.VERSION} (level {cau.LEVEL})\n"
 
 
 def test_require_level(capsys):
-    """Applications' installers stop unless cisco-apps gives the level they need."""
+    """Applications' installers stop unless voice-apps gives the level they need."""
     assert (cau.VERSION, cau.LEVEL) == ("1.3.0", 8)  # the applications that use the page kit require 8
     for level in ("0", "1", "2", "3", "4", "5", "6", "7", "8"):
         assert cau.main(["--require", level]) == 0, level
     assert capsys.readouterr().err == ""
     assert cau.main(["--require", "9"]) == 1
-    assert "this cisco-apps gives level 8, level 9 is needed: update cisco-apps" in capsys.readouterr().err
+    assert "this voice-apps gives level 8, level 9 is needed: update voice-apps" in capsys.readouterr().err
 
 
 def document(name: str) -> str:
@@ -579,13 +580,13 @@ def document(name: str) -> str:
 
 def test_the_documents_give_this_version_and_level():
     """The applications' installers and documents go by the levels of docs/developers/contract.md: it names this one."""
-    command = "cisco-apps-update --version     # cisco-apps "
+    command = "voice-apps-update --version     # voice-apps "
     assert f"{command}{cau.VERSION} (level {cau.LEVEL})\n" in document("docs/use.md")
     contract = document("docs/developers/contract.md")
-    assert re.search(rf"^\*\*Level {cau.LEVEL}\*\* \(cisco-apps [0-9.]+\): level {cau.LEVEL - 1},", contract, re.M)
+    assert re.search(rf"^\*\*Level {cau.LEVEL}\*\* \(voice-apps [0-9.]+\): level {cau.LEVEL - 1},", contract, re.M)
     assert f"\n**Level {cau.LEVEL + 1}**" not in contract
-    assert f"\n> Cisco Apps {cau.VERSION}. It gives level {cau.LEVEL} to the applications " in document("README.md")
-    assert "git clone https://github.com/darkponay/cisco-apps.git /opt/cisco-apps/src\n" in document("docs/setup.md")
+    assert f"\n> Voice Apps {cau.VERSION}. It gives level {cau.LEVEL} to the applications " in document("README.md")
+    assert "git clone https://github.com/darkponay/voice-apps.git /opt/voice-apps/src\n" in document("docs/setup.md")
 
 
 def test_the_documents_give_the_link_of_every_application():
@@ -597,23 +598,23 @@ def test_the_documents_give_the_link_of_every_application():
     for product in products:
         assert f"| {product.name} | `https://github.com/darkponay/{product.key}` |\n" in setup
         assert f"| {product.notice} | `https://github.com/darkponay/{product.key}` |\n" in readme
-    assert "| Cisco Apps | `https://github.com/darkponay/cisco-apps` |\n" in setup
+    assert "| Voice Apps | `https://github.com/darkponay/voice-apps` |\n" in setup
 
 
 def test_require_writes_nothing(dirs):
     apps, page = dirs
-    (apps / "cisco-pdm.toml").write_text(PDM, encoding="utf-8")
+    (apps / "voice-pdm.toml").write_text(PDM, encoding="utf-8")
     assert cau.main(["--require", "1", "--apps", str(apps), "--page", str(page)]) == 0
     assert list(page.iterdir()) == []
 
 
 def test_main_check(dirs, tmp_path, capsys):
     apps, page = dirs
-    (apps / "cisco-umb.toml").write_text(UMB, encoding="utf-8")
+    (apps / "voice-umb.toml").write_text(UMB, encoding="utf-8")
     path = settings_file(tmp_path, 'host = "svc.example.net"\n')
     assert cau.main(["--check", "--apps", str(apps), "--page", str(page), "--settings", str(path)]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0] == "the page would list 1 application(s): Cisco Unified Messaging Bridge"
+    assert out[0] == "the page would list 1 application(s): Unified Messaging Bridge"
     assert out[2].startswith("CUCM images: 0 of 43")
 
 
@@ -639,43 +640,43 @@ def sockets(tmp_path, products, groups, code=0):
         return SimpleNamespace(returncode=code)
 
     keys = cau.write_sockets(cau.read_products(apps, warnings.append, SHARE / "products"), warnings.append,
-                             tmp_path / "tmpfiles.d" / "cisco-apps.conf", tmp_path / "run", group_of=groups.get, run=tool)
+                             tmp_path / "tmpfiles.d" / "voice-apps.conf", tmp_path / "run", group_of=groups.get, run=tool)
     return keys, ran, warnings
 
 
 def test_an_application_with_the_shared_login_gets_a_folder_only_it_enters(tmp_path):
-    groups = {"cisco-apps": "cisco-apps", "cisco-clm": "cisco-clm", "cisco-pdm": "cisco-pdm"}
-    keys, ran, warnings = sockets(tmp_path, {"cisco-clm": "shared_login = true\n", "cisco-pdm": PDM}, groups)
-    conf = tmp_path / "tmpfiles.d" / "cisco-apps.conf"
+    groups = {"voice-apps": "voice-apps", "voice-clm": "voice-clm", "voice-pdm": "voice-pdm"}
+    keys, ran, warnings = sockets(tmp_path, {"voice-clm": "shared_login = true\n", "voice-pdm": PDM}, groups)
+    conf = tmp_path / "tmpfiles.d" / "voice-apps.conf"
     folder = tmp_path / "run"
-    assert keys == ["cisco-clm"] and warnings == [] and ran == [["systemd-tmpfiles", "--create", str(conf)]]
+    assert keys == ["voice-clm"] and warnings == [] and ran == [["systemd-tmpfiles", "--create", str(conf)]]
     assert conf.read_text(encoding="utf-8").splitlines()[1:] == [
-        f"d {folder} 0755 root root -", f"d {folder / 'cisco-clm'} 0750 cisco-apps cisco-clm -"]
+        f"d {folder} 0755 root root -", f"d {folder / 'voice-clm'} 0750 voice-apps voice-clm -"]
 
 
 def test_the_folder_of_an_application_removed_goes(tmp_path):
-    for key in ("cisco-clm", "cisco-gone", "cisco-other"):
+    for key in ("voice-clm", "voice-gone", "voice-other"):
         (tmp_path / "run" / key).mkdir(parents=True)
         (tmp_path / "run" / key / "apps.sock").touch()
-    (tmp_path / "run" / "cisco-other" / "kept").touch()  # not ours: never deleted
-    groups = {"cisco-apps": "cisco-apps", "cisco-clm": "cisco-clm"}
-    _, _, warnings = sockets(tmp_path, {"cisco-clm": "shared_login = true\n"}, groups)
-    assert sorted(p.name for p in (tmp_path / "run").iterdir()) == ["cisco-clm", "cisco-other"]
-    assert (tmp_path / "run" / "cisco-clm" / "apps.sock").exists() and (tmp_path / "run" / "cisco-other" / "kept").exists()
-    assert len(warnings) == 1 and "cisco-other" in warnings[0]
+    (tmp_path / "run" / "voice-other" / "kept").touch()  # not ours: never deleted
+    groups = {"voice-apps": "voice-apps", "voice-clm": "voice-clm"}
+    _, _, warnings = sockets(tmp_path, {"voice-clm": "shared_login = true\n"}, groups)
+    assert sorted(p.name for p in (tmp_path / "run").iterdir()) == ["voice-clm", "voice-other"]
+    assert (tmp_path / "run" / "voice-clm" / "apps.sock").exists() and (tmp_path / "run" / "voice-other" / "kept").exists()
+    assert len(warnings) == 1 and "voice-other" in warnings[0]
 
 
 def test_what_prevents_the_shared_login_is_said(tmp_path):
-    clm = {"cisco-clm": "shared_login = true\n"}
+    clm = {"voice-clm": "shared_login = true\n"}
     keys, ran, warnings = sockets(tmp_path, clm, {})
-    assert keys == [] and ran == [] and "no system user cisco-apps" in warnings[0]
-    keys, _, warnings = sockets(tmp_path, clm, {"cisco-apps": "cisco-apps"})
-    assert keys == [] and "there is no system user cisco-clm" in warnings[0]
-    _, _, warnings = sockets(tmp_path, clm, {"cisco-apps": "cisco-apps", "cisco-clm": "cisco-clm"}, code=1)
+    assert keys == [] and ran == [] and "no system user voice-apps" in warnings[0]
+    keys, _, warnings = sockets(tmp_path, clm, {"voice-apps": "voice-apps"})
+    assert keys == [] and "there is no system user voice-clm" in warnings[0]
+    _, _, warnings = sockets(tmp_path, clm, {"voice-apps": "voice-apps", "voice-clm": "voice-clm"}, code=1)
     assert "cannot use the shared login before the next start" in warnings[0]
 
 
 def test_an_update_writes_the_sockets_and_says_so(dirs):
     apps, page = dirs
-    code, out, _ = run(apps, page, sockets=lambda products, warn: ["cisco-clm", "cisco-pdm"])
-    assert code == 0 and "the shared login: cisco-clm, cisco-pdm" in out
+    code, out, _ = run(apps, page, sockets=lambda products, warn: ["voice-clm", "voice-pdm"])
+    assert code == 0 and "the shared login: voice-clm, voice-pdm" in out

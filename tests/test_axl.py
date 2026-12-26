@@ -3,8 +3,8 @@ import asyncio
 import httpx
 import pytest
 
-from ciscoapps.cucm import soap
-from ciscoapps.cucm.axl import AxlClient
+from voiceapps.cucm import soap
+from voiceapps.cucm.axl import AxlClient
 
 SQL_RESPONSE = b"""<?xml version="1.0" encoding="UTF-8"?>
 <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">

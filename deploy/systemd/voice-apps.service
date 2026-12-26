@@ -1,0 +1,42 @@
+[Unit]
+Description=Voice Apps (the applications' login page and CUCM settings)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=voice-apps
+Group=voice-apps
+ExecStart=/opt/voice-apps/venv/bin/voice-apps serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0027
+
+# /run/voice-apps: the Unix socket Apache connects to (http.sock). Only the voice-apps group (which www-data joins)
+# can reach it.
+RuntimeDirectory=voice-apps
+RuntimeDirectoryMode=0750
+# /run/voice-apps.d: the applications' private sockets, one folder each (voice-apps-update makes them, and
+# systemd-tmpfiles at each start of the host: /etc/tmpfiles.d/voice-apps.conf).
+ReadWritePaths=-/run/voice-apps.d
+# /var/lib/voice-apps: the database. CUCM's password is in it (0600): no secret file.
+StateDirectory=voice-apps
+StateDirectoryMode=0700
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -1,6 +1,0 @@
-# Cisco STM in the menu Navigation: its entry while /etc/cisco-apps.d/cisco-stm.toml exists (Cisco STM's
-# installer writes that file; a key set there wins over this one).
-name = "Cisco SIP Trunk Manager"
-url = "/stm/about"
-order = 50
-notice = "Cisco STM registers SIP trunks to telephone providers and connects them to CUCM."

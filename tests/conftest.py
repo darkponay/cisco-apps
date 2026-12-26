@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from ciscoapps.cucm.axl import AxlClient
-from ciscoapps.web import cucmcheck
 from tests.fakes import PUBLISHER, Service
+from voiceapps.cucm.axl import AxlClient
+from voiceapps.web import cucmcheck
 
 
 def _live_tests_ask(monkeypatch, service):

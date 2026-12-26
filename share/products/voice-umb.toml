@@ -1,0 +1,6 @@
+# UMB in the menu Navigation: its entry while /etc/voice-apps.d/voice-umb.toml exists (UMB's
+# installer writes that file; a key set there wins over this one).
+name = "Unified Messaging Bridge"
+url = "/umb/about"
+order = 20
+notice = "UMB synchronizes voice messages between Cisco Unity Connection and the users' Stalwart mailboxes."

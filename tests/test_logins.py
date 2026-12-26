@@ -6,8 +6,8 @@ import base64
 import httpx
 import pytest
 
-from ciscoapps.cucm import logins
-from ciscoapps.cucm.logins import ACCEPTED, INVALID, NO_ROLE, REFUSED, AxlLogin, LoginError
+from voiceapps.cucm import logins
+from voiceapps.cucm.logins import ACCEPTED, INVALID, NO_ROLE, REFUSED, AxlLogin, LoginError
 
 VERSION_OK = (
     '<?xml version="1.0"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">'

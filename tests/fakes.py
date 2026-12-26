@@ -13,20 +13,20 @@ import httpx
 from defusedxml import ElementTree as ET
 from starlette.testclient import TestClient
 
-from ciscoapps.cucm.axl import AxlClient
-from ciscoapps.cucm.logins import AxlLogin
-from ciscoapps.cucm.uds import UdsClient
-from ciscoapps.installed import Installed
-from ciscoapps.server import CUCM_PASSWORD, Clients, State, create_app
-from ciscoapps.store import Store
-from ciscoapps.web.views import COOKIE, AdminViews
+from voiceapps.cucm.axl import AxlClient
+from voiceapps.cucm.logins import AxlLogin
+from voiceapps.cucm.uds import UdsClient
+from voiceapps.installed import Installed
+from voiceapps.server import CUCM_PASSWORD, Clients, State, create_app
+from voiceapps.store import Store
+from voiceapps.web.views import COOKIE, AdminViews
 
 SITE = "https://svc.example.test"
-BASE = SITE + "/cisco-apps"
+BASE = SITE + "/voice-apps"
 ORIGIN = {"Origin": SITE}
-HTTPS = {"X-Cisco-Apps-Https": "1", "X-Forwarded-For": "192.0.2.10"}
+HTTPS = {"X-Voice-Apps-Https": "1", "X-Forwarded-For": "192.0.2.10"}
 PUBLISHER = "cucm-pub.example.test"
-API_USER, API_PASSWORD = "cisco-apps-api", "Axl-Pa55word!"
+API_USER, API_PASSWORD = "voice-apps-api", "Axl-Pa55word!"
 APP_USER, APP_PASSWORD = "axluser", "App-Pa55word!"
 END_USER, END_PASSWORD = "bjones", "End-Pa55word!"
 SUPER = "Standard CCM Super Users"
@@ -34,11 +34,11 @@ OTHER_GROUP = "Voice Team"
 SECRETS = (API_PASSWORD, APP_PASSWORD, END_PASSWORD)
 
 PRODUCTS = {
-    "cisco-pdm": 'name = "Cisco PDM Administration"\nurl = "/pdm/about"\norder = 10\nshared_login = true\n'
+    "voice-pdm": 'name = "PDM Administration"\nurl = "/pdm/about"\norder = 10\nshared_login = true\n'
                  'cucm_password = true\nnotice = "Phone directories."\n',
-    "cisco-clm": 'name = "Cisco CLM Administration"\nurl = "/clm/ui/about"\norder = 20\nshared_login = true\n'
+    "voice-clm": 'name = "CLM Administration"\nurl = "/clm/ui/about"\norder = 20\nshared_login = true\n'
                  "cucm_certificate = true\n",
-    "cisco-old": 'name = "Cisco Old Administration"\nurl = "/old/"\norder = 30\n',
+    "voice-old": 'name = "Old Administration"\nurl = "/old/"\norder = 30\n',
 }
 
 
@@ -155,7 +155,7 @@ class Service:
 
     def __init__(self, tmp_path: Path, *, setup_mode: bool = False, settings: dict | None = None) -> None:
         self.cucm = FakeCucm()
-        self.store = Store(tmp_path / "cisco-apps.db")
+        self.store = Store(tmp_path / "voice-apps.db")
         if not setup_mode:
             self.store.set_settings({"cucm.publisher": PUBLISHER, "cucm.api_user": API_USER, **(settings or {})},
                                     by="installer", secrets={CUCM_PASSWORD: API_PASSWORD})
@@ -180,7 +180,7 @@ class Service:
         async with self.state._admins_lock:
             await self.state._read_admins()
 
-    def login(self, user: str = END_USER, password: str = END_PASSWORD, app: str = "cisco-apps", browser=None, **more):
+    def login(self, user: str = END_USER, password: str = END_PASSWORD, app: str = "voice-apps", browser=None, **more):
         return (browser or self.browser).post("/", data={"username": user, "password": password, "app": app, **more},
                                               headers=ORIGIN)
 

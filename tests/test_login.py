@@ -7,11 +7,8 @@ from pathlib import Path
 
 import httpx
 import pytest
-from ciscoapps_client.reading import read
+from voiceapps_client.reading import read
 
-from ciscoapps.cucm import admins as admins_module
-from ciscoapps.web import sessions
-from ciscoapps.web.views import COOKIE, AdminViews, public_origin
 from tests.fakes import (
     API_PASSWORD,
     API_USER,
@@ -28,6 +25,9 @@ from tests.fakes import (
     text_of,
     write_products,
 )
+from voiceapps.cucm import admins as admins_module
+from voiceapps.web import sessions
+from voiceapps.web.views import COOKIE, AdminViews, public_origin
 
 
 def selected(response):
@@ -45,21 +45,21 @@ def said(response):
 def test_the_login_page_is_cucms_with_the_application_chosen_in_navigation(web):
     page = web.browser.get("/")
     assert page.status_code == 200
-    # The server's address alone: Cisco Apps Administration; its name in the title, the header, the menu and the band.
-    assert selected(page) == "cisco-apps" and page.text.count("Cisco Apps Administration") == 4
+    # The server's address alone: Voice Apps Administration; its name in the title, the header, the menu and the band.
+    assert selected(page) == "voice-apps" and page.text.count("Voice Apps Administration") == 4
     names = [option.attrs["value"] for option in read(page).root.first(id="appNav").all("option")]
-    assert names == ["cisco-pdm", "cisco-clm", "cisco-old", "cisco-apps", "ccmadmin"]
+    assert names == ["voice-pdm", "voice-clm", "voice-old", "voice-apps", "ccmadmin"]
     assert said(page) == [] and read(page).groups == {}  # nothing to say: no box
-    assert "One login opens all the applications of this server, except Cisco Old Administration." in text_of(page)
-    assert "Phone directories." not in page.text and "Phone directories." in web.browser.get("/?app=cisco-pdm").text
-    chosen = web.browser.get("/?app=cisco-clm")
-    assert selected(chosen) == "cisco-clm" and "<title>Cisco CLM Administration</title>" in chosen.text
-    assert selected(web.browser.get("/?app=nothing")) == "cisco-apps"
+    assert "One login opens all the applications of this server, except Old Administration." in text_of(page)
+    assert "Phone directories." not in page.text and "Phone directories." in web.browser.get("/?app=voice-pdm").text
+    chosen = web.browser.get("/?app=voice-clm")
+    assert selected(chosen) == "voice-clm" and "<title>CLM Administration</title>" in chosen.text
+    assert selected(web.browser.get("/?app=nothing")) == "voice-apps"
     csp = page.headers["content-security-policy"]
     assert "frame-ancestors 'none'" in csp and f"form-action 'self' https://{PUBLISHER}:8443;" in csp
     assert page.headers["cache-control"] == "no-store" and "style=" not in page.text
     # The kit's script alone, for Navigation and the "Loading" box: nobody has a session, so no inactivity box.
-    assert re.findall(r"<script[^>]*src=\"([^\"?]*)", page.text) == [f"{BASE}/ciscoapps.js"]
+    assert re.findall(r"<script[^>]*src=\"([^\"?]*)", page.text) == [f"{BASE}/voiceapps.js"]
     assert page.text.count("<script") == 1 and "timeoutWarningDialog" not in page.text
 
 
@@ -85,8 +85,8 @@ def test_everything_a_browser_sends_is_taken(web):
     assert answer.status_code == 303 and answer.headers["location"] == BASE + "/about"
 
 
-@pytest.mark.parametrize("app, url", [("cisco-pdm", "/pdm/about"), ("cisco-clm", "/clm/ui/about"),
-                                      ("cisco-apps", "/cisco-apps/about")])
+@pytest.mark.parametrize("app, url", [("voice-pdm", "/pdm/about"), ("voice-clm", "/clm/ui/about"),
+                                      ("voice-apps", "/voice-apps/about")])
 def test_login_opens_the_application_chosen(web, app, url):
     response = web.login(app=app)
     assert response.status_code == 303 and response.headers["location"] == SITE + url
@@ -94,33 +94,32 @@ def test_login_opens_the_application_chosen(web, app, url):
     session = next(c for c in cookies if c.startswith(COOKIE + "="))
     assert "Secure" in session and "HttpOnly" in session and "SameSite=strict" in session and "Path=/;" in session
     assert len(cookies) == 1
-    # Logged in: the server's address opens Cisco Apps Administration, or the application asked for.
-    assert web.browser.get("/").headers["location"] == SITE + "/cisco-apps/about"
-    assert web.browser.get("/?app=cisco-clm").headers["location"] == SITE + "/clm/ui/about"
-    assert web.browser.get("/cisco-apps/about").status_code == 200
+    # Logged in: the server's address opens Voice Apps Administration, or the application asked for.
+    assert web.browser.get("/").headers["location"] == SITE + "/voice-apps/about"
+    assert web.browser.get("/?app=voice-clm").headers["location"] == SITE + "/clm/ui/about"
+    assert web.browser.get("/voice-apps/about").status_code == 200
 
 
-def test_the_servers_address_always_chooses_cisco_apps(web):
-    """Whatever was opened before, and whatever an older version remembered in the browser."""
-    web.login(app="cisco-clm")
-    web.post("/cisco-apps/logout")
-    web.browser.cookies.set("__Host-cisco-apps-last", "cisco-clm")
-    assert selected(web.browser.get("/")) == "cisco-apps"
+def test_the_servers_address_always_chooses_voice_apps(web):
+    """Whatever was opened before."""
+    web.login(app="voice-clm")
+    web.post("/voice-apps/logout")
+    assert selected(web.browser.get("/")) == "voice-apps"
 
 
 def test_go_shows_the_applications_login_page_and_sends_nothing_to_cucm(web):
-    for app, location in (("cisco-clm", "/?app=cisco-clm"), ("cisco-old", "/old/")):
+    for app, location in (("voice-clm", "/?app=voice-clm"), ("voice-old", "/old/")):
         response = web.login(app=app, go="1")
         assert response.status_code == 303 and response.headers["location"] == SITE + location
     cucm = web.login(app="ccmadmin", go="1")
     assert cucm.headers["location"] == f"https://{PUBLISHER}:8443/ccmadmin/"
     # An application with its own login page never gets a login here.
-    assert web.login(app="cisco-old").headers["location"] == SITE + "/old/"
+    assert web.login(app="voice-old").headers["location"] == SITE + "/old/"
     assert web.cucm.sent() == [] and COOKIE not in web.browser.cookies
 
 
 def test_plain_http_and_other_sites_are_refused(web):
-    assert web.browser.get("/", headers={"X-Cisco-Apps-Https": ""}).status_code == 403
+    assert web.browser.get("/", headers={"X-Voice-Apps-Https": ""}).status_code == 403
     refused = web.browser.post("/", data={"username": END_USER, "password": END_PASSWORD}, headers={"Origin": "https://x.test"})
     assert refused.status_code == 403
     assert web.browser.post("/", data={"username": END_USER, "password": END_PASSWORD}).status_code == 403
@@ -164,7 +163,7 @@ def test_someone_just_added_in_cucm_need_not_wait(web):
 
 
 def test_failures_stop_before_cucms_lockout_for_all_the_applications_together(web):
-    for app in ("cisco-pdm", "cisco-clm", "cisco-apps"):
+    for app in ("voice-pdm", "voice-clm", "voice-apps"):
         assert web.login(END_USER, "wrong", app=app).status_code == 401
     assert sessions.USER_FAILURES == 3
     blocked = web.login()  # even the right password: CUCM is not asked
@@ -200,7 +199,7 @@ def test_an_unreachable_cucm_is_not_a_failure_but_a_timeout_is(web):
 
 
 def test_passwords_and_typed_names_are_never_logged_or_shown(web, caplog):
-    caplog.set_level("DEBUG", logger="ciscoapps")
+    caplog.set_level("DEBUG", logger="voiceapps")
     pages = [web.login(END_USER, "Typed-Wr0ng!"), web.login("Pa55word-in-the-name", "Typed-Wr0ng!"), web.login()]
     for secret in (*SECRETS, "Typed-Wr0ng!", "Pa55word-in-the-name"):
         assert secret not in caplog.text
@@ -211,30 +210,30 @@ def test_removed_in_cucm_ends_the_session_everywhere(web):
     web.login()
     web.cucm.members = {SUPER: [APP_USER]}
     asyncio.run(web.read_admins())
-    gone = web.browser.get("/cisco-apps/about")
-    assert gone.status_code == 303 and gone.headers["location"] == SITE + "/?app=cisco-apps&ended=1"
-    assert "no longer an administrator" in web.browser.get("/?app=cisco-apps&ended=1").text
+    gone = web.browser.get("/voice-apps/about")
+    assert gone.status_code == 303 and gone.headers["location"] == SITE + "/?app=voice-apps&ended=1"
+    assert "no longer an administrator" in web.browser.get("/?app=voice-apps&ended=1").text
     assert not web.state.sessions._sessions
 
 
 def test_nobody_is_let_in_when_the_list_is_too_old(web, monkeypatch):
     web.login()
     web.cucm.fail["axl"] = 500
-    monkeypatch.setattr("ciscoapps.server.ADMIN_MAX_AGE", -1)
+    monkeypatch.setattr("voiceapps.server.ADMIN_MAX_AGE", -1)
     assert admins_module.ADMIN_MAX_AGE == 15 * 60
-    page = web.browser.get("/cisco-apps/about")
+    page = web.browser.get("/voice-apps/about")
     assert page.status_code == 503 and "15 minutes" in page.text
     assert len(web.state.sessions._sessions) == 1  # kept: CUCM may answer again
     assert web.login(browser=web.new_browser("192.0.2.77")).status_code == 503
     assert web.cucm.sent("uds") == [("uds", "user", END_USER, PUBLISHER)]  # the first login's only
-    assert web.post("/cisco-apps/logout").status_code == 303  # logging out always works
+    assert web.post("/voice-apps/logout").status_code == 303  # logging out always works
 
 
 def test_logout_needs_the_token_and_ends_the_session(web):
     web.login()
-    assert web.browser.post("/cisco-apps/logout", data={"csrf": "x"}, headers=ORIGIN).status_code == 403
-    out = web.post("/cisco-apps/logout")
-    assert out.headers["location"] == SITE + "/?app=cisco-apps" and "clear-site-data" not in out.headers
+    assert web.browser.post("/voice-apps/logout", data={"csrf": "x"}, headers=ORIGIN).status_code == 403
+    out = web.post("/voice-apps/logout")
+    assert out.headers["location"] == SITE + "/?app=voice-apps" and "clear-site-data" not in out.headers
     assert not web.state.sessions._sessions
 
 
@@ -242,53 +241,53 @@ def test_an_expired_session_says_so(web):
     web.login()
     web.session.seen -= sessions.IDLE_SECONDS + 1
     web.views._started -= sessions.IDLE_SECONDS + 1  # else it was lost by a restart (test_software_pages.py)
-    late = web.browser.get("/cisco-apps/about")
-    assert late.headers["location"] == SITE + "/?app=cisco-apps&expired=1"
-    assert "Your session has expired" in web.browser.get("/?app=cisco-apps&expired=1").text
+    late = web.browser.get("/voice-apps/about")
+    assert late.headers["location"] == SITE + "/?app=voice-apps&expired=1"
+    assert "Your session has expired" in web.browser.get("/?app=voice-apps&expired=1").text
     # The page's own refresh never counts as activity.
     web.login()
     web.session.seen -= 100
     used = web.session.seen
-    waiting = web.browser.get("/?app=cisco-apps&expired=1")
+    waiting = web.browser.get("/?app=voice-apps&expired=1")
     assert waiting.status_code == 200 and 'http-equiv="refresh"' in waiting.text and web.session.seen == used
 
 
 def test_the_inactivity_box_asks_and_extends(web):
     web.login()
-    page = web.browser.get("/cisco-apps/about").text
-    assert f'data-session="{BASE}/session"' in page and f'data-login="{SITE}/?app=cisco-apps"' in page
-    assert f'data-expired="{SITE}/?app=cisco-apps&amp;expired=1"' in page
+    page = web.browser.get("/voice-apps/about").text
+    assert f'data-session="{BASE}/session"' in page and f'data-login="{SITE}/?app=voice-apps"' in page
+    assert f'data-expired="{SITE}/?app=voice-apps&amp;expired=1"' in page
     web.session.seen -= 1000
-    left = web.browser.get("/cisco-apps/session").json()
+    left = web.browser.get("/voice-apps/session").json()
     assert 798 <= left["idle_left"] <= 800
     token = {**ORIGIN, "X-CSRF-Token": web.session.csrf}
-    assert web.browser.post("/cisco-apps/session/keepalive", headers=ORIGIN).status_code == 403
-    assert web.browser.post("/cisco-apps/session/keepalive", headers=token).json()["idle_left"] >= 1799
-    assert web.browser.get("/cisco-apps/session", headers={"X-CSRF-Token": "old"}).status_code == 409
+    assert web.browser.post("/voice-apps/session/keepalive", headers=ORIGIN).status_code == 403
+    assert web.browser.post("/voice-apps/session/keepalive", headers=token).json()["idle_left"] >= 1799
+    assert web.browser.get("/voice-apps/session", headers={"X-CSRF-Token": "old"}).status_code == 409
     web.state.sessions._sessions.clear()
-    assert web.browser.get("/cisco-apps/session").json() == {"login": SITE + "/?app=cisco-apps&expired=1"}
+    assert web.browser.get("/voice-apps/session").json() == {"login": SITE + "/?app=voice-apps&expired=1"}
 
 
 def test_go_has_fixed_targets(web):
     web.login()
-    for target, location in (("cisco-pdm", SITE + "/pdm/about"), ("cisco-old", SITE + "/old/"),
+    for target, location in (("voice-pdm", SITE + "/pdm/about"), ("voice-old", SITE + "/old/"),
                              ("ccmadmin", f"https://{PUBLISHER}:8443/ccmadmin/"), ("admins", BASE + "/admins"),
                              ("settings_cucm", BASE + "/settings/cucm"), ("https://x.test", BASE + "/about"),
                              ("", BASE + "/about")):
-        assert web.browser.get("/cisco-apps/go", params={"to": target}).headers["location"] == location
+        assert web.browser.get("/voice-apps/go", params={"to": target}).headers["location"] == location
 
 
 def test_the_previous_login_is_told(web):
     web.login()
-    assert "has no earlier login" in web.browser.get("/cisco-apps/about").text
-    web.post("/cisco-apps/logout")
+    assert "has no earlier login" in web.browser.get("/voice-apps/about").text
+    web.post("/voice-apps/logout")
     web.login()
     assert re.search(r"User bjones last logged in to this server on \w+day, .*, from 192\.0\.2\.10 using HTTPS",
-                     web.browser.get("/cisco-apps/about").text)
+                     web.browser.get("/voice-apps/about").text)
 
 
 def test_own_errors_carry_the_security_headers(web):
-    for response in (web.browser.get("/cisco-apps/nothing"), web.browser.put("/cisco-apps/about")):
+    for response in (web.browser.get("/voice-apps/nothing"), web.browser.put("/voice-apps/about")):
         assert response.status_code in (404, 405) and "content-security-policy" in response.headers
 
 
@@ -311,11 +310,11 @@ def test_the_texts_are_short_and_the_same_for_every_application(web):
     write_products(web.installed.folder, {key: "shared_login = true\n" for key in keys})
     web.clock[0] += 60
     others = set()
-    for key in ("cisco-apps", *keys):
+    for key in ("voice-apps", *keys):
         page = web.browser.get(f"/?app={key}")
         assert selected(page) == key
         texts = [p.text for p in read(page).root.first(class_="home-notice").all("p")]
-        name = "Cisco Apps" if key == "cisco-apps" else "Cisco " + key.removeprefix("cisco-").upper()
+        name = "Voice Apps" if key == "voice-apps" else key.removeprefix("voice-").upper()  # PDM, UMB...
         assert texts[0].startswith(name + " ") and texts[0].endswith(".") and texts[0].count(". ") == 0
         assert len(texts[0]) < 120 and len(texts) == 3
         others.add(tuple(texts[1:]))

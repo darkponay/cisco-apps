@@ -6,13 +6,10 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from ciscoapps_client import pages, texts
-from ciscoapps_client.reading import read
+from voiceapps_client import pages, texts
+from voiceapps_client.reading import read
 
-import ciscoapps
-from ciscoapps import config, server
-from ciscoapps.web import certs, fields
-from ciscoapps.web.settings import LOCKOUT, PAGES, PASSWORD_AGAIN, RENEWED
+import voiceapps
 from tests.fakes import (
     API_PASSWORD,
     API_USER,
@@ -27,8 +24,11 @@ from tests.fakes import (
     SUPER,
     text_of,
 )
+from voiceapps import config, server
+from voiceapps.web import certs, fields
+from voiceapps.web.settings import LOCKOUT, PAGES, PASSWORD_AGAIN, RENEWED
 
-CUCM, ACCESS, GENERAL = ("/cisco-apps/settings/" + name for name in ("cucm", "access", "general"))
+CUCM, ACCESS, GENERAL = ("/voice-apps/settings/" + name for name in ("cucm", "access", "general"))
 
 
 FETCH = "Use the Certificate Presented by CUCM"
@@ -81,7 +81,7 @@ def test_a_browsers_whole_form_is_within_the_limits(admin):
 
 
 def test_the_password_is_never_in_a_page(admin):
-    for path in (CUCM, ACCESS, GENERAL, "/cisco-apps/about", "/cisco-apps/admins"):
+    for path in (CUCM, ACCESS, GENERAL, "/voice-apps/about", "/voice-apps/admins"):
         assert API_PASSWORD not in admin.browser.get(path).text
     typed = twice("Typed-0nce!")
     for page in (show(admin, CUCM), press(admin, CUCM, "Test Connection", **typed),
@@ -97,7 +97,7 @@ def test_a_change_is_in_service_at_once_and_nobody_is_logged_out(admin):
     assert admin.state.cfg.web.timezone == "Asia/Tokyo" and admin.store.settings_version() == before + 1
     page = show(admin, GENERAL)
     assert page.status == [("info", texts.UPDATED)] and page.values == {"Time Zone": "Asia/Tokyo"}
-    assert "JST" in admin.browser.get("/cisco-apps/admins").text
+    assert "JST" in admin.browser.get("/voice-apps/admins").text
     assert show(admin, GENERAL).status == [("info", "Status: Ready")]  # said once
     assert save(admin, GENERAL).status_code == 303 and show(admin, GENERAL).status == [("info", texts.NO_CHANGE)]
     assert admin.store.settings_version() == before + 1
@@ -128,7 +128,7 @@ def test_another_publisher_or_account_needs_the_password_typed(admin):
     assert done.status_code == 303
     assert admin.state.clients.axl.url == "https://cucm2.example.test:8443/axl/"
     assert admin.state.cfg.cucm.publisher == "cucm2.example.test"
-    assert admin.browser.get("/cisco-apps/about").status_code == 200
+    assert admin.browser.get("/voice-apps/about").status_code == 200
 
 
 @pytest.mark.parametrize("word", ["Save", "Test Connection"])
@@ -160,7 +160,7 @@ def test_a_form_that_is_not_complete_is_refused(admin):
 def test_a_refused_password_saves_nothing_and_counts(admin):
     for _ in range(2):
         refused = save(admin, CUCM, **twice("Wr0ng!"))
-        assert refused.status_code == 400 and "CUCM refuses the account cisco-apps-api" in refused.status[0][1]
+        assert refused.status_code == 400 and "CUCM refuses the account voice-apps-api" in refused.status[0][1]
         assert "Wr0ng!" not in refused.html and texts.NOT_KEPT in refused.root.text
     stopped = save(admin, CUCM, **twice(API_PASSWORD))
     assert stopped.status_code == 429 and "CUCM locks an account after 5 failures" in stopped.status[0][1]
@@ -168,7 +168,7 @@ def test_a_refused_password_saves_nothing_and_counts(admin):
 
 
 def test_a_new_password_is_tested_then_used(admin, caplog):
-    caplog.set_level("INFO", logger="ciscoapps")
+    caplog.set_level("INFO", logger="voiceapps")
     admin.cucm.apps[API_USER] = "N3w-Pa55word!"
     assert save(admin, CUCM, **twice("N3w-Pa55word!")).status_code == 303
     assert admin.store.secret(server.CUCM_PASSWORD) == "N3w-Pa55word!"
@@ -283,7 +283,7 @@ def test_the_groups_are_not_saved_while_cucm_does_not_answer(admin, monkeypatch)
     async def never(*args):
         await asyncio.sleep(10)
 
-    monkeypatch.setattr("ciscoapps.web.settings.load_admins", never)
+    monkeypatch.setattr("voiceapps.web.settings.load_admins", never)
     monkeypatch.setattr(pages, "WAIT_SECONDS", 0.05)
     page = save(admin, ACCESS, web_admin_groups=OTHER_GROUP)
     assert page.status_code == 503 and "CUCM is not answering yet" in page.status[0][1]
@@ -299,7 +299,7 @@ def test_who_would_lose_access_is_warned_first(admin):
     assert admin.state.cfg.web.admin_users == ()
     assert ("confirm_lockout", "1") in warned.form()[2]
     assert warned.press(admin.browser, "Save", headers=ORIGIN).status_code == 303
-    assert admin.browser.get("/cisco-apps/about").headers["location"] == SITE + "/?app=cisco-apps&ended=1"
+    assert admin.browser.get("/voice-apps/about").headers["location"] == SITE + "/?app=voice-apps&ended=1"
 
 
 @pytest.fixture
@@ -348,10 +348,10 @@ def test_reading_the_certificate_needs_only_the_publisher(admin, presented):
 
 def test_another_certificate_replaces_the_renewed_one(admin, certificate):
     old, renewed = certificate(), certificate()
-    admin.store.set_settings({"cucm.ca_pem": old.pem, RENEWED: renewed.pem}, by="cisco-clm")
+    admin.store.set_settings({"cucm.ca_pem": old.pem, RENEWED: renewed.pem}, by="voice-clm")
     asyncio.run(admin.state.apply())
     text = show(admin, CUCM).groups["CUCM Certificate Information"].text
-    assert "Also Trusted" in text and "by cisco-clm" in text and renewed.sha256 in text
+    assert "Also Trusted" in text and "by voice-clm" in text and renewed.sha256 in text
     assert save(admin, CUCM, cucm_axl_version="14.0").status_code == 303
     assert admin.state.cfg.cucm.renewed_pem == renewed.pem  # the certificate did not change
     assert save(admin, CUCM, cucm_ca_pem=renewed.pem).status_code == 303
@@ -391,8 +391,8 @@ def test_the_reads_pause_when_cucm_refuses_the_password_and_a_new_one_resumes_th
         job = asyncio.create_task(admin.state.run())
         await asyncio.sleep(0.05)
         assert admin.state.paused and len(admin.cucm.sent("axl", API_USER)) == 1
-        page = await asyncio.to_thread(admin.browser.get, "/cisco-apps/about")
-        assert "CUCM refuses the password of Cisco Apps' account" in text_of(page)
+        page = await asyncio.to_thread(admin.browser.get, "/voice-apps/about")
+        assert "CUCM refuses the password of Voice Apps' account" in text_of(page)
         admin.store.set_settings({}, by="x", secrets={server.CUCM_PASSWORD: "N3w-Pa55word!"})
         await admin.state.apply()
         await asyncio.sleep(0.05)
@@ -407,52 +407,52 @@ def test_the_reads_pause_when_cucm_refuses_the_password_and_a_new_one_resumes_th
 
 
 def test_administrators(admin):
-    page = show(admin, "/cisco-apps/admins")
+    page = show(admin, "/voice-apps/admins")
     assert page.headings == ["User ID", "Name", "Account Type", "Administrator Through", "Password Checked By"]
     assert page.rows == [[APP_USER, "", "Application User", SUPER, "AXL"], [END_USER, "Bob Jones", "End User", SUPER, "UDS"]]
     assert page.status[-1][0] == "info" and page.status[-1][1].startswith("Administrators read in CUCM on ")
     assert page.values == {"Administration Groups": SUPER, "Administrator Accounts": "None"}
     assert page.link(SUPER) == f"{BASE}/settings/access"
-    found = show(admin, "/cisco-apps/admins?field=userid&op=begins&q=axl")
+    found = show(admin, "/voice-apps/admins?field=userid&op=begins&q=axl")
     assert [row[0] for row in found.rows] == [APP_USER] and ("info", "1 records found") in found.status
-    assert show(admin, "/cisco-apps/admins?field=userid&op=begins&q=zz").rows == []
-    assert show(admin, "/cisco-apps/admins?field=nothing&op=x&q=axl&page=99&sort=x").status_code == 200
+    assert show(admin, "/voice-apps/admins?field=userid&op=begins&q=zz").rows == []
+    assert show(admin, "/voice-apps/admins?field=nothing&op=x&q=axl&page=99&sort=x").status_code == 200
 
 
 def test_installed_applications(admin, monkeypatch, tmp_path):
-    info = tmp_path / "opt/cisco-pdm/venv/lib/python3.13/site-packages/cisco_pdm-1.2.3.dist-info"
+    info = tmp_path / "opt/voice-pdm/venv/lib/python3.13/site-packages/voice_pdm-1.2.3.dist-info"
     info.mkdir(parents=True)
-    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: cisco-pdm\nVersion: 1.2.3\n")
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: voice-pdm\nVersion: 1.2.3\n")
 
     def systemctl(command, **more):
-        assert command == ["systemctl", "is-active", "cisco-pdm.service", "cisco-clm.service", "cisco-old.service"]
+        assert command == ["systemctl", "is-active", "voice-pdm.service", "voice-clm.service", "voice-old.service"]
         return SimpleNamespace(stdout="active\nfailed\ninactive\n")
 
-    monkeypatch.setattr("ciscoapps.installed.subprocess.run", systemctl)
-    page = show(admin, "/cisco-apps/applications")
+    monkeypatch.setattr("voiceapps.installed.subprocess.run", systemctl)
+    page = show(admin, "/voice-apps/applications")
     assert page.headings == ["Name", "Address", "Version", "Service", "Login"]
     assert page.rows == [
-        ["Cisco PDM Administration", "/pdm/about", "1.2.3", "Running", "This server's login"],
-        ["Cisco CLM Administration", "/clm/ui/about", "Unknown", "Not running", "This server's login"],
-        ["Cisco Old Administration", "/old/", "Unknown", "Not running", "Its own login page"]]
-    assert page.link("Cisco PDM Administration") == SITE + "/pdm/about"
-    assert page.values == {"Version": ciscoapps.__version__, "Level": str(ciscoapps.LEVEL)}
-    monkeypatch.setattr("ciscoapps.installed.subprocess.run", lambda *a, **k: SimpleNamespace(stdout=""))
-    assert show(admin, "/cisco-apps/applications").rows[0][2:4] == ["1.2.3", "Unknown"]
+        ["PDM Administration", "/pdm/about", "1.2.3", "Running", "This server's login"],
+        ["CLM Administration", "/clm/ui/about", "Unknown", "Not running", "This server's login"],
+        ["Old Administration", "/old/", "Unknown", "Not running", "Its own login page"]]
+    assert page.link("PDM Administration") == SITE + "/pdm/about"
+    assert page.values == {"Version": voiceapps.__version__, "Level": str(voiceapps.LEVEL)}
+    monkeypatch.setattr("voiceapps.installed.subprocess.run", lambda *a, **k: SimpleNamespace(stdout=""))
+    assert show(admin, "/voice-apps/applications").rows[0][2:4] == ["1.2.3", "Unknown"]
 
 
 def test_an_unusable_product_file_leaves_the_others(admin, caplog):
-    (admin.installed.folder / "cisco-bad.toml").write_text('name = "Bad"\nurl = "https://evil.test/"\n')
+    (admin.installed.folder / "voice-bad.toml").write_text('name = "Bad"\nurl = "https://evil.test/"\n')
     admin.clock[0] += 60
-    assert [p.key for p in admin.installed.products()] == ["cisco-pdm", "cisco-clm", "cisco-old"]
+    assert [p.key for p in admin.installed.products()] == ["voice-pdm", "voice-clm", "voice-old"]
     admin.clock[0] += 60
     admin.installed.products()
-    assert caplog.text.count("cisco-bad.toml is left out") == 1
+    assert caplog.text.count("voice-bad.toml is left out") == 1
 
 
 def test_about(admin):
-    text = text_of(admin.browser.get("/cisco-apps/about"))
-    assert f"System version: {ciscoapps.__version__}" in text and "Installed Applications: 3" in text
+    text = text_of(admin.browser.get("/voice-apps/about"))
+    assert f"System version: {voiceapps.__version__}" in text and "Installed Applications: 3" in text
     assert "Last Successful CUCM Read: 0 minutes ago" in text
 
 
@@ -461,11 +461,11 @@ def test_no_page_needs_what_is_not_there(admin):
     outside = admin.new_browser()
     for path in ("/about", "/admins", "/applications", "/settings/cucm", "/software", "/software/status", "/help/",
                  "/help/login"):
-        assert outside.get("/cisco-apps" + path).headers["location"] == SITE + "/?app=cisco-apps", path
-    css = outside.get("/cisco-apps/ciscoapps.css")
+        assert outside.get("/voice-apps" + path).headers["location"] == SITE + "/?app=voice-apps", path
+    css = outside.get("/voice-apps/voiceapps.css")
     assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
-    assert outside.get("/cisco-apps/cisco-apps.css").status_code == 404
-    assert outside.get("/cisco-apps/idle.js").headers["x-content-type-options"] == "nosniff"
+    assert outside.get("/voice-apps/voice-apps.css").status_code == 404
+    assert outside.get("/voice-apps/idle.js").headers["x-content-type-options"] == "nosniff"
 
 
 def test_every_setting_has_one_page_and_the_shared_ones_a_version(web):
@@ -480,5 +480,5 @@ def test_every_setting_has_one_page_and_the_shared_ones_a_version(web):
 
 def test_nothing_secret_is_in_the_pages(admin):
     for path in ("/about", "/admins", "/applications", "/settings/cucm", "/settings/access", "/settings/general"):
-        page = admin.browser.get("/cisco-apps" + path).text
+        page = admin.browser.get("/voice-apps" + path).text
         assert not any(s in page for s in SECRETS)

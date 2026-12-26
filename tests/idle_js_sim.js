@@ -1,5 +1,5 @@
 // tests/test_inactivity.py runs this with node (when installed): static/idle.js against a fake page,
-// clock, timers and server, through CUCM's scenarios and Cisco Apps' fix (« Continue » extends).
+// clock, timers and server, through CUCM's scenarios and Voice Apps' fix (« Continue » extends).
 const fs = require("fs");
 const vm = require("vm");
 const assert = require("assert");
@@ -15,8 +15,8 @@ function page(opts) {
   const classes = new Set();
   const box = {
     dataset: { idleLeft: String(opts.idle), maxLeft: String(opts.max), warning: "300",
-      session: "https://h/cisco-apps/session", keepalive: "https://h/cisco-apps/session/keepalive",
-      login: "https://h/?app=cisco-apps", expired: "https://h/?app=cisco-apps&expired=1" },
+      session: "https://h/voice-apps/session", keepalive: "https://h/voice-apps/session/keepalive",
+      login: "https://h/?app=voice-apps", expired: "https://h/?app=voice-apps&expired=1" },
     classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
   };
   const doc = {
@@ -84,7 +84,7 @@ function page(opts) {
   p.replies.push({ status: 200, body: { idle_left: 1800, max_left: 27300 } });
   await p.click("continue");
   assert(!p.open(), "closed after Continue");
-  assert(p.log.includes("POST https://h/cisco-apps/session/keepalive csrf=tok redirect=manual"));
+  assert(p.log.includes("POST https://h/voice-apps/session/keepalive csrf=tok redirect=manual"));
   await p.advance(1499);
   assert(!p.open());
   await p.advance(1);
@@ -92,7 +92,7 @@ function page(opts) {
   // 2. Nobody answers: at the end, the server is asked; not used -> logout form submitted.
   p.replies.push({ status: 200, body: { idle_left: 0, max_left: 25000 } });
   await p.advance(300);
-  assert(p.log.includes("GET https://h/cisco-apps/session csrf=tok redirect=manual"), p.log.join("\n"));
+  assert(p.log.includes("GET https://h/voice-apps/session csrf=tok redirect=manual"), p.log.join("\n"));
   assert(p.log[p.log.length - 1] === "submit logout", p.log.join("\n"));
 
   // 3. Used in another tab meanwhile: the box closes and waits for the new end.
@@ -106,28 +106,28 @@ function page(opts) {
 
   // 4. Already gone when the box would open (the server is asked first): to the login page the server names.
   p = page({ idle: 1800, max: 28800 });
-  p.replies.push({ status: 401, body: { login: "https://h/?app=cisco-apps&expired=1" } });
+  p.replies.push({ status: 401, body: { login: "https://h/?app=voice-apps&expired=1" } });
   await p.advance(1500);
-  assert(p.log[p.log.length - 1] === "go https://h/?app=cisco-apps&expired=1", p.log.join("\n"));
+  assert(p.log[p.log.length - 1] === "go https://h/?app=voice-apps&expired=1", p.log.join("\n"));
   p = page({ idle: 1800, max: 28800 });
   p.replies.push({ status: 401, body: { login: "https://evil/x" } });
   await p.advance(1500);
-  assert(p.log[p.log.length - 1] === "go https://h/?app=cisco-apps&expired=1", "never another address");
+  assert(p.log[p.log.length - 1] === "go https://h/?app=voice-apps&expired=1", "never another address");
 
   // 4b. Renewed without a page load (a use of the session in another tab): no box, the new end is awaited.
   p = page({ idle: 1800, max: 28800 });
   p.replies.push({ status: 200, body: { idle_left: 1700, max_left: 27000 } });
   await p.advance(1500);
-  assert(!p.open() && p.log.includes("GET https://h/cisco-apps/session csrf=tok redirect=manual"), p.log.join("\n"));
+  assert(!p.open() && p.log.includes("GET https://h/voice-apps/session csrf=tok redirect=manual"), p.log.join("\n"));
   assert.deepStrictEqual(p.pending(), [1400, 1700]);
 
   // 5. The server cannot be asked at the end: asked again every minute, the box stays open.
   p = page({ idle: 1800, max: 28800 });
   await p.advance(1800);
   assert(p.open() && !p.log.includes("submit logout"));
-  p.replies.push({ status: 401, body: { login: "https://h/?app=cisco-apps&ended=1" } });
+  p.replies.push({ status: 401, body: { login: "https://h/?app=voice-apps&ended=1" } });
   await p.advance(60);
-  assert(p.log[p.log.length - 1] === "go https://h/?app=cisco-apps&ended=1", p.log.join("\n"));
+  assert(p.log[p.log.length - 1] === "go https://h/?app=voice-apps&ended=1", p.log.join("\n"));
 
   // 6. Near the session's age limit: Continue cannot extend it: no box again, the end still comes.
   p = page({ idle: 1800, max: 400 });
@@ -137,9 +137,9 @@ function page(opts) {
   await p.click("continue");
   assert(!p.open());
   assert.deepStrictEqual(p.pending(), [299]);
-  p.replies.push({ status: 401, body: { login: "https://h/?app=cisco-apps&expired=1" } });
+  p.replies.push({ status: 401, body: { login: "https://h/?app=voice-apps&expired=1" } });
   await p.advance(299);
-  assert(p.log[p.log.length - 1] === "go https://h/?app=cisco-apps&expired=1");
+  assert(p.log[p.log.length - 1] === "go https://h/?app=voice-apps&expired=1");
 
   // 7. Continue refused (e.g. 503): the server says how long is left, the box stays open when it is short.
   p = page({ idle: 1800, max: 28800 });
@@ -155,7 +155,7 @@ function page(opts) {
   p = page({ idle: 1800, max: 28800 });
   p.replies.push({ status: 200, body: { idle_left: 200, max_left: 27000 } });
   await p.visible();
-  assert(p.open() && p.log[0] === "GET https://h/cisco-apps/session csrf=tok redirect=manual");
+  assert(p.open() && p.log[0] === "GET https://h/voice-apps/session csrf=tok redirect=manual");
   // 10. A page of an earlier session (logged in again in another tab): the server answers 409 to its
   // token; the box closes, no timer is left, nothing is submitted or extended.
   p = page({ idle: 1800, max: 28800 });

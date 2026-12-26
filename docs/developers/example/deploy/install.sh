@@ -1,34 +1,34 @@
 #!/usr/bin/env bash
-# Install or upgrade Cisco Hello. Cisco Apps runs this script as root, from Software Upgrades > Install/Upgrade or from its
-# command cisco-apps-install. Nobody is there to answer: it asks nothing. By hand, to see what it would do:
+# Install or upgrade Hello. Voice Apps runs this script as root, from Software Upgrades > Install/Upgrade or from its
+# command voice-apps-install. Nobody is there to answer: it asks nothing. By hand, to see what it would do:
 #
 #   bash deploy/install.sh --dry-run
 #
 # Installing the same version again repairs what is missing. When the script cannot go on, it stops with "error: " and one
-# sentence: Cisco Apps shows this sentence on its page. It checks first, and changes something only after its checks.
+# sentence: Voice Apps shows this sentence on its page. It checks first, and changes something only after its checks.
 
 # Stop at the first command that fails (finish() then says in which step).
 set -euo pipefail
 
 # ----- the application: these lines are its own, the rest is the same in every application -----
 
-APP=cisco-hello       # the name of the repository, the package, the system user, the service and the folders
-NAME="Cisco Hello"    # the name in the messages
+APP=voice-hello       # the name of the repository, the package, the system user, the service and the folders
+NAME="Hello"          # the name in the messages
 PLACE=/hello          # the pages' address on the server, as in deploy/apache, config.example.toml and the product file
-# The level of Cisco Apps it needs. cisco-apps-install reads this line before the installation: nothing else on it.
-CISCO_APPS_LEVEL=8
+# The level of Voice Apps it needs. voice-apps-install reads this line before the installation: nothing else on it.
+VOICE_APPS_LEVEL=8
 
-# ----- where everything goes. Cisco Apps finds the application by these paths: do not change them -----
+# ----- where everything goes. Voice Apps finds the application by these paths: do not change them -----
 
 SRC=/opt/$APP/src
 VENV=/opt/$APP/venv
 CONFIG=/etc/$APP/config.toml
 UNIT=/etc/systemd/system/$APP.service
 APACHE=/etc/apache2
-PRODUCT=/etc/cisco-apps.d/$APP.toml
+PRODUCT=/etc/voice-apps.d/$APP.toml
 COMMAND=/usr/local/bin/$APP
-CISCO_APPS=/usr/local/sbin/cisco-apps-update
-CISCO_APPS_CLIENT=/opt/cisco-apps/src/client    # the library of the common login and pages
+VOICE_APPS=/usr/local/sbin/voice-apps-update
+VOICE_APPS_CLIENT=/opt/voice-apps/src/client    # the library of the common login and pages
 
 CODE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)    # the version to install: the folder this script is in
 DRY_RUN=0
@@ -89,15 +89,15 @@ put() {
 checks() {
     say "Checking the server"
     [ "$DRY_RUN" = 1 ] || [ "$(id -u)" = 0 ] || die "run as root (su - or sudo -i first), or with --dry-run"
-    # Cisco Apps gives everything the script needs: Python, Apache and its two sites, the library, the login.
-    [ -x "$CISCO_APPS" ] || die "Cisco Apps is not installed on this server: install it first"
-    "$CISCO_APPS" --require "$CISCO_APPS_LEVEL" >/dev/null 2>&1 ||
-        die "$NAME needs Cisco Apps level $CISCO_APPS_LEVEL or later: upgrade Cisco Apps first"
-    # The server's name and the name of Apache's sites: Cisco Apps knows them. Never ask, never guess.
-    HOST=$("$CISCO_APPS" --host 2>/dev/null) || true
-    SITE=$("$CISCO_APPS" --site 2>/dev/null) || true
+    # Voice Apps gives everything the script needs: Python, Apache and its two sites, the library, the login.
+    [ -x "$VOICE_APPS" ] || die "Voice Apps is not installed on this server: install it first"
+    "$VOICE_APPS" --require "$VOICE_APPS_LEVEL" >/dev/null 2>&1 ||
+        die "$NAME needs Voice Apps level $VOICE_APPS_LEVEL or later: upgrade Voice Apps first"
+    # The server's name and the name of Apache's sites: Voice Apps knows them. Never ask, never guess.
+    HOST=$("$VOICE_APPS" --host 2>/dev/null) || true
+    SITE=$("$VOICE_APPS" --site 2>/dev/null) || true
     [[ $HOST =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ && $SITE =~ ^[a-z0-9][a-z0-9-]*$ ]] ||
-        die "Cisco Apps does not give this server's name: install Cisco Apps again"
+        die "Voice Apps does not give this server's name: install Voice Apps again"
     # The settings file is never overwritten: one that names another address would make every form fail.
     if [ -r "$CONFIG" ] && ! grep -qE "^ *admin_base_url *= *\"https://$HOST$PLACE/?\"" "$CONFIG"; then
         die "$CONFIG does not hold admin_base_url = \"https://$HOST$PLACE\": correct this line, then install again"
@@ -107,7 +107,7 @@ checks() {
 
 # ----- the steps -----
 
-# The service runs as a user of its own, with the application's name: Cisco Apps' login knows the application by it.
+# The service runs as a user of its own, with the application's name: Voice Apps' login knows the application by it.
 system_user() {
     say "The system user $APP"
     if getent passwd "$APP" >/dev/null; then
@@ -124,7 +124,7 @@ copy_files() {
         tar -C "$2" --no-same-owner -xf -
 }
 
-# The code goes in a NEW folder, which then takes the place of the old one. Cisco Apps sees by this that something was
+# The code goes in a NEW folder, which then takes the place of the old one. Voice Apps sees by this that something was
 # changed: if the installation fails after this step, it puts the previous version back. Never copy over the old folder.
 copy_code() {
     say "The code: $SRC"
@@ -137,13 +137,13 @@ copy_code() {
     run rm -rf "$SRC.old"
 }
 
-# The application's own Python environment. Cisco Apps reads the installed version in it.
+# The application's own Python environment. Voice Apps reads the installed version in it.
 python_env() {
     say "The Python environment: $VENV"
     [ -x "$VENV/bin/python" ] || run python3 -m venv "$VENV"
-    # Cisco Apps' library first, from its folder on this server. What an earlier build left there would be installed again.
-    run rm -rf "$CISCO_APPS_CLIENT/build"
-    run "$VENV/bin/pip" install --quiet --disable-pip-version-check --upgrade "$CISCO_APPS_CLIENT"
+    # Voice Apps' library first, from its folder on this server. What an earlier build left there would be installed again.
+    run rm -rf "$VOICE_APPS_CLIENT/build"
+    run "$VENV/bin/pip" install --quiet --disable-pip-version-check --upgrade "$VOICE_APPS_CLIENT"
     # Then the application. pip fetches the packages of pyproject.toml from PyPI.
     run "$VENV/bin/pip" install --quiet --disable-pip-version-check --upgrade "$SRC"
     run ln -sfn "$VENV/bin/$APP" "$COMMAND"
@@ -170,7 +170,7 @@ service() {
     run install -m 644 -o root -g root "$CODE/deploy/systemd/$APP.service" "$UNIT"
     run systemctl daemon-reload
     run systemctl enable "$APP"     # else it does not come back after a reboot, and nothing says so
-    run systemctl restart "$APP"    # else the old version goes on, and Cisco Apps takes it for the new one
+    run systemctl restart "$APP"    # else the old version goes on, and Voice Apps takes it for the new one
     [ "$DRY_RUN" = 0 ] || return 0
     local i
     for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -203,7 +203,7 @@ take_back() {
     done
 }
 
-# Two files, in the folders of Cisco Apps' sites. The names of the files are fixed: Cisco Apps saves these two.
+# Two files, in the folders of Voice Apps' sites. The names of the files are fixed: Voice Apps saves these two.
 apache() {
     say "Apache: the folders $APACHE/$SITE.d and $APACHE/$SITE-ssl.d"
     local member=1
@@ -226,15 +226,15 @@ apache() {
     run systemctl restart apache2    # a restart, not a reload: Apache's processes must join the new group
 }
 
-# The product file puts the application on the login page and in the Navigation menu. cisco-apps-update reads it, and
+# The product file puts the application on the login page and in the Navigation menu. voice-apps-update reads it, and
 # makes the folder of the application's private socket: the system user made above must be there.
 shared_login() {
     say "The common login: $PRODUCT"
-    put "$CODE/deploy/cisco-apps/$APP.toml" "$PRODUCT"
-    run "$CISCO_APPS" || warn "cisco-apps-update failed (above): nobody may be able to log in to $NAME yet"
+    put "$CODE/deploy/voice-apps/$APP.toml" "$PRODUCT"
+    run "$VOICE_APPS" || warn "voice-apps-update failed (above): nobody may be able to log in to $NAME yet"
 }
 
-# Cisco Apps opens the private socket some seconds after cisco-apps-update: try again for a while. A warning only: the
+# Voice Apps opens the private socket some seconds after voice-apps-update: try again for a while. A warning only: the
 # installation is not undone because the login does not answer.
 check_login() {
     say "The common login, seen by $NAME"
@@ -251,7 +251,7 @@ check_login() {
         sleep "$PAUSE"
     done
     printf '%s\n' "$answer" | sed 's/^/    /'
-    warn "\"$APP check\" found a problem (above): systemctl status cisco-apps"
+    warn "\"$APP check\" found a problem (above): systemctl status voice-apps"
 }
 
 main() {

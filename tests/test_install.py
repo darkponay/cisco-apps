@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _load():
-    loader = importlib.machinery.SourceFileLoader("cisco_apps_update", str(ROOT / "bin" / "cisco-apps-update"))
+    loader = importlib.machinery.SourceFileLoader("voice_apps_update", str(ROOT / "bin" / "voice-apps-update"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
     sys.modules[loader.name] = module  # dataclasses look their module up there
@@ -32,7 +32,7 @@ cau = _load()
 SHA = ":".join(["AB"] * 32)
 INSTALL = ROOT / "deploy" / "install.sh"
 APACHE = ROOT / "deploy" / "apache"
-APACHE_FILES = ("svc.conf", "svc-ssl.conf", "cisco-apps.conf", "cisco-apps-ssl.conf")
+APACHE_FILES = ("svc.conf", "svc-ssl.conf", "voice-apps.conf", "voice-apps-ssl.conf")
 BASH = shutil.which("bash")
 OTHER = ":".join(["CD"] * 32)
 
@@ -77,7 +77,7 @@ def test_help_is_the_comment_at_the_top(tmp_path):
     result = subprocess.run([BASH, posix(INSTALL), "--help"], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0
     lines = result.stdout.splitlines()
-    assert lines[0].startswith("Install or update cisco-apps on Debian 13")
+    assert lines[0].startswith("Install or update voice-apps on Debian 13")
     assert lines[-1].startswith("--dry-run: says what each step would do") and "set -euo" not in result.stdout
 
 
@@ -92,9 +92,9 @@ def test_the_apache_files_are_written_for_the_host_and_its_first_label():
             in script)
     assert "    SITE=${HOST%%.*}\n" in script
     for template, written in (("svc.conf", "$APACHE/sites-available/$SITE.conf"),
-                              ("cisco-apps.conf", "$APACHE/$SITE.d/cisco-apps.conf"),
+                              ("voice-apps.conf", "$APACHE/$SITE.d/voice-apps.conf"),
                               ("svc-ssl.conf", "$APACHE/sites-available/$SITE-ssl.conf"),
-                              ("cisco-apps-ssl.conf", "$APACHE/$SITE-ssl.d/cisco-apps-ssl.conf")):
+                              ("voice-apps-ssl.conf", "$APACHE/$SITE-ssl.d/voice-apps-ssl.conf")):
         assert f'    place {template} "{written}"' in script
     files = {name: (APACHE / name).read_text(encoding="utf-8") for name in APACHE_FILES}
     assert sorted(p.name for p in APACHE.iterdir()) == sorted(APACHE_FILES)
@@ -105,7 +105,7 @@ def test_the_apache_files_are_written_for_the_host_and_its_first_label():
     assert "    ServerName pdm.example.org\n" in site and "    ServerName pdm.example.org\n" in ssl
     assert "IncludeOptional /etc/apache2/pdm.d/*.conf" in site and "IncludeOptional /etc/apache2/pdm-ssl.d/*.conf" in ssl
     assert "${APACHE_LOG_DIR}/pdm-error.log" in site and "${APACHE_LOG_DIR}/pdm-ssl-error.log" in ssl
-    assert '"https://pdm.example.org/$1"' in placed(files["cisco-apps.conf"], "pdm.example.org")
+    assert '"https://pdm.example.org/$1"' in placed(files["voice-apps.conf"], "pdm.example.org")
     other = placed(files["svc.conf"], "voice-svc.example.org")
     assert "    ServerName voice-svc.example.org\n" in other and "/etc/apache2/voice-svc.d/*.conf" in other
 
@@ -138,13 +138,13 @@ def test_the_sites_leave_the_https_markers_to_the_applications():
 
 
 def test_the_ssl_snippet_serves_the_images_and_hides_the_lock():
-    conf = (APACHE / "cisco-apps-ssl.conf").read_text(encoding="utf-8")
-    assert 'Alias "/cisco-apps/cucm/" "/var/www/cisco-apps/cucm/"' in conf and 'Alias "/cisco-apps/"' not in conf
+    conf = (APACHE / "voice-apps-ssl.conf").read_text(encoding="utf-8")
+    assert 'Alias "/voice-apps/cucm/" "/var/www/voice-apps/cucm/"' in conf and 'Alias "/voice-apps/"' not in conf
     assert '<FilesMatch "^\\.">\n        Require all denied\n    </FilesMatch>' in conf
     static = re.search(r'<LocationMatch "([^"]+)">\n    Header always set Content-Security-Policy', conf).group(1)
-    assert re.search(static, "/cisco-apps/root.css") and re.search(static, "/cisco-apps/index.html")
-    assert not any(re.search(static, path) for path in ("/", "/cisco-apps/about", "/cisco-apps/cucm/ciscologo.gif"))
-    images = conf.split('<Location "/cisco-apps/cucm/">', 1)[1].split("</Location>", 1)[0]
+    assert re.search(static, "/voice-apps/root.css") and re.search(static, "/voice-apps/index.html")
+    assert not any(re.search(static, path) for path in ("/", "/voice-apps/about", "/voice-apps/cucm/ciscologo.gif"))
+    images = conf.split('<Location "/voice-apps/cucm/">', 1)[1].split("</Location>", 1)[0]
     assert 'Header set Cache-Control "max-age=86400"' in images and 'X-Content-Type-Options "nosniff"' in images
 
 
@@ -164,7 +164,7 @@ def test_the_host_is_lowercased_checked_and_names_the_sites(tmp_path):
 
 @needs_bash
 def test_an_installed_host_keeps_its_name(tmp_path):
-    settings = tmp_path / "cisco-apps.toml"
+    settings = tmp_path / "voice-apps.toml"
     settings.write_text('host = "svc.example.net"\npublisher = ""\n', encoding="utf-8")
     result = bash(tmp_path, f'SETTINGS="{posix(settings)}"; find_host; echo "$HOST $SITE"')
     assert result.returncode == 0 and result.stdout.splitlines()[-1] == "svc.example.net svc"
@@ -172,14 +172,14 @@ def test_an_installed_host_keeps_its_name(tmp_path):
     assert result.returncode == 0 and result.stdout.splitlines()[-1] == "svc.example.net"
     result = bash(tmp_path, f'SETTINGS="{posix(settings)}"; HOST=other.example.net; find_host')
     assert result.returncode == 1
-    assert "cisco-apps is installed for svc.example.net" in result.stderr and "(other.example.net)" in result.stderr
+    assert "voice-apps is installed for svc.example.net" in result.stderr and "(other.example.net)" in result.stderr
 
 
 # ----- the CUCM publisher and its certificate ---------------------------------------------------
 
 
 def probe_answer(answer: str, code: int = 0) -> str:
-    """A python3 stand-in: cisco-apps-update --probe's answer (for the code of this repository)."""
+    """A python3 stand-in: voice-apps-update --probe's answer (for the code of this repository)."""
     return f'CODE="{posix(ROOT)}"; python3() {{ printf "%s\\n" "{answer}"; return {code}; }}'
 
 
@@ -207,7 +207,7 @@ def probe_answer(answer: str, code: int = 0) -> str:
 )
 def test_the_publishers_certificate_is_trusted_or_accepted_by_its_fingerprint(tmp_path, saved, given, answer,
                                                                               expected, said):
-    settings = tmp_path / "cisco-apps.toml"
+    settings = tmp_path / "voice-apps.toml"
     settings.write_text('host = "svc.example.net"\n' + saved, encoding="utf-8")
     set_given = ""
     if given:
@@ -221,7 +221,7 @@ def test_the_publishers_certificate_is_trusted_or_accepted_by_its_fingerprint(tm
 
 @needs_bash
 def test_a_publisher_out_of_reach_keeps_what_was_accepted(tmp_path):
-    settings = tmp_path / "cisco-apps.toml"
+    settings = tmp_path / "voice-apps.toml"
     settings.write_text(f'host = "svc.example.net"\npublisher = "cucm-pub"\npublisher_sha256 = "{SHA}"\n', encoding="utf-8")
     result = bash(tmp_path, f'SETTINGS="{posix(settings)}"; {probe_answer("", 1)}; publisher; echo "$PUBLISHER|$PIN"')
     assert result.returncode == 0 and result.stdout.splitlines()[-1] == f"cucm-pub|{SHA}"
@@ -237,7 +237,7 @@ def test_a_publisher_that_is_not_a_name_is_refused(tmp_path):
 @needs_bash
 @pytest.mark.parametrize("pin", ["", SHA])
 def test_the_settings_file_is_what_the_command_reads(tmp_path, pin):
-    out = tmp_path / "etc" / "cisco-apps.toml"
+    out = tmp_path / "etc" / "voice-apps.toml"
     result = bash(tmp_path, f'ETC="{posix(out.parent)}"; SETTINGS="{posix(out)}"; HOST=svc.example.net; '
                             f'PUBLISHER=cucm-pub.example.net; PIN="{pin}"; settings_file')
     assert result.returncode == 0, result.stderr
@@ -264,14 +264,14 @@ def test_a_dry_run_over_an_earlier_clone_says_it_and_goes_on(tmp_path):
 # ----- level 3: the Debian packages, and the code from the public repository ------------------
 
 LEVEL_3 = ("python3", "python3-venv", "apache2", "ssl-cert", "git", "ca-certificates", "curl", "sudo")
-# Level 5: what compiles Cisco STM's Asterisk.
+# Level 5: what compiles STM's Asterisk.
 LEVEL_5 = ("build-essential", "pkg-config", "patch", "bzip2", "libedit-dev", "libjansson-dev", "libsqlite3-dev",
            "libssl-dev", "libsrtp2-dev", "libxml2-dev", "uuid-dev")
 PACKAGES = LEVEL_3 + LEVEL_5
 
 
 def test_the_packages_are_level_3s_and_5s():
-    """The applications' installers install no package: cisco-apps installs every one of levels 3 and 5."""
+    """The applications' installers install no package: voice-apps installs every one of levels 3 and 5."""
     script = INSTALL.read_text(encoding="utf-8")
     assert tuple(re.search(r"\nPACKAGES=\(([^)]*)\)\n", script).group(1).split()) == PACKAGES
     assert cau.LEVEL >= 5
@@ -305,7 +305,7 @@ def test_only_the_missing_packages_are_installed(tmp_path, installed):
 
 
 def test_the_default_repository_is_the_public_one():
-    assert '\nREPO_URL="https://github.com/darkponay/cisco-apps.git"\n' in INSTALL.read_text(encoding="utf-8")
+    assert '\nREPO_URL="https://github.com/darkponay/voice-apps.git"\n' in INSTALL.read_text(encoding="utf-8")
 
 
 @needs_bash
@@ -318,14 +318,14 @@ def test_alone_it_clones_the_public_repository(tmp_path):
     assert result.returncode == 0 and result.stdout.splitlines()[-1] == "clone"
     result = bash(tmp_path, f'DRY_RUN=1; FROM=clone; SRC="{posix(src)}"; PREFIX="{posix(src.parent)}"; copy_code')
     assert result.returncode == 0, result.stderr
-    assert f"would run: git clone https://github.com/darkponay/cisco-apps.git {posix(src)}\n" in result.stdout
+    assert f"would run: git clone https://github.com/darkponay/voice-apps.git {posix(src)}\n" in result.stdout
     (src / ".git").mkdir(parents=True)
     result = bash(tmp_path, f'DRY_RUN=1; FROM=clone; SRC="{posix(src)}"; copy_code')
     assert result.returncode == 0 and f"would run: git -C {posix(src)} pull --ff-only\n" in result.stdout
     # --repo "": nothing to clone, unless a clone is there to update.
     (src / ".git").rmdir()
     result = bash(tmp_path, f'REPO_URL=""; CHECKOUT="{posix(empty)}"; SRC="{posix(src)}"; find_code')
-    assert result.returncode == 1 and "run this script from a clone of the cisco-apps repository" in result.stderr
+    assert result.returncode == 1 and "run this script from a clone of the voice-apps repository" in result.stderr
 
 
 @needs_bash
@@ -343,10 +343,10 @@ def test_alone_over_an_earlier_copy_it_stops(tmp_path):
 
 
 def clone(tmp_path: Path, git: bool = True) -> Path:
-    """/opt/cisco-apps/src as the first installation leaves it (docs/setup.md, "Install"): a clone of the repository (or
+    """/opt/voice-apps/src as the first installation leaves it (docs/setup.md, "Install"): a clone of the repository (or
     a copy)."""
-    src = tmp_path / "opt" / "cisco-apps" / "src"
-    for path in ("bin/cisco-apps-update", "share/index.html", "deploy/install.sh"):
+    src = tmp_path / "opt" / "voice-apps" / "src"
+    for path in ("bin/voice-apps-update", "share/index.html", "deploy/install.sh"):
         (src / path).parent.mkdir(parents=True, exist_ok=True)
         (src / path).write_text(path, encoding="utf-8")
     if git:
@@ -356,9 +356,9 @@ def clone(tmp_path: Path, git: bool = True) -> Path:
 
 
 @needs_bash
-@pytest.mark.parametrize("spelled", ["{src}", "{src}/.", "{opt}/./src", "{opt}/../cisco-apps/src"])
+@pytest.mark.parametrize("spelled", ["{src}", "{src}/.", "{opt}/./src", "{opt}/../voice-apps/src"])
 def test_run_from_the_clone_itself_it_uses_the_code_where_it_is(tmp_path, spelled):
-    """The first installation: bash /opt/cisco-apps/src/deploy/install.sh. Never copied onto itself,
+    """The first installation: bash /opt/voice-apps/src/deploy/install.sh. Never copied onto itself,
     however the path is written: the clone would lose its .git."""
     src = clone(tmp_path)
     before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
@@ -391,9 +391,9 @@ git() {
     (
         umask 077
         if [ "$1" = clone ]; then dest=$3; mkdir -p "$dest/bin" "$dest/share" "$dest/.git"; else dest=$2; fi
-        rm -f "$dest/bin/cisco-apps-update" "$dest/share/new.css"
-        printf x > "$dest/bin/cisco-apps-update"
-        chmod u+x "$dest/bin/cisco-apps-update"
+        rm -f "$dest/bin/voice-apps-update" "$dest/share/new.css"
+        printf x > "$dest/bin/voice-apps-update"
+        chmod u+x "$dest/bin/voice-apps-update"
         printf x > "$dest/share/new.css"
     )
     echo "git stand-in: $*"
@@ -404,17 +404,17 @@ git() {
 @needs_bash
 @pytest.mark.parametrize("way", ["clone", "pull", "itself"])
 def test_the_code_is_readable_by_every_user_whatever_roots_umask(tmp_path, way):
-    """git clone, git pull and the first clone, by hand, keep root's umask: cisco-apps-update, which
+    """git clone, git pull and the first clone, by hand, keep root's umask: voice-apps-update, which
     any user may run (--check), and share/ next to it would be root's alone. After each of them, the
     code and its folder are made readable by all, as a copy is."""
-    prefix = tmp_path / "opt" / "cisco-apps"
+    prefix = tmp_path / "opt" / "voice-apps"
     src = prefix / "src"
     if way != "clone":
         clone(tmp_path)
         # As the first clone leaves them under umask 077, $PREFIX included (git made it).
         for path in (prefix, *prefix.rglob("*")):
-            path.chmod(0o700 if path.is_dir() or path.name == "cisco-apps-update" else 0o600)
-    given = {"clone": "FROM=clone; REPO_URL=https://git.example.net/cisco-apps.git", "pull": "FROM=clone",
+            path.chmod(0o700 if path.is_dir() or path.name == "voice-apps-update" else 0o600)
+    given = {"clone": "FROM=clone; REPO_URL=https://git.example.net/voice-apps.git", "pull": "FROM=clone",
              "itself": f'FROM=copy; CHECKOUT="{posix(src)}"'}[way]
     where = f'SRC="{posix(src)}"; PREFIX="{posix(prefix)}"'
     readable = f"    would run: chmod -R u=rwX,go=rX {posix(src)}"
@@ -423,18 +423,18 @@ def test_the_code_is_readable_by_every_user_whatever_roots_umask(tmp_path, way):
     assert result.returncode == 0, result.stderr
     lines = result.stdout.replace("\\,", ",").splitlines()  # printf %q may write the comma \,
     assert lines[-1] == readable
-    git = {"clone": f"    would run: git clone https://git.example.net/cisco-apps.git {posix(src)}",
+    git = {"clone": f"    would run: git clone https://git.example.net/voice-apps.git {posix(src)}",
            "pull": f"    would run: git -C {posix(src)} pull --ff-only",
            "itself": f"    running from {posix(src)}: the code is already there"}[way]
     assert git in lines[:-1] and f"    would run: install -d -m 755 {posix(prefix)}" in lines[:-1]
     # For real (POSIX modes: not on Windows' file systems).
     result = bash(tmp_path, f"{HARDENED_GIT}\nDRY_RUN=0; {given}; {where}; copy_code")
     assert result.returncode == 0, result.stderr
-    assert ("git stand-in: " in result.stdout) == (way != "itself") and (src / "bin" / "cisco-apps-update").is_file()
+    assert ("git stand-in: " in result.stdout) == (way != "itself") and (src / "bin" / "voice-apps-update").is_file()
     if os.name == "posix":
         assert stat.S_IMODE(prefix.stat().st_mode) == 0o755
         for path in (src, *src.rglob("*")):
-            want = 0o755 if path.is_dir() or path.name == "cisco-apps-update" else 0o644
+            want = 0o755 if path.is_dir() or path.name == "voice-apps-update" else 0o644
             assert stat.S_IMODE(path.stat().st_mode) == want, path
 
 
@@ -447,13 +447,13 @@ def test_a_dry_run_that_would_clone_reads_no_code_yet(tmp_path):
                             'publisher; page')
     assert result.returncode == 0, result.stderr
     assert "its certificate: not checked here (without --dry-run, the code is cloned first)" in result.stdout
-    assert "python3 " not in result.stdout and "would run: /usr/local/sbin/cisco-apps-update --images" in result.stdout
+    assert "python3 " not in result.stdout and "would run: /usr/local/sbin/voice-apps-update --images" in result.stdout
 
 
 # ----- the applications' HTTPS markers ----------------------------------------------------------
 
-UNSET = "RequestHeader unset X-Cisco-Pdm-Https early\n"
-SETS = '<Location /pdm/>\n    RequestHeader set X-Cisco-Pdm-Https "1"\n</Location>\n'
+UNSET = "RequestHeader unset X-Voice-Pdm-Https early\n"
+SETS = '<Location /pdm/>\n    RequestHeader set X-Voice-Pdm-Https "1"\n</Location>\n'
 
 
 def snippets(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -472,17 +472,17 @@ def snippets(tmp_path: Path, files: dict[str, str]) -> Path:
     [
         # No application yet.
         ({}, "no snippet of"),
-        # Cisco PDM's snippets: the marker removed at the top of both, set in the HTTPS one.
-        ({"svc.d/cisco-pdm.conf": UNSET, "svc-ssl.d/cisco-pdm-ssl.conf": UNSET + SETS},
-         "x-cisco-pdm-https: removed from clients' requests by a snippet of"),
+        # PDM's snippets: the marker removed at the top of both, set in the HTTPS one.
+        ({"svc.d/voice-pdm.conf": UNSET, "svc-ssl.d/voice-pdm-ssl.conf": UNSET + SETS},
+         "x-voice-pdm-https: removed from clients' requests by a snippet of"),
         # A commented-out line sets nothing; an older snippet kept as .bak is not read by Apache.
-        ({"svc-ssl.d/cisco-pdm-ssl.conf": '#    RequestHeader set X-Cisco-Pdm-Https "1"\n',
-          "svc-ssl.d/cisco-pdm-ssl.conf.bak": SETS}, "no snippet of"),
+        ({"svc-ssl.d/voice-pdm-ssl.conf": '#    RequestHeader set X-Voice-Pdm-Https "1"\n',
+          "svc-ssl.d/voice-pdm-ssl.conf.bak": SETS}, "no snippet of"),
         # Header names are not case-sensitive, and may be quoted.
-        ({"svc.d/umb.conf": 'RequestHeader unset "X-Cisco-Umb-Https" early\n',
-          "svc-ssl.d/umb-ssl.conf": 'requestheader unset x-cisco-umb-https EARLY\n'
-                                    '<Location /umb/>\n    RequestHeader set "x-cisco-UMB-https" "1"\n</Location>\n'},
-         "x-cisco-umb-https: removed"),
+        ({"svc.d/umb.conf": 'RequestHeader unset "X-Voice-Umb-Https" early\n',
+          "svc-ssl.d/umb-ssl.conf": 'requestheader unset x-voice-umb-https EARLY\n'
+                                    '<Location /umb/>\n    RequestHeader set "x-voice-UMB-https" "1"\n</Location>\n'},
+         "x-voice-umb-https: removed"),
     ],
 )
 def test_the_markers_the_applications_remove_let_the_install_go_on(tmp_path, files, said):
@@ -496,13 +496,13 @@ def test_the_markers_the_applications_remove_let_the_install_go_on(tmp_path, fil
 @pytest.mark.parametrize(
     "files, missing",
     [
-        # Cisco PDM's snippets before it removed its marker itself: it relied on the sites.
-        ({"svc.d/cisco-pdm.conf": "", "svc-ssl.d/cisco-pdm-ssl.conf": SETS}, ("svc.d/", "svc-ssl.d/")),
+        # PDM's snippets before it removed its marker itself: it relied on the sites.
+        ({"svc.d/voice-pdm.conf": "", "svc-ssl.d/voice-pdm-ssl.conf": SETS}, ("svc.d/", "svc-ssl.d/")),
         # Removed on HTTPS only: a plain HTTP request could still carry it.
-        ({"svc-ssl.d/cisco-pdm-ssl.conf": UNSET + SETS}, ("svc.d/",)),
+        ({"svc-ssl.d/voice-pdm-ssl.conf": UNSET + SETS}, ("svc.d/",)),
         # Without "early", the header is removed after other rules ran.
-        ({"svc.d/cisco-pdm.conf": "RequestHeader unset X-Cisco-Pdm-Https\n",
-          "svc-ssl.d/cisco-pdm-ssl.conf": UNSET + SETS}, ("svc.d/",)),
+        ({"svc.d/voice-pdm.conf": "RequestHeader unset X-Voice-Pdm-Https\n",
+          "svc-ssl.d/voice-pdm-ssl.conf": UNSET + SETS}, ("svc.d/",)),
     ],
 )
 def test_a_marker_no_snippet_removes_stops_the_install(tmp_path, files, missing):
@@ -529,15 +529,15 @@ def proxy(path: str, socket: str, url: str) -> str:
 
 # The shipped snippets' style: each application's backend URL has its own host name.
 OWN_NAMES = {
-    "svc.d/cisco-pdm.conf": proxy("/pdm/phone/", "cisco-pdm", "http://cisco-pdm/phone/")
-                            + "ProxyPassReverse /pdm/phone/ http://cisco-pdm/phone/\n",
-    "svc.d/cisco-umb.conf": proxy("/umb/hook/", "cisco-umb", "http://cisco-umb/hook/")
-                            + proxy("/umb/cuni", "cisco-umb", "http://cisco-umb/cuni"),
-    "svc-ssl.d/cisco-pdm-ssl.conf": "ProxyPass /pdm/static/cucm/ !\n" + proxy("/pdm/", "cisco-pdm", "http://cisco-pdm/ui/"),
-    "svc-ssl.d/cisco-umb-ssl.conf": proxy("/umb/", "cisco-umb", "http://cisco-umb/ui/"),
-    "svc-ssl.d/cisco-prc-ssl.conf": "ProxyPass /prc/static/cucm/ !\n" + proxy("/prc/", "cisco-prc", "http://cisco-prc/ui/"),
-    "svc-ssl.d/cisco-clm-ssl.conf": "ProxyPass /clm/static/cucm/ !\n" + proxy("/clm/", "cisco-clm", "http://cisco-clm/ui/"),
-    "svc-ssl.d/cisco-stm-ssl.conf": "ProxyPass /stm/static/cucm/ !\n" + proxy("/stm/", "cisco-stm", "http://cisco-stm/ui/"),
+    "svc.d/voice-pdm.conf": proxy("/pdm/phone/", "voice-pdm", "http://voice-pdm/phone/")
+                            + "ProxyPassReverse /pdm/phone/ http://voice-pdm/phone/\n",
+    "svc.d/voice-umb.conf": proxy("/umb/hook/", "voice-umb", "http://voice-umb/hook/")
+                            + proxy("/umb/cuni", "voice-umb", "http://voice-umb/cuni"),
+    "svc-ssl.d/voice-pdm-ssl.conf": "ProxyPass /pdm/static/cucm/ !\n" + proxy("/pdm/", "voice-pdm", "http://voice-pdm/ui/"),
+    "svc-ssl.d/voice-umb-ssl.conf": proxy("/umb/", "voice-umb", "http://voice-umb/ui/"),
+    "svc-ssl.d/voice-prc-ssl.conf": "ProxyPass /prc/static/cucm/ !\n" + proxy("/prc/", "voice-prc", "http://voice-prc/ui/"),
+    "svc-ssl.d/voice-clm-ssl.conf": "ProxyPass /clm/static/cucm/ !\n" + proxy("/clm/", "voice-clm", "http://voice-clm/ui/"),
+    "svc-ssl.d/voice-stm-ssl.conf": "ProxyPass /stm/static/cucm/ !\n" + proxy("/stm/", "voice-stm", "http://voice-stm/ui/"),
 }
 
 
@@ -550,15 +550,15 @@ OWN_NAMES = {
         # The five applications as shipped.
         OWN_NAMES,
         # One application giving the same URL twice, with its one socket.
-        {"svc-ssl.d/cisco-pdm-ssl.conf": proxy("/pdm/", "cisco-pdm", "http://cisco-pdm/ui/")
-                                         + proxy("/pdm/old/", "cisco-pdm", "http://cisco-pdm/ui/")},
+        {"svc-ssl.d/voice-pdm-ssl.conf": proxy("/pdm/", "voice-pdm", "http://voice-pdm/ui/")
+                                         + proxy("/pdm/old/", "voice-pdm", "http://voice-pdm/ui/")},
         # Each site has its own workers: the same URL on port 80 and on 443 is not shared.
         {"svc.d/a.conf": proxy("/a/", "a", "http://localhost/ui/"),
          "svc-ssl.d/b-ssl.conf": proxy("/b/", "b", "http://localhost/ui/")},
         # A commented-out line proxies nothing; an older snippet kept as .bak is not read by Apache.
-        {"svc-ssl.d/cisco-pdm-ssl.conf": proxy("/pdm/", "cisco-pdm", "http://localhost/ui/"),
-         "svc-ssl.d/cisco-umb-ssl.conf": "# " + proxy("/umb/", "cisco-umb", "http://localhost/ui/"),
-         "svc-ssl.d/cisco-umb-ssl.conf.bak": proxy("/umb/", "cisco-umb", "http://localhost/ui/")},
+        {"svc-ssl.d/voice-pdm-ssl.conf": proxy("/pdm/", "voice-pdm", "http://localhost/ui/"),
+         "svc-ssl.d/voice-umb-ssl.conf": "# " + proxy("/umb/", "voice-umb", "http://localhost/ui/"),
+         "svc-ssl.d/voice-umb-ssl.conf.bak": proxy("/umb/", "voice-umb", "http://localhost/ui/")},
     ],
 )
 def test_backends_of_their_own_go_without_a_warning(tmp_path, files):
@@ -573,11 +573,11 @@ def test_backends_of_their_own_go_without_a_warning(tmp_path, files):
 @pytest.mark.parametrize(
     "files, shared, url",
     [
-        # Cisco PDM and Cisco UMB both proxying to http://localhost/ui/ (seen on a real host).
+        # PDM and UMB both proxying to http://localhost/ui/ (seen on a real host).
         ({**OWN_NAMES,
-          "svc-ssl.d/cisco-pdm-ssl.conf": proxy("/pdm/", "cisco-pdm", "http://localhost/ui/"),
-          "svc-ssl.d/cisco-umb-ssl.conf": proxy("/umb/", "cisco-umb", "http://localhost/ui/")},
-         ("svc-ssl.d/cisco-pdm-ssl.conf", "svc-ssl.d/cisco-umb-ssl.conf"), "http://localhost"),
+          "svc-ssl.d/voice-pdm-ssl.conf": proxy("/pdm/", "voice-pdm", "http://localhost/ui/"),
+          "svc-ssl.d/voice-umb-ssl.conf": proxy("/umb/", "voice-umb", "http://localhost/ui/")},
+         ("svc-ssl.d/voice-pdm-ssl.conf", "svc-ssl.d/voice-umb-ssl.conf"), "http://localhost"),
         # On port 80; the scheme and host are compared in lower case, as Apache does; ProxyPass inside
         # a <Location> has the URL only.
         ({"svc.d/a.conf": proxy("/a/", "a", "HTTP://LocalHost/hook/"),
@@ -605,37 +605,37 @@ def test_two_snippets_with_one_backend_url_and_two_sockets_are_warned_of(tmp_pat
 # ----- the service (level 6) ----------------------------------------------------------------------
 
 
-SSL_CONF = (APACHE / "cisco-apps-ssl.conf").read_text(encoding="utf-8")
-UNIT = (ROOT / "deploy" / "systemd" / "cisco-apps.service").read_text(encoding="utf-8")
+SSL_CONF = (APACHE / "voice-apps-ssl.conf").read_text(encoding="utf-8")
+UNIT = (ROOT / "deploy" / "systemd" / "voice-apps.service").read_text(encoding="utf-8")
 
 
 def test_apache_sends_the_service_the_login_page_and_its_own_pages_only():
     lines = [line.split() for line in SSL_CONF.splitlines() if line.startswith("ProxyPass")]
     # The static files come first: the first rule that matches wins.
-    assert [x[1] for x in lines] == ['"/cisco-apps/cucm/"', '"/cisco-apps/index.html"', '"/cisco-apps/root.css"',
-                                     '"/cisco-apps/"', '"^/$"', '"/"']
+    assert [x[1] for x in lines] == ['"/voice-apps/cucm/"', '"/voice-apps/index.html"', '"/voice-apps/root.css"',
+                                     '"/voice-apps/"', '"^/$"', '"/"']
     assert [x[2] for x in lines[:3]] == ["!"] * 3 and lines[5][0] == "ProxyPassReverse"
-    socket = re.search(r'^SOCKET = Path\("([^"]+)"\)', (ROOT / "src/ciscoapps/cli.py").read_text(encoding="utf-8"), re.M).group(1)
-    assert lines[3][2] == f'"unix:{socket}|http://cisco-apps/cisco-apps/"' and lines[4][2] == f'"unix:{socket}|http://cisco-apps"'
+    socket = re.search(r'^SOCKET = Path\("([^"]+)"\)', (ROOT / "src/voiceapps/cli.py").read_text(encoding="utf-8"), re.M).group(1)
+    assert lines[3][2] == f'"unix:{socket}|http://voice-apps/voice-apps/"' and lines[4][2] == f'"unix:{socket}|http://voice-apps"'
     assert f"\nSOCKET={socket} " in INSTALL.read_text(encoding="utf-8")
 
 
 def test_only_apache_says_a_request_came_over_https():
-    for name in ("cisco-apps.conf", "cisco-apps-ssl.conf"):
+    for name in ("voice-apps.conf", "voice-apps-ssl.conf"):
         text = (APACHE / name).read_text(encoding="utf-8")
         rules = [line for line in text.splitlines() if line and not line.startswith("#")]
-        assert rules[0] == "RequestHeader unset X-Cisco-Apps-Https early", name
-    where = re.search(r'<LocationMatch "([^"]+)">\n[^<]*RequestHeader set X-Cisco-Apps-Https "1"', SSL_CONF).group(1)
-    assert re.search(where, "/") and re.search(where, "/cisco-apps/about") and not re.search(where, "/pdm/about")
+        assert rules[0] == "RequestHeader unset X-Voice-Apps-Https early", name
+    where = re.search(r'<LocationMatch "([^"]+)">\n[^<]*RequestHeader set X-Voice-Apps-Https "1"', SSL_CONF).group(1)
+    assert re.search(where, "/") and re.search(where, "/voice-apps/about") and not re.search(where, "/pdm/about")
 
 
 def test_the_other_applications_never_see_the_logins_cookies():
     where, rules = re.search(r'<LocationMatch "([^"]+)">\n((?:    RequestHeader edit\*.*\n)+)</LocationMatch>', SSL_CONF).groups()
-    assert not re.search(where, "/") and not re.search(where, "/cisco-apps/about")
+    assert not re.search(where, "/") and not re.search(where, "/voice-apps/about")
     assert re.search(where, "/pdm/about") and re.search(where, "/clm/") and re.search(where, "/index.html")
-    edits = re.findall(r'Cookie "([^"]+)" ""( env=!cisco_apps_login)?', rules)
-    cookies = "__Host-cisco-pdm=p; __Host-cisco-apps=a; __Host-cisco-apps-last=cisco-pdm; __Host-cisco-apps-setup=s; x=y"
-    for shared, left in ((False, "__Host-cisco-pdm=p; x=y"), (True, "__Host-cisco-pdm=p; __Host-cisco-apps=a; x=y")):
+    edits = re.findall(r'Cookie "([^"]+)" ""( env=!voice_apps_login)?', rules)
+    cookies = "__Host-voice-pdm=p; __Host-voice-apps=a; __Host-voice-apps-setup=s; x=y"
+    for shared, left in ((False, "__Host-voice-pdm=p; x=y"), (True, "__Host-voice-pdm=p; __Host-voice-apps=a; x=y")):
         value = cookies
         for pattern, unless_shared in edits:
             if not (shared and unless_shared):
@@ -645,14 +645,14 @@ def test_the_other_applications_never_see_the_logins_cookies():
 
 def test_the_page_of_a_service_that_does_not_run():
     page = re.search(r"ErrorDocument 503 (\S+)", SSL_CONF).group(1)
-    assert f'Alias "{page}" "/var/www{page}"' in SSL_CONF and page == "/cisco-apps/index.html"
+    assert f'Alias "{page}" "/var/www{page}"' in SSL_CONF and page == "/voice-apps/index.html"
 
 
 def test_the_unit_runs_the_command_where_the_installer_puts_it():
     script = INSTALL.read_text(encoding="utf-8")
-    assert "\nVENV=$PREFIX/venv\n" in script and "ExecStart=/opt/cisco-apps/venv/bin/cisco-apps serve\n" in UNIT
-    for line in ("User=cisco-apps", "RuntimeDirectory=cisco-apps", "RuntimeDirectoryMode=0750", "StateDirectoryMode=0700",
-                 "ReadWritePaths=-/run/cisco-apps.d", "ProtectSystem=strict", "NoNewPrivileges=yes"):
+    assert "\nVENV=$PREFIX/venv\n" in script and "ExecStart=/opt/voice-apps/venv/bin/voice-apps serve\n" in UNIT
+    for line in ("User=voice-apps", "RuntimeDirectory=voice-apps", "RuntimeDirectoryMode=0750", "StateDirectoryMode=0700",
+                 "ReadWritePaths=-/run/voice-apps.d", "ProtectSystem=strict", "NoNewPrivileges=yes"):
         assert f"\n{line}\n" in UNIT, line
     steps = script.split("\nmain() {\n", 1)[1]
     order = [re.search(rf"^    {step}\b", steps, re.M).start()
@@ -663,14 +663,14 @@ def test_the_unit_runs_the_command_where_the_installer_puts_it():
 @needs_bash
 def test_a_dry_run_says_what_the_service_needs(tmp_path):
     result = bash(tmp_path, f'DRY_RUN=1; CODE="{posix(ROOT)}"; getent() {{ return 2; }}; VENV="{posix(tmp_path)}/venv"; '
-                            f'UNIT="{posix(tmp_path)}/cisco-apps.service"; system_user; python_env; state_dir; service; setup_code')
+                            f'UNIT="{posix(tmp_path)}/voice-apps.service"; system_user; python_env; state_dir; service; setup_code')
     assert result.returncode == 0, result.stderr
-    for said in ("would run: useradd --system --user-group --home-dir /var/lib/cisco-apps --no-create-home",
-                 "would run: python3 -m venv", "pip install --quiet --disable-pip-version-check --upgrade /opt/cisco-apps/src\n",
-                 "would run: install -d -m 700 -o cisco-apps -g cisco-apps /var/lib/cisco-apps",
-                 "would run: systemctl restart cisco-apps", "cisco-apps setup-code --if-needed"):
+    for said in ("would run: useradd --system --user-group --home-dir /var/lib/voice-apps --no-create-home",
+                 "would run: python3 -m venv", "pip install --quiet --disable-pip-version-check --upgrade /opt/voice-apps/src\n",
+                 "would run: install -d -m 700 -o voice-apps -g voice-apps /var/lib/voice-apps",
+                 "would run: systemctl restart voice-apps", "voice-apps setup-code --if-needed"):
         assert said in result.stdout, said
-    assert not (tmp_path / "cisco-apps.service").exists() and not (tmp_path / "venv").exists()
+    assert not (tmp_path / "voice-apps.service").exists() and not (tmp_path / "venv").exists()
 
 
 @needs_bash
@@ -678,20 +678,20 @@ def test_a_service_that_does_not_start_stops_the_install_before_apache(tmp_path)
     fakes = 'systemctl() { [ "$1" != is-active ]; }; journalctl() { echo its-last-lines; }; sleep() { :; }; unit() { :; }'
     result = bash(tmp_path, f'{fakes}; SOCKET="{posix(tmp_path)}/none.sock"; service; echo went-on')
     assert result.returncode == 1 and "its-last-lines" in result.stdout and "went-on" not in result.stdout
-    assert "cisco-apps did not start" in result.stderr and "Apache was not changed" in result.stderr
+    assert "voice-apps did not start" in result.stderr and "Apache was not changed" in result.stderr
 
 
 @needs_bash
-def test_without_a_terminal_only_cisco_apps_own_snippets_are_replaced(tmp_path):
+def test_without_a_terminal_only_voice_apps_own_snippets_are_replaced(tmp_path):
     """The login page needs this version's snippets; the host's two sites may hold the admin's certificate."""
     dest = tmp_path / "there.conf"
-    for name, default, replaced in (("cisco-apps-ssl.conf", " y", True), ("svc-ssl.conf", "", False)):
+    for name, default, replaced in (("voice-apps-ssl.conf", " y", True), ("svc-ssl.conf", "", False)):
         dest.write_bytes(b"# an earlier version\n")
         result = bash(tmp_path, f'CODE="{posix(ROOT)}"; HOST=svc.example.net; SITE=svc; place {name} "{posix(dest)}"{default}')
         assert result.returncode == 0, result.stderr
         assert (dest.read_bytes() != b"# an earlier version\n") is replaced, name
     script = INSTALL.read_text(encoding="utf-8")
-    assert re.findall(r"^    place (\S+) .* y$", script, re.M) == ["cisco-apps.conf", "cisco-apps-ssl.conf"]
+    assert re.findall(r"^    place (\S+) .* y$", script, re.M) == ["voice-apps.conf", "voice-apps-ssl.conf"]
     assert (tmp_path / "there.conf.bak").read_bytes() == b"# an earlier version\n"
 
 
@@ -700,11 +700,11 @@ def test_without_a_terminal_only_cisco_apps_own_snippets_are_replaced(tmp_path):
 
 def refused(tmp_path: Path, there: dict[str, str], snippet: str) -> tuple[subprocess.CompletedProcess, dict[str, str]]:
     """apache() on a host where Apache has these files and refuses the ones that hold "Broken"; `snippet`: this version's
-    cisco-apps-ssl.conf. Its answer, and Apache's files after it."""
+    voice-apps-ssl.conf. Its answer, and Apache's files after it."""
     code, apache = tmp_path / "code", tmp_path / "apache2"
     (code / "deploy" / "apache").mkdir(parents=True)
     for name in APACHE_FILES:
-        text = snippet if name == "cisco-apps-ssl.conf" else "# svc.example.net\n"
+        text = snippet if name == "voice-apps-ssl.conf" else "# svc.example.net\n"
         (code / "deploy" / "apache" / name).write_bytes(text.encode())
     for folder in ("sites-available", "sites-enabled", "svc.d", "svc-ssl.d"):
         (apache / folder).mkdir(parents=True)
@@ -719,7 +719,7 @@ def refused(tmp_path: Path, there: dict[str, str], snippet: str) -> tuple[subpro
         a2dissite() { echo "a2dissite $2"; rm "$APACHE/sites-enabled/$2.conf"; }
         apache2ctl() { ! grep -rh --include=*.conf Broken "$APACHE/sites-enabled" "$APACHE/svc.d" "$APACHE/svc-ssl.d"; }
         systemctl() { echo "systemctl $*"; }
-        id() { echo cisco-apps; }; hostname() { echo svc.example.net; }; ask() { :; }
+        id() { echo voice-apps; }; hostname() { echo svc.example.net; }; ask() { :; }
         HOST=svc.example.net; SITE=svc"""
     result = bash(tmp_path, f'{fakes}\nCODE="{posix(code)}"; APACHE="{posix(apache)}"; apache')
     files = [path for path in apache.rglob("*") if path.is_file()]
@@ -728,13 +728,13 @@ def refused(tmp_path: Path, there: dict[str, str], snippet: str) -> tuple[subpro
 
 NOW = {"sites-available/svc.conf": "# svc.example.net\n", "sites-available/svc-ssl.conf": "# svc.example.net\n",
        "sites-enabled/svc.conf": "# svc.example.net\n", "sites-enabled/svc-ssl.conf": "# svc.example.net\n",
-       "svc.d/cisco-apps.conf": "# svc.example.net\n", "svc-ssl.d/cisco-apps-ssl.conf": "# the earlier version\n",
-       "svc-ssl.d/cisco-pdm-ssl.conf": "# Cisco PDM's\n"}
+       "svc.d/voice-apps.conf": "# svc.example.net\n", "svc-ssl.d/voice-apps-ssl.conf": "# the earlier version\n",
+       "svc-ssl.d/voice-pdm-ssl.conf": "# PDM's\n"}
 
 
 @needs_bash
 @pytest.mark.parametrize("there", [
-    # A new host: no file of cisco-apps, and Debian's own site, which the installer disabled (ask answers yes).
+    # A new host: no file of voice-apps, and Debian's own site, which the installer disabled (ask answers yes).
     {"sites-available/000-default.conf": "# Debian's\n", "sites-enabled/000-default.conf": "# Debian's\n"},
     # An upgrade: only the snippet is new.
     NOW,
@@ -743,9 +743,9 @@ def test_files_apache_refuses_are_taken_back(tmp_path, there):
     """Else Apache would not start at the next reboot, and every application stops with it."""
     result, after = refused(tmp_path, there, "Broken\n")
     assert result.returncode == 1 and after == there  # as before, no .bak left either
-    assert result.stderr.splitlines()[-1] == ("error: Apache refused cisco-apps' files (above): they were taken back, "
+    assert result.stderr.splitlines()[-1] == ("error: Apache refused voice-apps' files (above): they were taken back, "
                                               "apache2 was not restarted")
-    assert "systemctl" not in result.stdout and "cisco-apps-ssl.conf: taken back\n" in result.stdout
+    assert "systemctl" not in result.stdout and "voice-apps-ssl.conf: taken back\n" in result.stdout
     if there is not NOW:  # a site is disabled before its file goes, and Debian's comes back
         done = [line for line in result.stdout.splitlines() if line.startswith("a2")]
         assert done == ["a2dissite 000-default", "a2ensite svc", "a2ensite svc-ssl",
@@ -753,15 +753,15 @@ def test_files_apache_refuses_are_taken_back(tmp_path, there):
 
 
 @needs_bash
-def test_what_apache_refuses_is_not_always_cisco_apps(tmp_path):
-    there = {**NOW, "svc-ssl.d/cisco-pdm-ssl.conf": "Broken\n"}
-    result, after = refused(tmp_path, there, NOW["svc-ssl.d/cisco-apps-ssl.conf"])
+def test_what_apache_refuses_is_not_always_voice_apps(tmp_path):
+    there = {**NOW, "svc-ssl.d/voice-pdm-ssl.conf": "Broken\n"}
+    result, after = refused(tmp_path, there, NOW["svc-ssl.d/voice-apps-ssl.conf"])
     assert result.returncode == 1 and after == there and "systemctl" not in result.stdout
-    assert "error: Apache refuses its configuration (above; not cisco-apps' files: unchanged)" in result.stderr
+    assert "error: Apache refuses its configuration (above; not voice-apps' files: unchanged)" in result.stderr
 
 
 @needs_bash
-def test_what_the_pages_show_under_the_result_ends_as_cisco_apps_install_reads_it(tmp_path):
+def test_what_the_pages_show_under_the_result_ends_as_voice_apps_install_reads_it(tmp_path):
     """Without a terminal nobody sees the questions: the lines that end with "kept as it is" or "not accepted" say them."""
     dest = tmp_path / "there.conf"
     dest.write_bytes(b"# the administrator's\n")
@@ -771,11 +771,11 @@ def test_what_the_pages_show_under_the_result_ends_as_cisco_apps_install_reads_i
     assert result.returncode == 0, result.stderr
     lines = [line.strip() for line in result.stdout.splitlines() if line.endswith(("kept as it is", "not accepted"))]
     assert lines == [f"{posix(dest)}: kept as it is",
-                     "no CUCM image is fetched (to accept it, on the server: bash /opt/cisco-apps/src/deploy/install.sh): "
+                     "no CUCM image is fetched (to accept it, on the server: bash /opt/voice-apps/src/deploy/install.sh): "
                      "the certificate of cucm-pub is not accepted"]
 
 
-# ----- what installs the applications (cisco-apps-install) -------------------------------------------
+# ----- what installs the applications (voice-apps-install) -------------------------------------------
 
 
 def unit_lines(name: str) -> list[str]:
@@ -784,34 +784,34 @@ def unit_lines(name: str) -> list[str]:
     return [line for line in lines if line and not line.startswith("#")]
 
 
-def test_only_cisco_apps_reaches_the_installers_socket():
-    lines = unit_lines("cisco-apps-install.socket")
-    # 0600: www-data is in cisco-apps' group. Not in /run/cisco-apps, which systemd removes when cisco-apps stops.
-    assert lines[2:] == ["[Socket]", "ListenStream=/run/cisco-apps-install.sock", "SocketUser=cisco-apps", "SocketMode=0600",
+def test_only_voice_apps_reaches_the_installers_socket():
+    lines = unit_lines("voice-apps-install.socket")
+    # 0600: www-data is in voice-apps' group. Not in /run/voice-apps, which systemd removes when voice-apps stops.
+    assert lines[2:] == ["[Socket]", "ListenStream=/run/voice-apps-install.sock", "SocketUser=voice-apps", "SocketMode=0600",
                          "Accept=yes", "MaxConnections=8", "[Install]", "WantedBy=sockets.target"]
 
 
-def test_an_installation_outlives_cisco_apps_own_restart():
-    lines = unit_lines("cisco-apps-install@.service")
-    assert "ExecStart=/usr/bin/python3 -I /usr/local/sbin/cisco-apps-install --socket" in lines
+def test_an_installation_outlives_voice_apps_own_restart():
+    lines = unit_lines("voice-apps-install@.service")
+    assert "ExecStart=/usr/bin/python3 -I /usr/local/sbin/voice-apps-install --socket" in lines
     for line in ("StandardInput=socket", "StandardOutput=journal", "StandardError=journal", "UMask=0022", "PrivateTmp=yes",
                  "Nice=10", "OOMPolicy=continue", "OOMScoreAdjust=500"):
         assert line in lines, line
-    for name in ("cisco-apps-install.socket", "cisco-apps-install@.service"):  # no link of any kind to cisco-apps.service
-        assert not any("cisco-apps.service" in line or line.startswith(("Requires", "BindsTo", "PartOf", "After", "Wants="))
+    for name in ("voice-apps-install.socket", "voice-apps-install@.service"):  # no link of any kind to voice-apps.service
+        assert not any("voice-apps.service" in line or line.startswith(("Requires", "BindsTo", "PartOf", "After", "Wants="))
                        for line in unit_lines(name)), name
     script = INSTALL.read_text(encoding="utf-8")
-    assert "\nINSTALLER=/usr/local/sbin/cisco-apps-install " in script and "\nSYSTEMD=/etc/systemd/system\n" in script
+    assert "\nINSTALLER=/usr/local/sbin/voice-apps-install " in script and "\nSYSTEMD=/etc/systemd/system\n" in script
 
 
 def test_the_installer_the_command_and_the_pages_name_the_same_places():
-    script, command = INSTALL.read_text(encoding="utf-8"), (ROOT / "bin" / "cisco-apps-install").read_text(encoding="utf-8")
-    for line, path in (("OWNERS=$ETC/install.toml ", "/etc/cisco-apps/install.toml"),
-                       ("INSTALLS=/var/lib/cisco-apps-install ", "/var/lib/cisco-apps-install"),
-                       ("BACKUPS=/var/backups/cisco-apps ", "/var/backups/cisco-apps")):
+    script, command = INSTALL.read_text(encoding="utf-8"), (ROOT / "bin" / "voice-apps-install").read_text(encoding="utf-8")
+    for line, path in (("OWNERS=$ETC/install.toml ", "/etc/voice-apps/install.toml"),
+                       ("INSTALLS=/var/lib/voice-apps-install ", "/var/lib/voice-apps-install"),
+                       ("BACKUPS=/var/backups/voice-apps ", "/var/backups/voice-apps")):
         assert f"\n{line}" in script and f'"{path}"' in command, path
-    pages = (ROOT / "src" / "ciscoapps" / "web" / "software.py").read_text(encoding="utf-8")
-    assert '"/run/cisco-apps-install.sock"' in pages and '"/usr/local/sbin/cisco-apps-install"' in pages
+    pages = (ROOT / "src" / "voiceapps" / "web" / "software.py").read_text(encoding="utf-8")
+    assert '"/run/voice-apps-install.sock"' in pages and '"/usr/local/sbin/voice-apps-install"' in pages
 
 
 def step(tmp_path: Path, enabled: bool = True, dry_run: int = 0) -> tuple[subprocess.CompletedProcess, list[str]]:
@@ -819,16 +819,16 @@ def step(tmp_path: Path, enabled: bool = True, dry_run: int = 0) -> tuple[subpro
     host, code = tmp_path / "host", tmp_path / "code"
     for folder in (host / "sbin", host / "systemd", host / "etc", code / "bin", code / "deploy" / "systemd"):
         folder.mkdir(parents=True, exist_ok=True)
-    (code / "bin" / "cisco-apps-install").write_bytes(b"#!/usr/bin/env python3\n")
-    for name in ("cisco-apps-install.socket", "cisco-apps-install@.service"):
+    (code / "bin" / "voice-apps-install").write_bytes(b"#!/usr/bin/env python3\n")
+    for name in ("voice-apps-install.socket", "voice-apps-install@.service"):
         if not (code / "deploy" / "systemd" / name).exists():
             shutil.copy(ROOT / "deploy" / "systemd" / name, code / "deploy" / "systemd")
     fakes = f"""
         install() {{ echo "install $*"; if [ "$1" = -d ]; then mkdir -p "${{!#}}"; else command install "$@"; fi; }}
         systemctl() {{ if [ "$1" = is-enabled ]; then return {0 if enabled else 1}; fi; echo "systemctl $*"; }}"""
     where = "; ".join(f'{name}="{posix(host / path)}"' for name, path in (
-        ("INSTALLER", "sbin/cisco-apps-install"), ("SYSTEMD", "systemd"), ("INSTALLS", "installs"),
-        ("BACKUPS", "backups/cisco-apps"), ("OWNERS", "etc/install.toml")))
+        ("INSTALLER", "sbin/voice-apps-install"), ("SYSTEMD", "systemd"), ("INSTALLS", "installs"),
+        ("BACKUPS", "backups/voice-apps"), ("OWNERS", "etc/install.toml")))
     result = bash(tmp_path, f'{fakes}\nDRY_RUN={dry_run}; CODE="{posix(code)}"; {where}; installer')
     assert result.returncode == 0, result.stderr
     return result, [line.removeprefix("systemctl ") for line in result.stdout.splitlines() if line.startswith("systemctl ")]
@@ -838,19 +838,19 @@ def step(tmp_path: Path, enabled: bool = True, dry_run: int = 0) -> tuple[subpro
 def test_the_first_time_the_command_its_folders_and_its_socket_are_put_in_place(tmp_path):
     result, asked = step(tmp_path)
     host = tmp_path / "host"
-    assert asked == ["daemon-reload", "enable --now cisco-apps-install.socket"]
+    assert asked == ["daemon-reload", "enable --now voice-apps-install.socket"]
     units = sorted(path.name for path in (host / "systemd").iterdir())
-    assert units == ["cisco-apps-install.socket", "cisco-apps-install@.service"]
-    assert (host / "sbin" / "cisco-apps-install").is_file() and not (host / "sbin" / "cisco-apps-install").is_symlink()
+    assert units == ["voice-apps-install.socket", "voice-apps-install@.service"]
+    assert (host / "sbin" / "voice-apps-install").is_file() and not (host / "sbin" / "voice-apps-install").is_symlink()
     done = result.stdout.replace(posix(host), "")
-    for line in ("install -d -m 750 -o root -g cisco-apps /installs\n", "install -d -m 700 /backups/cisco-apps\n",
-                 "to turn that off: systemctl disable --now cisco-apps-install.socket"):
+    for line in ("install -d -m 750 -o root -g voice-apps /installs\n", "install -d -m 700 /backups/voice-apps\n",
+                 "to turn that off: systemctl disable --now voice-apps-install.socket"):
         assert line in done, line
     text = (host / "etc" / "install.toml").read_text(encoding="utf-8")
     assert tomllib.loads(text) == {"owners": ["darkponay"]}
     if os.name == "posix":
-        for path, mode in (("sbin/cisco-apps-install", 0o755), ("etc/install.toml", 0o644),
-                           ("systemd/cisco-apps-install.socket", 0o644), ("systemd/cisco-apps-install@.service", 0o644)):
+        for path, mode in (("sbin/voice-apps-install", 0o755), ("etc/install.toml", 0o644),
+                           ("systemd/voice-apps-install.socket", 0o644), ("systemd/voice-apps-install@.service", 0o644)):
             assert stat.S_IMODE((host / path).stat().st_mode) == mode, path
 
 
@@ -864,10 +864,10 @@ def test_later_the_socket_and_the_owners_are_left_as_the_administrator_has_them(
     assert asked == ["daemon-reload"] and "install.toml: kept" in result.stdout
     assert owners.read_bytes() == b'owners = ["darkponay", "example"]\n'
     # Another version's socket: started again when it is on, never turned on when somebody turned it off.
-    unit = tmp_path / "code" / "deploy" / "systemd" / "cisco-apps-install.socket"
+    unit = tmp_path / "code" / "deploy" / "systemd" / "voice-apps-install.socket"
     unit.write_bytes(unit.read_bytes() + b"# another version\n")
-    for enabled, restarted in ((False, []), (True, ["restart cisco-apps-install.socket"])):
-        placed_unit = tmp_path / "host" / "systemd" / "cisco-apps-install.socket"
+    for enabled, restarted in ((False, []), (True, ["restart voice-apps-install.socket"])):
+        placed_unit = tmp_path / "host" / "systemd" / "voice-apps-install.socket"
         placed_unit.write_bytes(b"# an earlier version\n")
         result, asked = step(tmp_path, enabled=enabled)
         assert asked == ["daemon-reload", *restarted] and placed_unit.read_bytes() == unit.read_bytes()
@@ -877,7 +877,7 @@ def test_later_the_socket_and_the_owners_are_left_as_the_administrator_has_them(
 @needs_bash
 def test_a_dry_run_puts_nothing_in_place(tmp_path):
     result, asked = step(tmp_path, dry_run=1)
-    assert asked == [] and "would run: systemctl enable --now cisco-apps-install.socket\n" in result.stdout
+    assert asked == [] and "would run: systemctl enable --now voice-apps-install.socket\n" in result.stdout
     assert [p for p in (tmp_path / "host").rglob("*") if p.is_file()] == []
 
 

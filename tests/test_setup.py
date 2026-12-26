@@ -7,13 +7,9 @@ import ssl
 import httpx
 import pytest
 import uvicorn
-from ciscoapps_client import texts
-from ciscoapps_client.reading import read
+from voiceapps_client import texts
+from voiceapps_client.reading import read
 
-from ciscoapps import cli, server
-from ciscoapps.store import Store
-from ciscoapps.web import certs, fields, sessions, setup
-from ciscoapps.web.setup import SETUP_COOKIE
 from tests.fakes import (
     API_PASSWORD,
     API_USER,
@@ -26,8 +22,12 @@ from tests.fakes import (
     SUPER,
     FakeCucm,
 )
+from voiceapps import cli, server
+from voiceapps.store import Store
+from voiceapps.web import certs, fields, sessions, setup
+from voiceapps.web.setup import SETUP_COOKIE
 
-SETUP = "/cisco-apps/setup"
+SETUP = "/voice-apps/setup"
 
 
 def open_wizard(service, browser=None, code=None):
@@ -60,7 +60,7 @@ def at(service, path):
 
 
 def test_before_the_setup_every_page_opens_the_wizard(fresh):
-    for path in ("/", "/?app=cisco-pdm", "/cisco-apps/about", "/cisco-apps/settings/cucm", "/cisco-apps/help/"):
+    for path in ("/", "/?app=voice-pdm", "/voice-apps/about", "/voice-apps/settings/cucm", "/voice-apps/help/"):
         assert fresh.browser.get(path).headers["location"] == BASE + "/setup", path
     assert fresh.login().headers["location"] == BASE + "/setup"
     page = show(fresh)
@@ -72,7 +72,7 @@ def test_before_the_setup_every_page_opens_the_wizard(fresh):
 
 
 def test_the_whole_setup_then_log_in(fresh, caplog):
-    caplog.set_level("INFO", logger="ciscoapps")
+    caplog.set_level("INFO", logger="voiceapps")
     code = fresh.store.new_setup_code()
     opened = open_wizard(fresh, code=code)
     assert opened.headers["location"] == BASE + "/setup/cucm" and SETUP_COOKIE in opened.headers["set-cookie"]
@@ -97,7 +97,7 @@ def test_the_whole_setup_then_log_in(fresh, caplog):
     assert not fresh.state.setup_mode and len(fresh.state.admins) == 2
     assert fresh.store.settings()["cucm.publisher"] == PUBLISHER
     assert fresh.store.secret(server.CUCM_PASSWORD) == API_PASSWORD
-    assert fresh.login(app="cisco-pdm").headers["location"] == SITE + "/pdm/about"
+    assert fresh.login(app="voice-pdm").headers["location"] == SITE + "/pdm/about"
     # The code is used up, the wizard closed.
     assert open_wizard(fresh, code=code).status_code == 401
     for secret in (*SECRETS, code):
@@ -291,7 +291,7 @@ def test_recovery_when_the_password_changed_in_cucm_keeps_the_sessions(web):
     step(web, "/admins")
     assert "Setup Complete" in step(web, "/finish", "Finish").groups
     assert web.store.secret(server.CUCM_PASSWORD) == "N3w-Pa55word!"
-    assert admin.get("/cisco-apps/about").status_code == 200
+    assert admin.get("/voice-apps/about").status_code == 200
 
 
 # ----- the command line ------------------------------------------------------------------------------
@@ -299,8 +299,8 @@ def test_recovery_when_the_password_changed_in_cucm_keeps_the_sessions(web):
 
 @pytest.fixture
 def command(tmp_path, monkeypatch, capsys):
-    """cisco-apps <arguments>, on its own files and a fake CUCM: (its status, what it prints)."""
-    host = tmp_path / "cisco-apps.toml"
+    """voice-apps <arguments>, on its own files and a fake CUCM: (its status, what it prints)."""
+    host = tmp_path / "voice-apps.toml"
     host.write_text('host = "svc.example.test"\npublisher = "proposed.example.test"\n')
     fake = FakeCucm()
     monkeypatch.setattr(cli, "connect", fake.connect)
@@ -328,14 +328,14 @@ def test_setup_code_prints_a_code_that_works(command):
     assert store.check_setup_code(re.search(r"Setup code: (\S+)", text).group(1))
     store.close()
     set_up(command)
-    assert command("setup-code", "--if-needed") == (0, 'CUCM is set up: no setup code needed ("cisco-apps setup-code" '
+    assert command("setup-code", "--if-needed") == (0, 'CUCM is set up: no setup code needed ("voice-apps setup-code" '
                                                        "prints one when nobody can log in any more)\n")
     assert "the wizard starts from the current settings" in command("setup-code")[1]
     assert command("setup-code", "--minutes", "0")[0] == 2
 
 
 def test_settings_says_everything_but_the_password(command):
-    missing = "CUCM's address, Cisco Apps' CUCM account, its password missing"
+    missing = "CUCM's address, Voice Apps' CUCM account, its password missing"
     assert f"CUCM is not set up yet ({missing})" in command("settings")[1]
     status, text = command("settings", "--ready")  # asked by the applications' installers
     assert status == 1 and text.startswith(f"CUCM is not set up yet ({missing})") and text.count("\n") == 1
@@ -349,7 +349,7 @@ def test_settings_says_everything_but_the_password(command):
 
 def test_ready_is_whether_cucm_answers_the_service(command, monkeypatch):
     """What PDM's installer asks before it deletes its own CUCM settings: set up is not enough. Seen on a real host:
-    CUCM's certificate had been renewed, and the one pasted in cisco-apps was no longer CUCM's."""
+    CUCM's certificate had been renewed, and the one pasted in voice-apps was no longer CUCM's."""
     said, waits = [], []
 
     async def health():
@@ -368,7 +368,7 @@ def test_ready_is_whether_cucm_answers_the_service(command, monkeypatch):
     assert status == 1 and "cannot use it: certificate verify failed. See System > CUCM Settings on https://" in text
     monkeypatch.setattr(cli, "READY_SECONDS", 0)
     said[:] = [None]
-    assert command("settings", "--ready") == (1, "The service cisco-apps does not answer (systemctl status cisco-apps).\n")
+    assert command("settings", "--ready") == (1, "The service voice-apps does not answer (systemctl status voice-apps).\n")
 
 
 def test_the_systems_authorities_are_asked_about_the_presented_certificate(certificate, monkeypatch):
@@ -395,7 +395,7 @@ def test_check_and_admins(command):
     assert status == 1 and "not set up yet" in text
     set_up(command)
     status, text = command("check")
-    assert status == 0 and "OK as cisco-apps-api, CUCM 15.0.1" in text and "2 account(s) may log in" in text
+    assert status == 0 and "OK as voice-apps-api, CUCM 15.0.1" in text and "2 account(s) may log in" in text
     status, text = command("admins")
     assert status == 0 and "axluser\n    application user, password checked by AXL" in text, text
     command.cucm.fail["axl"] = httpx.ConnectError("no route")
@@ -414,7 +414,7 @@ def test_a_password_is_asked_only_for_an_administrator_in_a_terminal(command, mo
 def test_the_host_file_must_be_there(command):
     command.host.unlink()
     status, text = command("settings")
-    assert status == 2 and "cisco-apps is not installed" in text
+    assert status == 2 and "voice-apps is not installed" in text
 
 
 def test_serve_listens_for_apache_only(command, monkeypatch):

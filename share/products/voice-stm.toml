@@ -1,0 +1,6 @@
+# STM in the menu Navigation: its entry while /etc/voice-apps.d/voice-stm.toml exists (STM's
+# installer writes that file; a key set there wins over this one).
+name = "SIP Trunk Manager"
+url = "/stm/about"
+order = 50
+notice = "STM registers SIP trunks to telephone providers and connects them to CUCM."

@@ -1,5 +1,5 @@
 """Software Upgrades > Install/Upgrade (web/software.py): the link, what is at it, and “Installation Status”. What installs,
-cisco-apps-install, is a fake here: a small script for “--show”, a pair of sockets, and files in a temporary folder."""
+voice-apps-install, is a fake here: a small script for “--show”, a pair of sockets, and files in a temporary folder."""
 
 import asyncio
 import json
@@ -14,20 +14,20 @@ from urllib.parse import urlsplit
 
 import httpx
 import pytest
-from ciscoapps_client import pages
-from ciscoapps_client.reading import read
+from voiceapps_client import pages
+from voiceapps_client.reading import read
 
-from ciscoapps.web import onlinehelp, sessions, software, views
-from ciscoapps.web.software import Found, Installation, Installer, Refusal
 from tests.fakes import APP_PASSWORD, APP_USER, BASE, END_USER, ORIGIN, SITE
+from voiceapps.web import onlinehelp, sessions, software, views
+from voiceapps.web.software import Found, Installation, Installer, Refusal
 
-SOFTWARE, STATUS = "/cisco-apps/software", "/cisco-apps/software/status"
-LINK = "https://github.com/darkponay/cisco-pdm"
+SOFTWARE, STATUS = "/voice-apps/software", "/voice-apps/software/status"
+LINK = "https://github.com/darkponay/voice-pdm"
 COMMIT = "1a2b3c4d5e6f" + "0" * 28
-FOUND = {"ok": True, "app": "cisco-pdm", "name": "Cisco Phone Directories Manager", "link": LINK, "kind": "release",
+FOUND = {"ok": True, "app": "voice-pdm", "name": "Phone Directories Manager", "link": LINK, "kind": "release",
          "ref": "v0.3.0", "latest": True, "commit": COMMIT, "version": "0.3.0", "installed": "0.2.0", "change": "newer",
          "level_needed": 8, "level": 8}
-RUN = {"id": "20261226-092000", "app": "cisco-pdm", "name": "Cisco Phone Directories Manager", "from_version": "0.2.0",
+RUN = {"id": "20261226-092000", "app": "voice-pdm", "name": "Phone Directories Manager", "from_version": "0.2.0",
        "to_version": "0.3.0", "link": LINK, "kind": "release", "ref": "v0.3.0", "commit": COMMIT,
        "started_at": "2026-12-26T09:20:00+00:00", "ended_at": "", "started_by": END_USER, "state": "running", "reason": "",
        "changed": False, "put_back": None, "backup": "", "notes": [], "pid": 4242, "pid_started": "987654"}
@@ -43,11 +43,11 @@ sys.exit(0 if '"ok": true' in answer else 1)
 
 
 class FakeInstaller(Installer):
-    """cisco-apps-install as the pages see it."""
+    """voice-apps-install as the pages see it."""
 
     def __init__(self, folder: Path) -> None:
         self.here = folder
-        script = folder / "cisco-apps-install"
+        script = folder / "voice-apps-install"
         script.write_text(SCRIPT, encoding="utf-8")
         super().__init__((sys.executable, "-I", "-S", str(script)), folder / "state", folder / "proc")
         self.folder.mkdir()
@@ -120,10 +120,10 @@ def test_the_first_screen_is_cucms(admin):
     assert list(page.groups) == ["Software Location"] and page.focus == "link" and page.related == []
     # Nothing is proposed: the administrator copies the link.
     assert page.values == {"Repository or Release Link": ""} and "- indicates required item." in page.root.text
-    assert "darkponay" not in page.html and "cisco-pdm" not in page.groups["Software Location"].text
+    assert "darkponay" not in page.html and "voice-pdm" not in page.groups["Software Location"].text
 
 
-def test_a_link_goes_to_cisco_apps_install_as_it_was_typed(admin):
+def test_a_link_goes_to_voice_apps_install_as_it_was_typed(admin):
     admin.installer.finds(FOUND)
     assert check(admin, f"  {LINK}/releases#x\x00 ").status_code == 200
     assert admin.installer.asked() == ["--show", f"{LINK}/releases#x"]
@@ -165,7 +165,7 @@ def test_an_answer_that_is_not_one(admin, answer, caplog):
     admin.installer.finds(answer)
     page = check(admin)
     assert page.status_code == 503 and page.status[0][1].startswith("The installer of this server does not answer (")
-    assert "cisco-apps-install --show" in caplog.text
+    assert "voice-apps-install --show" in caplog.text
 
 
 def test_no_installer_and_a_slow_github(admin, monkeypatch):
@@ -192,12 +192,12 @@ def shown(admin, **found):
 
 def test_an_upgrade_is_shown_before_anything_is_installed(admin):
     page, line = shown(admin)
-    assert line == "You are about to upgrade Cisco Phone Directories Manager from 0.2.0 to 0.3.0."
-    restarts = {key: page.values.pop(key) for key in ("Cisco Phone Directories Manager", "Apache")}
+    assert line == "You are about to upgrade Phone Directories Manager from 0.2.0 to 0.3.0."
+    restarts = {key: page.values.pop(key) for key in ("Phone Directories Manager", "Apache")}
     assert {**page.values, **restarts} == {
-        "Application": "Cisco Phone Directories Manager (cisco-pdm)", "Installed Version": "0.2.0", "Upgrade Version": "0.3.0",
+        "Application": "Phone Directories Manager (voice-pdm)", "Installed Version": "0.2.0", "Upgrade Version": "0.3.0",
         "Source": LINK, "Release": "v0.3.0 (the latest)", "Commit": COMMIT, **restarts}
-    assert restarts["Cisco Phone Directories Manager"] == "It does not answer for a few seconds."
+    assert restarts["Phone Directories Manager"] == "It does not answer for a few seconds."
     assert restarts["Apache"].startswith("Only when the application's Apache files changed")
     sent = dict(page.form()[2])
     assert (sent["link"], sent["commit"]) == (LINK, COMMIT) and len(sent) + 1 <= 5  # software_install()'s max_fields
@@ -207,9 +207,9 @@ def test_an_upgrade_is_shown_before_anything_is_installed(admin):
 
 def test_a_first_installation(admin):
     page, line = shown(admin, installed="", change="new")
-    assert line == "You are about to install Cisco Phone Directories Manager 0.3.0. It is not on this server yet."
+    assert line == "You are about to install Phone Directories Manager 0.3.0. It is not on this server yet."
     assert page.values["Installed Version"] == "None" and page.values["Apache"].startswith("All the applications")
-    assert "Asterisk" not in page.values and "Cisco Phone Directories Manager" not in page.values
+    assert "Asterisk" not in page.values and "Phone Directories Manager" not in page.values
 
 
 def test_the_same_version_again(admin):
@@ -232,13 +232,13 @@ def test_a_repository_without_a_release_installs_its_branch(admin):
     assert line.endswith("Nothing was changed. This repository has no release yet: its branch main was read.")
 
 
-def test_what_cisco_apps_and_asterisk_restart(admin):
-    page, _line = shown(admin, app="cisco-apps", name="Cisco Apps")
-    assert page.values["Cisco Apps Administration"].startswith("Every administrator is logged out of every application.")
-    page, _line = shown(admin, app="cisco-stm", name="Cisco STM")
+def test_what_voice_apps_and_asterisk_restart(admin):
+    page, _line = shown(admin, app="voice-apps", name="Voice Apps")
+    assert page.values["Voice Apps Administration"].startswith("Every administrator is logged out of every application.")
+    page, _line = shown(admin, app="voice-stm", name="STM")
     said = page.values["Asterisk"]
     assert said.startswith("Only when its version changed.") and "cuts the calls in progress" in said
-    page, _line = shown(admin, app="cisco-stm", name="Cisco STM", change="new", installed="")
+    page, _line = shown(admin, app="voice-stm", name="STM", change="new", installed="")
     assert page.values["Asterisk"].startswith("It is compiled first") and "cuts the calls" not in page.values["Asterisk"]
 
 
@@ -313,7 +313,7 @@ def test_one_installation_at_a_time(admin):
 
 
 @pytest.mark.parametrize("answer, status, text", [
-    (None, 503, "The installer of this server does not answer (cisco-apps-install.socket). Nothing was changed."),
+    (None, 503, "The installer of this server does not answer (voice-apps-install.socket). Nothing was changed."),
     (b"", 503, "did not say whether it started"),
     (b"junk\n", 503, "did not say whether it started"),
     (b'{"ok": false, "code": "request", "error": "Not a request."}\n', 503, "Not a request."),
@@ -332,7 +332,7 @@ def test_an_installation_that_does_not_start(admin, answer, status, text):
 
 def test_nothing_was_installed_yet(admin):
     assert admin.browser.get(STATUS).headers["location"] == SITE + SOFTWARE
-    assert [key for key, _word in show(admin, "/cisco-apps/applications").related] == ["software"]
+    assert [key for key, _word in show(admin, "/voice-apps/applications").related] == ["software"]
 
 
 def test_a_running_installation_is_followed(admin):
@@ -340,17 +340,17 @@ def test_a_running_installation_is_followed(admin):
     page = show(admin, STATUS)
     live = page.root.first(data_live=True)
     assert live.attrs["data-live"] == f"{BASE}/software/status?live=1" and live.attrs["data-every"] == "2"
-    # Without scripts, the browser loads the page again; no “#”: the page Apache shows during cisco-apps' restart could not
+    # Without scripts, the browser loads the page again; no “#”: the page Apache shows during voice-apps' restart could not
     # load such an address again.
     assert f'<noscript><meta http-equiv="refresh" content="2;url={BASE}/software/status?live=1"></noscript>' in page.html
     assert page.status == [("info", "The installation is in progress: this page follows it. It goes on if you leave.")]
     values = page.values
     assert values["Started"].startswith("2026-12-26 ") and values.pop("Started").endswith(f", by {END_USER}")
-    assert values == {"Status": "Running", "Software": "Cisco Phone Directories Manager 0.3.0 (before: 0.2.0)",
+    assert values == {"Status": "Running", "Software": "Phone Directories Manager 0.3.0 (before: 0.2.0)",
                       "Source": f"{LINK}, release v0.3.0, commit 1a2b3c4d5e6f"}
     assert page.root.first("pre").text_as_is.strip() == "==> Checking the system\n==> The Python environment"
     assert page.toolbar == page.bottom == [] and page.related == [("applications", "Installed Applications")]
-    admin.installer.wrote(app="cisco-apps", name="Cisco Apps")
+    admin.installer.wrote(app="voice-apps", name="Voice Apps")
     assert ("info", software.OWN_RESTART) in show(admin, STATUS).status
 
 
@@ -382,31 +382,31 @@ def test_what_the_session_has_to_say_waits_for_the_end(admin):
 
 
 def test_a_complete_installation(admin):
-    admin.installer.wrote(**ENDED, notes=["/etc/cisco-pdm/x.conf: kept as it is"], alive=False)
+    admin.installer.wrote(**ENDED, notes=["/etc/voice-pdm/x.conf: kept as it is"], alive=False)
     page = show(admin, STATUS)
     assert page.root.first(data_live=True) is None and "software/status?live=1" not in page.html
     assert page.status == [
-        ("warning", "/etc/cisco-pdm/x.conf: kept as it is"),
-        ("info", "Installation successful: Cisco Phone Directories Manager 0.3.0 is installed and running.")]
+        ("warning", "/etc/voice-pdm/x.conf: kept as it is"),
+        ("info", "Installation successful: Phone Directories Manager 0.3.0 is installed and running.")]
     assert page.values["Status"] == "Complete" and page.values["Duration"] == "1 min 12 s"
     assert page.toolbar == page.bottom == ["Finish"] and page.link("Finish") == f"{BASE}/applications"
     assert admin.browser.get(SOFTWARE).status_code == 200  # the next one can start
-    assert show(admin, "/cisco-apps/applications").related[0] == ("installation", "Installation Status")
-    assert admin.browser.get("/cisco-apps/go?to=installation").headers["location"] == SITE + STATUS
-    assert admin.browser.get("/cisco-apps/go?to=software").headers["location"] == SITE + SOFTWARE
+    assert show(admin, "/voice-apps/applications").related[0] == ("installation", "Installation Status")
+    assert admin.browser.get("/voice-apps/go?to=installation").headers["location"] == SITE + STATUS
+    assert admin.browser.get("/voice-apps/go?to=software").headers["location"] == SITE + SOFTWARE
 
 
 @pytest.mark.parametrize("state, text", [
     ({"changed": False, "reason": "error: it broke"}, "0.3.0 failed: it broke. Nothing was changed."),
     ({"changed": False, "reason": "This version changed on GitHub since it was shown. Nothing was changed."},
      "0.3.0 failed: This version changed on GitHub since it was shown. Nothing was changed."),
-    ({"changed": False, "reason": "", "to_version": ""}, "Cisco Phone Directories Manager failed. Nothing was changed."),
-    ({"put_back": True}, "it broke. Cisco Phone Directories Manager 0.2.0 was put back and is running."),
+    ({"changed": False, "reason": "", "to_version": ""}, "Phone Directories Manager failed. Nothing was changed."),
+    ({"put_back": True}, "it broke. Phone Directories Manager 0.2.0 was put back and is running."),
     ({"put_back": False, "backup": "/var/backups/x"},
-     "could not be put back: Cisco Phone Directories Manager does not run. Its copy is on the server, in /var/backups/x."),
-    ({"put_back": False}, "Cisco Phone Directories Manager does not run."),
+     "could not be put back: Phone Directories Manager does not run. Its copy is on the server, in /var/backups/x."),
+    ({"put_back": False}, "Phone Directories Manager does not run."),
     ({"notes": ["It runs: it is not undone. Install it again."]}, "0.3.0 failed: it broke."),
-    ({}, "it broke. Check Cisco Phone Directories Manager in Installed Applications, then install it again.")])
+    ({}, "it broke. Check Phone Directories Manager in Installed Applications, then install it again.")])
 def test_a_failed_installation_says_what_runs_now(admin, state, text):
     admin.installer.wrote(**{**ENDED, "state": "failed", "reason": "it broke.", **state})
     page = show(admin, STATUS)
@@ -442,7 +442,7 @@ def test_an_installation_that_ends_while_it_is_read_is_not_interrupted(admin, mo
     {"state": "failed"}, {"state": "complete", "new": {"x": 1}, "notes": "one", "pid": None, "commit": 5, "name": None},
     {"state": "something else"}, {"id": "x"}])
 def test_the_state_of_another_version_can_be_read(admin, written):
-    """Cisco Apps upgrades itself: the version before wrote it, or the one put back."""
+    """Voice Apps upgrades itself: the version before wrote it, or the one put back."""
     (admin.installer.folder / "state.json").write_text(json.dumps(written))
     page = show(admin, STATUS)
     assert page.status_code == 200 and "the application" in page.root.text and "(empty)" in page.root.first("pre").text
@@ -465,7 +465,7 @@ def test_the_log_is_shown_as_text(admin):
     assert len(text) <= software.LOG_SHOWN and text.endswith("line 19999\n") and re.match(r"line \d+\n", text)
 
 
-# ----- cisco-apps' own upgrade: everybody is logged out before its end ----------------------------------
+# ----- voice-apps' own upgrade: everybody is logged out before its end ----------------------------------
 
 
 def soon(**ago):
@@ -474,19 +474,19 @@ def soon(**ago):
 
 def test_a_restart_is_told_on_the_login_page(web):
     web.browser.cookies.set(views.COOKIE, "a-session-of-before")
-    assert web.browser.get(STATUS + "?live=1").headers["location"] == SITE + "/?app=cisco-apps&expired=1"
-    assert "Cisco Apps was restarted. Please log in again." in web.browser.get("/?app=cisco-apps&expired=1").text
+    assert web.browser.get(STATUS + "?live=1").headers["location"] == SITE + "/?app=voice-apps&expired=1"
+    assert "Voice Apps was restarted. Please log in again." in web.browser.get("/?app=voice-apps&expired=1").text
     web.views._started -= sessions.IDLE_SECONDS + 1
-    assert "Your session has expired" in web.browser.get("/?app=cisco-apps&expired=1").text
+    assert "Your session has expired" in web.browser.get("/?app=voice-apps&expired=1").text
 
 
 @pytest.mark.parametrize("state, app, to", [
-    ({}, "cisco-apps", STATUS),
-    ({**ENDED, "ended_at": soon(minutes=5)}, "cisco-apps", STATUS),
-    ({**ENDED, "ended_at": soon(minutes=31)}, "cisco-apps", "/cisco-apps/about"),
-    ({"started_at": soon(minutes=5), "alive": False}, "cisco-apps", STATUS),  # interrupted
-    ({"started_by": APP_USER}, "cisco-apps", "/cisco-apps/about"),  # somebody else's
-    ({}, "cisco-pdm", "/pdm/about")])
+    ({}, "voice-apps", STATUS),
+    ({**ENDED, "ended_at": soon(minutes=5)}, "voice-apps", STATUS),
+    ({**ENDED, "ended_at": soon(minutes=31)}, "voice-apps", "/voice-apps/about"),
+    ({"started_at": soon(minutes=5), "alive": False}, "voice-apps", STATUS),  # interrupted
+    ({"started_by": APP_USER}, "voice-apps", "/voice-apps/about"),  # somebody else's
+    ({}, "voice-pdm", "/pdm/about")])
 def test_after_the_login_the_installation_is_shown_to_who_started_it(admin, state, app, to):
     admin.installer.wrote(**state)
     logged = admin.login(app=app, browser=admin.new_browser())
@@ -498,7 +498,7 @@ def test_every_administrator_can_follow_it_and_nobody_else(admin):
     admin.installer.wrote()
     other = admin.new_browser("192.0.2.11")
     for path in (SOFTWARE, STATUS):
-        assert other.get(path).headers["location"] == SITE + "/?app=cisco-apps"
+        assert other.get(path).headers["location"] == SITE + "/?app=voice-apps"
     assert other.post(f"{SOFTWARE}/install", data={"link": LINK, "commit": COMMIT}, headers=ORIGIN).status_code == 303
     assert admin.installer.requests == []
     admin.login(APP_USER, APP_PASSWORD, browser=other)
@@ -510,8 +510,8 @@ def test_every_administrator_can_follow_it_and_nobody_else(admin):
 
 def test_the_real_command_and_files():
     installer = Installer()
-    assert installer.command == ("/usr/bin/python3", "-I", "/usr/local/sbin/cisco-apps-install")
-    assert installer.folder == Path("/var/lib/cisco-apps-install") and software.SOCKET == "/run/cisco-apps-install.sock"
+    assert installer.command == ("/usr/bin/python3", "-I", "/usr/local/sbin/voice-apps-install")
+    assert installer.folder == Path("/var/lib/voice-apps-install") and software.SOCKET == "/run/voice-apps-install.sock"
     assert software.SHOW_SECONDS > pages.WAIT_SECONDS
 
 
@@ -519,7 +519,7 @@ def test_the_real_command_and_files():
 def test_the_real_socket(tmp_path, monkeypatch):
     monkeypatch.setattr(software, "SOCKET", str(tmp_path / "s"))
     assert Installer().ask(LINK, COMMIT, "x") == Refusal("internal", software.NO_INSTALLER.format(
-        what="cisco-apps-install.socket"))
+        what="voice-apps-install.socket"))
     with socket.socket(socket.AF_UNIX) as server:
         server.bind(str(tmp_path / "s"))
         server.listen()
@@ -536,18 +536,18 @@ def test_the_real_socket(tmp_path, monkeypatch):
 def test_durations_and_names_without_everything():
     assert Installation(started_at="2026-12-26T09:20:00", ended_at="2026-12-26T09:20:59+00:00").duration == "59 s"
     assert Installation(started_at="junk", ended_at="").duration == "" and not Installation().recent
-    assert Installation(link=LINK).source == LINK and Installation(app="cisco-pdm").software == "cisco-pdm"
+    assert Installation(link=LINK).source == LINK and Installation(app="voice-pdm").software == "voice-pdm"
     found = Found(**{k: v for k, v in FOUND.items() if k in Found.__dataclass_fields__})
     assert found.status[0] == "warning"
 
 
 def test_the_pages_say_where_applications_are_installed(admin):
-    page = show(admin, "/cisco-apps/applications")
+    page = show(admin, "/voice-apps/applications")
     assert ("software", "Install/Upgrade") in page.related and len(page.rows) == 3
     for file in admin.installed.folder.iterdir():
         file.unlink()
     admin.clock[0] += 60
-    empty = show(admin, "/cisco-apps/applications")
+    empty = show(admin, "/voice-apps/applications")
     assert empty.rows == [] and "Software Upgrades > Install/Upgrade" in empty.root.text
     assert ("software", "Install/Upgrade") in empty.related
 

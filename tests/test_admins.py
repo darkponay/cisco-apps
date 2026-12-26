@@ -5,11 +5,11 @@ import logging
 
 import pytest
 
-from ciscoapps import config
-from ciscoapps.cucm import admins as adm
-from ciscoapps.cucm import soap
-from ciscoapps.server import ADMIN_MAX_AGE, CUCM_PASSWORD, Clients, State
-from ciscoapps.store import Store
+from voiceapps import config
+from voiceapps.cucm import admins as adm
+from voiceapps.cucm import soap
+from voiceapps.server import ADMIN_MAX_AGE, CUCM_PASSWORD, Clients, State
+from voiceapps.store import Store
 
 SUPER = "Standard CCM Super Users"
 
@@ -218,14 +218,14 @@ async def read(state):
 
 
 def test_state_admin_is_stale_until_read_and_after_max_age(state, monkeypatch):
-    assert state.admin("axluser", "application", "cisco-pdm") is adm.STALE and not adm.STALE  # never read: nobody
+    assert state.admin("axluser", "application", "voice-pdm") is adm.STALE and not adm.STALE  # never read: nobody
     asyncio.run(read(state))
-    assert state.admin("axluser", "application", "cisco-pdm").kind == "application"
-    assert state.admin("axluser", "end", "cisco-pdm") is None  # same ID, other kind: not that admin
-    assert state.admin("nobody", "end", "cisco-pdm") is None and state.find_admin("nobody") is None
+    assert state.admin("axluser", "application", "voice-pdm").kind == "application"
+    assert state.admin("axluser", "end", "voice-pdm") is None  # same ID, other kind: not that admin
+    assert state.admin("nobody", "end", "voice-pdm") is None and state.find_admin("nobody") is None
     clock = state.admins.loaded_at
-    monkeypatch.setattr("ciscoapps.server.time.monotonic", lambda: clock + ADMIN_MAX_AGE + 1)
-    assert state.admin("axluser", "application", "cisco-pdm") is adm.STALE and state.find_admin("axluser") is adm.STALE
+    monkeypatch.setattr("voiceapps.server.time.monotonic", lambda: clock + ADMIN_MAX_AGE + 1)
+    assert state.admin("axluser", "application", "voice-pdm") is adm.STALE and state.find_admin("axluser") is adm.STALE
 
 
 def test_a_failed_read_keeps_the_last_list(state):
@@ -239,8 +239,8 @@ def test_a_failed_read_keeps_the_last_list(state):
 
 def _clock(monkeypatch, start=1000.0):
     now = [start]
-    monkeypatch.setattr("ciscoapps.server.time.monotonic", lambda: now[0])
-    monkeypatch.setattr("ciscoapps.cucm.admins.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("voiceapps.server.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("voiceapps.cucm.admins.time.monotonic", lambda: now[0])
     return now
 
 
@@ -299,7 +299,7 @@ def test_a_reload_waiting_for_the_jobs_failing_read_does_not_read_again(state, m
 def test_changes_and_notes_are_logged_once(state, caplog):
     axl = state.axl
     axl.groups = [SUPER]  # "Voice Admins" missing in CUCM
-    caplog.set_level(logging.INFO, logger="ciscoapps.server")
+    caplog.set_level(logging.INFO, logger="voiceapps.server")
     asyncio.run(read(state))
     asyncio.run(read(state))
     messages = [r.getMessage() for r in caplog.records]

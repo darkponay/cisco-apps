@@ -1,18 +1,18 @@
 # Make pages as CUCM does
 
-The web pages of every Cisco application are built as CUCM's own pages: the same parts, in the same order, with the
-same names, sizes, colors and words. An administrator who knows CUCM then knows our pages too.
+The web pages of every application are built as CUCM's own pages: the same parts, in the same order, with the same
+names, sizes, colors and words. An administrator who knows CUCM then knows our pages too.
 
 This document is the rule book for these pages, in the present applications and in the next ones. What it says of CUCM
 was read on CUCM 15 (Cisco Unified CM Administration, unless another product is named). To create an application,
-begin with [the guide](README.md). Its installation, its login and Cisco Apps' library are in [the
+begin with [the guide](README.md). Its installation, its login and Voice Apps' library are in [the
 contract](contract.md).
 
 Three rules of ownership come first:
 
 1. **Cisco's files are never put in a repository**: no image, no style sheet, no script, not even a changed one. This
    document gives facts. Our style sheets and our few scripts are written by us.
-2. **The images come from the customer's own CUCM.** Cisco Apps fetches them from the publisher and Apache serves
+2. **The images come from the customer's own CUCM.** Voice Apps fetches them from the publisher and Apache serves
    them: [CUCM's images](contract.md#cucms-images). Any of them may be missing: the page must stay readable without
    it.
 3. **CUCM's scripts are not used.** The script of its menus belongs to a third party, which does not allow its use
@@ -20,12 +20,12 @@ Three rules of ownership come first:
    the HTML, and our Content-Security-Policy (the header that tells the browser what a page may load and run) forbids
    it.
 
-**You do not write these pages: you describe them.** The kit, in Cisco Apps' library, draws them: the frame, the
+**You do not write these pages: you describe them.** The kit, in Voice Apps' library, draws them: the frame, the
 forms, the lists, the questions, the About page and the online help, with one style sheet and one script for every
 application. Your code gives data: a title, buttons, groups of fields, rows. [The kit](#the-kit) says how.
 
-**The model is [the example](example/)**, Cisco Hello: one form, an About page, an online help, and no HTML but the
-texts of its help. For lists, records, questions and settings, read [Cisco STM](https://github.com/darkponay/cisco-stm).
+**The model is [the example](example/)**, Hello: one form, an About page, an online help, and no HTML but the texts of
+its help. For lists, records, questions and settings, read [STM](https://github.com/darkponay/voice-stm).
 
 The rest of this document is what the kit follows. Read it to choose the right page, the right words and the right
 buttons, and before you change the kit or write a template of your own.
@@ -56,15 +56,15 @@ The places and the sizes of the parts are those of CUCM 15, within 1 px.
 
 ## The kit
 
-The kit is `ciscoapps_client.pages`, with five modules beside it. Your class of pages takes it with `CommonPages`:
+The kit is `voiceapps_client.pages`, with five modules beside it. Your class of pages takes it with `CommonPages`:
 
 ```python
 class Views(PageKit, CommonPages):
-    help = Help("Cisco Hello Online Help", (Section("System Menu", (Topic("greeting", "Greeting Configuration"),)),))
+    help = Help("Hello Online Help", (Section("System Menu", (Topic("greeting", "Greeting Configuration"),)),))
 
     def __init__(self, state):
-        self.set_up_common(state.apps, state.config.admin_base_url, name="Cisco Hello")
-        self.set_up_pages(jinja2.PackageLoader("ciscohello.web"))
+        self.set_up_common(state.apps, state.config.admin_base_url, name="Hello")
+        self.set_up_pages(jinja2.PackageLoader("voicehello.web"))
 
     def menus(self, session):
         return [Menu("System", [Entry("Greeting", "/greeting")])]
@@ -88,9 +88,9 @@ Each module begins with an example. What the class needs from the login and the 
 
 | Template | Page | What it takes, besides the title and the buttons |
 |---|---|---|
-| `ciscoapps/form.html` | a record, settings, a question, the first choice of an addition, or only facts | `groups`; `save`, the address its form is posted to |
-| `ciscoapps/findlist.html` | Find and List | `listing`, `rows`, `name`, `object`, `empty`; `selected`, where the ticked rows are posted |
-| `ciscoapps/about.html` | the page after the login | `facts`, `about` |
+| `voiceapps/form.html` | a record, settings, a question, the first choice of an addition, or only facts | `groups`; `save`, the address its form is posted to |
+| `voiceapps/findlist.html` | Find and List | `listing`, `rows`, `name`, `object`, `empty`; `selected`, where the ticked rows are posted |
+| `voiceapps/about.html` | the page after the login | `facts`, `about` |
 
 - `buttons` is one list, drawn twice. `SAVE`, `add_new(to)`, `delete(to)` and `cancel(to)` are ready; another one is
   `Button(word, icon, action=...)`: it sends the page's form, with `action` as the form says it. With `post=` it has a
@@ -107,9 +107,9 @@ Each module begins with an example. What the class needs from the login and the 
   messages, until the work ends. Declare the path in
   `set_up_pages(calls=...)`: the Content-Security-Policy allows it by its address.
 
-A page that data cannot describe has a template of your own. It extends `ciscoapps/page.html`, fills its block
-`content`, and draws its groups with the macros of `ciscoapps/fields.html`. If its look needs a rule that the kit does
-not have, put it in a small style sheet: `set_up_pages(..., sheet=("/static/cisco-hello.css", text))`. Before that, ask
+A page that data cannot describe has a template of your own. It extends `voiceapps/page.html`, fills its block
+`content`, and draws its groups with the macros of `voiceapps/fields.html`. If its look needs a rule that the kit does
+not have, put it in a small style sheet: `set_up_pages(..., sheet=("/static/voice-hello.css", text))`. Before that, ask
 whether another application needs it too: then it belongs to the kit.
 
 ### A form
@@ -136,7 +136,7 @@ address.
 ### The online help
 
 A topic is a template of yours, `help/<topic>.html`, with its text only. `kit.descriptions([...])`, a macro of
-`ciscoapps/fields.html`, writes the description of each field, with its limits and its default, from its `Field`.
+`voiceapps/fields.html`, writes the description of each field, with its limits and its default, from its `Field`.
 
 ## How CUCM builds a page
 
@@ -174,7 +174,7 @@ The addresses follow one scheme too, a word for the object and then the action. 
 
 | CUCM's part | In the kit |
 |---|---|
-| the layout | `templates/ciscoapps/page.html`; every page extends it |
+| the layout | `templates/voiceapps/page.html`; every page extends it |
 | title, toolbar, Related Links | `title`, `buttons`, `related` of `page()` |
 | content | the block `content`: `form.html`, `findlist.html`, `about.html`, or a template of the application |
 | header, menu bar, time-out box | `page_header.html`, `menus()`, `timeout.html` |
@@ -431,7 +431,7 @@ ends a wizard.
 
 ## Login page and About page
 
-**The login page** is Cisco Apps', the same for every application: an application makes none. CUCM's has, in order:
+**The login page** is Voice Apps', the same for every application: an application makes none. CUCM's has, in order:
 
 1. the header, without user, About and Logout;
 2. after a refusal, **above** the band, a box with the legend “Logon Status”: the error icon and the reason;
@@ -584,11 +584,11 @@ it too, after “Update failed.” or “Add failed.”
 
 An application rarely needs a script of its own. It is then a file, which the Content-Security-Policy allows by its
 exact address, given to `set_up_common(..., scripts=...)`, and what it calls to `calls=...`: [the
-contract](contract.md#the-library). Cisco PRC's `remote.js` is an example.
+contract](contract.md#the-library). PRC's `remote.js` is an example.
 
 ## Colors, sizes, icons
 
-They are in the kit's style sheet, `static/ciscoapps.css`, each color in one place. The sizes are those seen on the
+They are in the kit's style sheet, `static/voiceapps.css`, each color in one place. The sizes are those seen on the
 screen.
 
 ### Colors
@@ -650,7 +650,7 @@ CUCM writes an error in red only on the few pages that ask for it. Our mistakes 
 ### Icons
 
 Every icon has its word beside it. The files are in the folder of the theme, `/ccmadmin/themes/VtgBlaf/`, unless said
-otherwise. “Kept” means that Cisco Apps fetches the file (level 8). “In the kit” is the name to give to a `Button`, a
+otherwise. “Kept” means that Voice Apps fetches the file (level 8). “In the kit” is the name to give to a `Button`, a
 `Cell` or a `Fact`: `Button("Save", "save", ...)`.
 
 | Action or use | File | Kept | In the kit |
@@ -696,11 +696,11 @@ otherwise. “Kept” means that Cisco Apps fetches the file (level 8). “In th
 
 - Some files are not 24 x 24 whatever their name says: `appconf24.gif` is 32 x 32, `Sync24.gif` 26 x 26,
   `Approve24.gif` 25 x 24. Set their size to 24 x 24.
-- A page may only use an image that Cisco Apps keeps, at the level that the application asks for. For another one, it
-  is first added to Cisco Apps: [CUCM's images](contract.md#cucms-images). Only `.gif`, `.jpg` and `.ico` are
+- A page may only use an image that Voice Apps keeps, at the level that the application asks for. For another one, it
+  is first added to Voice Apps: [CUCM's images](contract.md#cucms-images). Only `.gif`, `.jpg` and `.ico` are
   accepted, up to 128 KB.
-- Cisco Apps keeps three more: `Unlock24.gif`, for Cisco PDM; `directory_number.gif` (in `/ccmadmin/images/`), for Cisco
-  PDM and Cisco PRC; `ciscologo.gif` (at CUCM's root, on port 443), for the page shown while Cisco Apps is stopped.
+- Voice Apps keeps three more: `Unlock24.gif`, for PDM; `directory_number.gif` (in `/ccmadmin/images/`), for PDM and
+  PRC; `ciscologo.gif` (at CUCM's root, on port 443), for the page shown while Voice Apps is stopped.
 - CUCM gives the icon of Close to one of its Refresh buttons. Do not copy this: use `Refresh24.gif`.
 - Draw the same colors in CSS under each background: the page keeps its look when the image is missing.
 - The star has no word beside it. Without its image nothing is seen after the label, but the field's `aria-required`

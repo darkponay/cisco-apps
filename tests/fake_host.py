@@ -1,4 +1,4 @@
-"""A made-up server for bin/cisco-apps-install: a temporary folder is its root, its systemd is a few lines of Python, and
+"""A made-up server for bin/voice-apps-install: a temporary folder is its root, its systemd is a few lines of Python, and
 its applications' installers do in Python what the real ones do. git is the real one, on repositories of the tests' own."""
 
 from __future__ import annotations
@@ -19,11 +19,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def load():
-    loader = importlib.machinery.SourceFileLoader("cisco_apps_install", str(ROOT / "bin" / "cisco-apps-install"))
+    loader = importlib.machinery.SourceFileLoader("voice_apps_install", str(ROOT / "bin" / "voice-apps-install"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
     sys.modules[loader.name] = module  # dataclasses look their module up there
-    written, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no cisco-apps-installc beside it
+    written, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no voice-apps-installc beside it
     loader.exec_module(module)
     sys.dont_write_bytecode = written
     return module
@@ -39,15 +39,15 @@ def tree(app: str, version: str, *, level: int | None = 7, schema: int = 1, life
     format; snippet: what its Apache files hold ("BROKEN": Apache refuses it)."""
     files = {
         "pyproject.toml": f'[project]\nname = "{app}"\nversion = "{version}"\n',
-        "deploy/install.sh": "#!/usr/bin/env bash\n" + (f"CISCO_APPS_LEVEL={level}\n" if level is not None else ""),
-        f"deploy/cisco-apps/{app}.toml": f'# Written by its installer.\nurl = "/{app[6:]}/about"\nshared_login = true\n',
+        "deploy/install.sh": "#!/usr/bin/env bash\n" + (f"VOICE_APPS_LEVEL={level}\n" if level is not None else ""),
+        f"deploy/voice-apps/{app}.toml": f'# Written by its installer.\nurl = "/{app[6:]}/about"\nshared_login = true\n',
         "life": life, "schema": str(schema), "snippet": f"{snippet} {version}\n",
     }
-    if app == "cisco-apps":
-        del files[f"deploy/cisco-apps/{app}.toml"]
-        files["pyproject.toml"] = '[project]\nname = "cisco-apps"\ndynamic = ["version"]\n'
-        files["src/ciscoapps/__init__.py"] = f'"""Cisco Apps."""\n\n__version__ = "{version}"\n\nLEVEL = 8\n'
-        files["share/products/cisco-pdm.toml"] = 'name = "Cisco PDM"\nurl = "/pdm/about"\n'
+    if app == "voice-apps":
+        del files[f"deploy/voice-apps/{app}.toml"]
+        files["pyproject.toml"] = '[project]\nname = "voice-apps"\ndynamic = ["version"]\n'
+        files["src/voiceapps/__init__.py"] = f'"""Voice Apps."""\n\n__version__ = "{version}"\n\nLEVEL = 8\n'
+        files["share/products/voice-pdm.toml"] = 'name = "PDM"\nurl = "/pdm/about"\n'
     return files
 
 
@@ -87,13 +87,13 @@ class FakeHost(cai.Host):
         self.busy = False
         self.time = 1000.0
         self.lasts = 25  # how long a version that "dies" or "restarts" answers
-        for name in ("etc/apache2/svc.d", "etc/apache2/svc-ssl.d", "etc/apache2/sites-available", "etc/cisco-apps",
-                     "etc/cisco-apps.d", "etc/systemd/system", "opt", "var/backups", "var/lib/cisco-apps-install"):
+        for name in ("etc/apache2/svc.d", "etc/apache2/svc-ssl.d", "etc/apache2/sites-available", "etc/voice-apps",
+                     "etc/voice-apps.d", "etc/systemd/system", "opt", "var/backups", "var/lib/voice-apps-install"):
             (self.root / name).mkdir(parents=True)
-        put(self.root, {"etc/cisco-apps/cisco-apps.toml": 'host = "svc.example.net"\npublisher = ""\n',
-                        "etc/cisco-apps/install.toml": 'owners = ["DarkPonay"]\n',
+        put(self.root, {"etc/voice-apps/voice-apps.toml": 'host = "svc.example.net"\npublisher = ""\n',
+                        "etc/voice-apps/install.toml": 'owners = ["DarkPonay"]\n',
                         "etc/apache2/sites-available/svc.conf": "site\n"})
-        self.install("cisco-apps", "1.2.0")
+        self.install("voice-apps", "1.2.0")
 
     # ----- what the command asks of it -----
 
@@ -115,7 +115,7 @@ class FakeHost(cai.Host):
                 return cai.Done(1 if broken else 0, err="".join(f"Syntax error in {name}\n" for name in broken))
             case "journalctl":
                 return cai.Done(0, b"its last lines\n")
-            case "logger" | "/usr/local/sbin/cisco-apps-update":
+            case "logger" | "/usr/local/sbin/voice-apps-update":
                 return cai.Done(0)
         raise AssertionError(args)
 
@@ -134,7 +134,7 @@ class FakeHost(cai.Host):
             unit.restarts = restarts
             if life == "dies":  # it was seen meanwhile; "restarts": only its number tells
                 return None
-        said = {"ready": life == "runs"} | ({} if app == "cisco-apps" else {"login (cisco-apps)": self.login})
+        said = {"ready": life == "runs"} | ({} if app == "voice-apps" else {"login (voice-apps)": self.login})
         return (200 if life == "runs" else 503), json.dumps(said).encode()
 
     def repository(self, owner, app):
@@ -144,7 +144,7 @@ class FakeHost(cai.Host):
         return None if self.busy else super().lock()
 
     def share(self, path):
-        pass  # no group cisco-apps here
+        pass  # no group voice-apps here
 
     def space(self, name):
         return 1, self.free
@@ -241,8 +241,8 @@ class FakeHost(cai.Host):
     def _place(self, app: str) -> None:
         """What the installer makes from /opt/<app>/src."""
         src, venv = self.path(f"/opt/{app}/src"), self.path(f"/opt/{app}/venv")
-        if app == "cisco-apps":
-            version = cai.constant((src / "src/ciscoapps/__init__.py").read_text(), "__version__")
+        if app == "voice-apps":
+            version = cai.constant((src / "src/voiceapps/__init__.py").read_text(), "__version__")
         else:
             version = cai.read_toml(src / "pyproject.toml")["project"]["version"]
         shutil.rmtree(venv, ignore_errors=True)
@@ -251,8 +251,8 @@ class FakeHost(cai.Host):
         snippet = (src / "snippet").read_text()
         put(self.root, {f"etc/systemd/system/{app}.service": f"unit {version}\n",
                         f"etc/apache2/{SITE}.d/{app}.conf": snippet, f"etc/apache2/{SITE}-ssl.d/{app}-ssl.conf": snippet})
-        if app != "cisco-apps":
-            put(self.path("/etc/cisco-apps.d"), {f"{app}.toml": (src / f"deploy/cisco-apps/{app}.toml").read_text()})
+        if app != "voice-apps":
+            put(self.path("/etc/voice-apps.d"), {f"{app}.toml": (src / f"deploy/voice-apps/{app}.toml").read_text()})
 
     def install(self, app: str, version: str, **kwargs) -> None:
         """An application that is there from the start, and runs."""
@@ -263,10 +263,10 @@ class FakeHost(cai.Host):
     # ----- what the tests look at -----
 
     def state(self) -> dict:
-        return json.loads(self.path("/var/lib/cisco-apps-install/state.json").read_text())
+        return json.loads(self.path("/var/lib/voice-apps-install/state.json").read_text())
 
     def log(self) -> str:
-        return self.path("/var/lib/cisco-apps-install/log").read_text(encoding="utf-8")
+        return self.path("/var/lib/voice-apps-install/log").read_text(encoding="utf-8")
 
     def version(self, app: str) -> str:
         return cai.installed_version(self, app)

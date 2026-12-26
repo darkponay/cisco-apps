@@ -3,18 +3,18 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cisco-apps-client"
+name = "voice-apps-client"
 version = "1.3.0"
-description = "For the applications of a cisco-apps host: its common login, header and menu, and the CUCM settings they share"
+description = "For the applications of a voice-apps host: its common login, header and menu, and the CUCM settings they share"
 requires-python = ">=3.11"
 dependencies = ["httpx>=0.28,<1"]
 
 [project.optional-dependencies]
-# ciscoapps_client.web: every application with pages has them already.
+# voiceapps_client.web: every application with pages has them already.
 web = ["starlette>=1.10,<2", "jinja2>=3.1.6"]
 
 [tool.setuptools]
-packages = ["ciscoapps_client"]
+packages = ["voiceapps_client"]
 
 [tool.setuptools.package-data]
-ciscoapps_client = ["templates/ciscoapps/*.html", "static/*.js", "static/*.css"]
+voiceapps_client = ["templates/voiceapps/*.html", "static/*.js", "static/*.css"]

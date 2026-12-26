@@ -1,0 +1,7 @@
+# PDM in the menu Navigation: its entry while /etc/voice-apps.d/voice-pdm.toml exists (PDM's
+# installer writes that file; a key set there wins over this one).
+name = "Phone Directories Manager"
+url = "/pdm/about"
+order = 10
+notice = "PDM gives Cisco IP phones their line directories and additional directories."
+cucm_password = true

@@ -1,0 +1,7 @@
+# PRC in the menu Navigation: its entry while /etc/voice-apps.d/voice-prc.toml exists (PRC's
+# installer writes that file; a key set there wins over this one).
+name = "Phone Remote Control"
+url = "/prc/about"
+order = 30
+notice = "PRC shows the screen of Cisco IP phones and presses their keys, from the web."
+cucm_password = true

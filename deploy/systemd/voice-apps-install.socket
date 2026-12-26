@@ -1,0 +1,17 @@
+[Unit]
+Description=Voice Apps: requests to install or upgrade an application (Software Upgrades > Install/Upgrade)
+
+# To turn the pages' installations off, on the server: systemctl disable --now voice-apps-install.socket. voice-apps'
+# deploy/install.sh enables this socket the first time only. The command voice-apps-install goes on working.
+[Socket]
+# Not in /run/voice-apps: systemd removes that folder each time voice-apps stops, as it does in its own upgrade.
+ListenStream=/run/voice-apps-install.sock
+# voice-apps alone (and root): not its group, which www-data is in.
+SocketUser=voice-apps
+SocketMode=0600
+# One voice-apps-install@.service for each request; the command itself lets one installation run at a time.
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

@@ -1,6 +1,6 @@
 """The inactivity box, copied from CUCM 15 (“Your Session is about to expire.”), with one deliberate fix: “Continue”
-really extends the session. The server stays the authority (web/views.py): GET /cisco-apps/session tells the time left
-without refreshing it, POST /cisco-apps/session/keepalive refreshes it (Origin, CSRF token), the 8 hours are never
+really extends the session. The server stays the authority (web/views.py): GET /voice-apps/session tells the time left
+without refreshing it, POST /voice-apps/session/keepalive refreshes it (Origin, CSRF token), the 8 hours are never
 extended."""
 
 import hashlib
@@ -12,14 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from ciscoapps.web.sessions import IDLE_SECONDS, MAX_AGE_SECONDS, SessionStore
-from ciscoapps.web.views import COOKIE, WARNING_SECONDS, csp_path
 from tests.fakes import BASE, ORIGIN, PUBLISHER, SITE
+from voiceapps.web.sessions import IDLE_SECONDS, MAX_AGE_SECONDS, SessionStore
+from voiceapps.web.views import COOKIE, WARNING_SECONDS, csp_path
 
 ROOT = Path(__file__).resolve().parents[1]
-IDLE_JS = ROOT / "client" / "ciscoapps_client" / "static" / "idle.js"  # the one of every application
-LOGIN = SITE + "/?app=cisco-apps"
-ASK, KEEP = "/cisco-apps/session", "/cisco-apps/session/keepalive"
+IDLE_JS = ROOT / "client" / "voiceapps_client" / "static" / "idle.js"  # the one of every application
+LOGIN = SITE + "/?app=voice-apps"
+ASK, KEEP = "/voice-apps/session", "/voice-apps/session/keepalive"
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def test_asking_the_time_left_does_not_extend_the_session(clocked):
     response = browser.get(ASK)
     assert response.json() == {"idle_left": IDLE_SECONDS - 600, "max_left": MAX_AGE_SECONDS - 600}
     assert response.headers["cache-control"] == "no-store"
-    assert browser.get("/cisco-apps/admins").status_code == 200  # a page is activity
+    assert browser.get("/voice-apps/admins").status_code == 200  # a page is activity
     now[0] += IDLE_SECONDS - 1  # however often it is asked, the session still ends on time
     for _ in range(3):
         assert browser.get(ASK).json()["idle_left"] == 1
@@ -67,7 +67,7 @@ def test_asking_the_time_left_does_not_extend_the_session(clocked):
 
 def test_the_time_left_is_refused_to_other_sites_and_over_http(clocked):
     assert clocked.browser.get(ASK, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
-    assert clocked.browser.get(ASK, headers={"X-Cisco-Apps-Https": ""}).status_code == 403
+    assert clocked.browser.get(ASK, headers={"X-Voice-Apps-Https": ""}).status_code == 403
     assert clocked.browser.get(ASK, headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200
 
 
@@ -102,7 +102,7 @@ def test_continue_needs_the_csrf_token_and_this_sites_origin(clocked):
 
 
 def test_the_box_is_on_the_pages_of_a_session_only(clocked):
-    page = clocked.browser.get("/cisco-apps/admins").text
+    page = clocked.browser.get("/voice-apps/admins").text
     text = html.unescape(page)
     assert text.count('class="timeoutWarningDialog"') == 1 and 'role="alertdialog"' in text
     assert "Your Session is about to expire." in text and 'id="logoutForm"' in page  # “Sign Out” is the header's Logout
@@ -120,17 +120,17 @@ def test_the_box_is_on_the_pages_of_a_session_only(clocked):
 def test_the_csp_allows_exactly_the_scripts_and_their_addresses(clocked):
     """The box's, and the page kit's, which reads “Installation Status” again."""
     expected = (f"default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self' https://{PUBLISHER}:8443; "
-                f"frame-ancestors 'none'; base-uri 'none'; script-src {BASE}/idle.js {BASE}/ciscoapps.js; "
+                f"frame-ancestors 'none'; base-uri 'none'; script-src {BASE}/idle.js {BASE}/voiceapps.js; "
                 f"connect-src {BASE}/session {BASE}/session/keepalive {BASE}/software/status")
-    for path in ("/cisco-apps/admins", "/", ASK):
+    for path in ("/voice-apps/admins", "/", ASK):
         assert clocked.browser.get(path).headers["content-security-policy"] == expected, path
     assert csp_path("/a;b,c d'e") == "/a%3Bb%2Cc%20d%27e"  # browsers compare CSP paths percent-decoded
 
 
 def test_a_new_version_of_the_script_is_fetched_at_once(clocked):
     digest = hashlib.sha256(IDLE_JS.read_bytes()).hexdigest()[:12]
-    assert re.search(rf'<script src="{BASE}/idle\.js\?v={digest}"', clocked.browser.get("/cisco-apps/admins").text)
-    assert clocked.browser.get("/cisco-apps/idle.js").content == IDLE_JS.read_bytes()
+    assert re.search(rf'<script src="{BASE}/idle\.js\?v={digest}"', clocked.browser.get("/voice-apps/admins").text)
+    assert clocked.browser.get("/voice-apps/idle.js").content == IDLE_JS.read_bytes()
     script = IDLE_JS.read_text(encoding="utf-8")
     for forbidden in ("eval(", "new Function", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
         assert forbidden not in script, forbidden
@@ -149,11 +149,11 @@ def test_the_noscript_refresh_never_counts_as_activity(clocked):
     """With scripts off, the idle page loads the login page at its end: a session still alive (used in another tab) gets a
     waiting page, and is not refreshed."""
     clocked.now[0] += 600
-    page = clocked.browser.get("/?app=cisco-apps&expired=1")
+    page = clocked.browser.get("/?app=voice-apps&expired=1")
     assert page.status_code == 200 and 'http-equiv="refresh"' in page.text
     assert clocked.session.seen == clocked.now[0] - 600
     clocked.now[0] += IDLE_SECONDS
-    assert "Your session has expired" in clocked.browser.get("/?app=cisco-apps&expired=1").text
+    assert "Your session has expired" in clocked.browser.get("/?app=voice-apps&expired=1").text
 
 
 def test_a_page_of_an_earlier_session_neither_extends_nor_ends_the_new_one(clocked):
@@ -163,5 +163,5 @@ def test_a_page_of_an_earlier_session_neither_extends_nor_ends_the_new_one(clock
     seen = clocked.session.seen
     clocked.now[0] += 600
     assert keepalive(clocked, old).status_code == 403 and clocked.session.seen == seen
-    assert clocked.browser.post("/cisco-apps/logout", data={"csrf": old}, headers=ORIGIN).status_code == 403
+    assert clocked.browser.post("/voice-apps/logout", data={"csrf": old}, headers=ORIGIN).status_code == 403
     assert len(clocked.state.sessions._sessions) == 1
