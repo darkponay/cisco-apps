@@ -1,4 +1,4 @@
-# Cisco STM on the host's root page: its entry while /etc/cisco-apps.d/cisco-stm.toml exists (Cisco STM's
+# Cisco STM in the menu Navigation: its entry while /etc/cisco-apps.d/cisco-stm.toml exists (Cisco STM's
 # installer writes that file; a key set there wins over this one).
 name = "Cisco SIP Trunk Manager"
 url = "/stm/about"

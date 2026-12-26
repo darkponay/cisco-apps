@@ -45,9 +45,11 @@ REFUSED = ("CUCM refuses the account {user} or its password (HTTP 401). Check th
            "{failures} refusals in 30 minutes, Cisco Apps no longer tries this account for 30 minutes, so that CUCM "
            "does not lock it.")
 NO_AXL_ROLE = ("CUCM accepts the account {user} and its password, but refuses AXL (HTTP 403): give the account the "
-               "roles “Standard AXL API Users” and “Standard AXL Read Only API Access” (see the README).")
+               "roles “Standard AXL API Users” and “Standard AXL Read Only API Access” (see the documentation, “CUCM "
+               "setup”).")
 NO_SQL_ROLE = ("CUCM accepts the account {user}, but refuses its reading of the groups ({reason}): give it "
-               "“Standard AXL API Access” instead of “Standard AXL Read Only API Access” (see the README).")
+               "“Standard AXL API Access” instead of “Standard AXL Read Only API Access” (see the documentation, “CUCM "
+               "setup”).")
 UNTRUSTED = ("The certificate presented by {host} is not recognized ({reason}): paste CUCM's certificate (or the "
              "one of the authority that signed it) into “CUCM Certificate”, or use “Use the Certificate Presented "
              "by CUCM” after comparing its fingerprint.")

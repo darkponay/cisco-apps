@@ -25,10 +25,13 @@ not tell who is an administrator.</p>
 logs you out of all of them.</p>
 
 <h3>Failed logins</h3>
-<p>CUCM locks an account after 5 failures in 30 minutes. So that this server alone can never lock it, after
-{{ user_failures }} refused passwords for an account ({{ api_user_failures }} for the AXL account) or {{ ip_failures }} from
-one client address, it stops trying until 30 minutes have passed without a failure. The count is the same for all the
-applications that share this login. If CUCM requires a password change, make it first in Cisco Unified CM Administration.</p>
+<p>After {{ user_failures }} refused passwords for an account ({{ api_user_failures }} for the AXL account) or
+{{ ip_failures }} from one client address, this server sends nothing more to CUCM until 30 minutes have passed without a
+failure. The count is the same for all the applications that share this login.</p>
+<p>This is to keep CUCM from locking the account. With the "Default Credential Policy", CUCM locks it after 5 failures in 30
+minutes: this login page alone cannot do it. With the "Enhanced Security Credential Policy", 3 failures in 15 minutes lock
+it, until an administrator of CUCM unlocks it.</p>
+<p>If CUCM requires a password change, make it first in Cisco Unified CM Administration.</p>
 
 <h3>Sessions</h3>
 <ul>
@@ -43,7 +46,8 @@ applications that share this login. If CUCM requires a password change, make it 
 
 <h3>When nobody can log in</h3>
 <p>For example after the password of the AXL account changed in CUCM: on the server, run
-<code>sudo -u cisco-apps cisco-apps setup-code</code>. It gives a one-time code, and the address of the setup to type it in.</p>
+<code>sudo -u cisco-apps cisco-apps setup-code</code>. It gives a one-time code, and the address of the setup to type it in.
+For the other cases, see <a href="{{ help_url }}/troubleshooting">Troubleshooting</a>.</p>
 
 <h3>Related Topics</h3>
 <ul>

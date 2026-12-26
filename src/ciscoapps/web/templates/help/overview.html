@@ -9,16 +9,29 @@
     <a href="{{ help_url }}/access">Administrator Access</a>);</li>
   <li>the <b>time zone</b> of the times shown (see <a href="{{ help_url }}/general">General Settings</a>).</li>
 </ul>
+
+<h3>How it works</h3>
 <p>These settings are set here once. An application installed later (see <a href="{{ help_url }}/software">Install/Upgrade</a>)
 uses them at once, without a setup of its own; a change
 saved here is in service within 30 seconds in every application, without a new login. What belongs to one application
 only is set in that application's own pages.</p>
+<p>CUCM decides who may log in, and checks each password. When Cisco Apps is stopped, nobody can open the pages, but the
+applications go on with their work.</p>
+
+<h3>To begin</h3>
+<p>The setup wizard has already set the connection to CUCM and the administrators. What is left:</p>
+<ol>
+  <li>In <a href="{{ help_url }}/administrators">System > Administrators</a>, check who may log in.</li>
+  <li>In <a href="{{ help_url }}/general">System > General Settings</a>, set the time zone if it is not the server's.</li>
+  <li>In <a href="{{ help_url }}/software">Software Upgrades > Install/Upgrade</a>, install the applications you want, one after
+    the other. Each one is then in the Navigation menu, with its own settings and its own help.</li>
+</ol>
 
 <h3>How the pages work</h3>
 <p>The pages copy the look of Cisco Unified CM Administration:</p>
 <ul>
-  <li>The <b>header</b> shows the user logged in, About and Logout, and the Navigation menu, which leads to the other
-    applications and to Cisco Unified CM Administration.</li>
+  <li>The <b>header</b> shows the user logged in, About and Logout, the Navigation menu (this server's applications, and
+    Cisco Unified CM Administration) and Skip to Content.</li>
   <li>The <b>menu bar</b>: System, Software Upgrades and Help.</li>
   <li>The <b>title bar</b> holds the page's title and its Related Links; the <b>toolbar</b> below it holds the page's
     actions, repeated at the bottom of the page.</li>
@@ -29,4 +42,6 @@ only is set in that application's own pages.</p>
 <ul>
   <li><a href="{{ help_url }}/login">Login and Sessions</a></li>
   <li><a href="{{ help_url }}/applications">Installed Applications</a></li>
+  <li><a href="{{ help_url }}/about">About Page</a></li>
+  <li><a href="{{ help_url }}/troubleshooting">Troubleshooting</a></li>
 </ul>

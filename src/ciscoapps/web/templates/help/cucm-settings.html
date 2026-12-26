@@ -21,7 +21,8 @@ password, and the certificate to trust. They are set once, here, for all the app
   <dd>The publisher's name (FQDN), as written in its Tomcat certificate, or its IP address, without https://, port or
     path.</dd>
   <dt>AXL Account (required)</dt>
-  <dd>The CUCM application user of this server's applications. The README, "CUCM setup", lists the roles it needs.</dd>
+  <dd>The CUCM application user of this server's applications. The documentation, "CUCM setup" (docs/setup.md in
+    the repository of Cisco Apps), lists the roles it needs.</dd>
   <dt>AXL Account Password</dt>
   <dd>That account's password. Leave the field empty to keep the saved one; a new password is tested in CUCM before it is
     saved, and it is never shown again. For another publisher or account, type it again. Only the applications that need the
@@ -49,9 +50,9 @@ password, and the certificate to trust. They are set once, here, for all the app
 </dl>
 
 <h3>When CUCM refuses the password</h3>
-<p>If the AXL account is locked or its password changed in CUCM, the reads of CUCM pause, every page here says when they will
-try again, and one try is made every 35 minutes, longer than CUCM's lockout. After a password change, save the new password
-here.</p>
+<p>If the AXL account is locked or its password changed in CUCM, the reads of CUCM pause, and every page here says when they
+will try again: one try is made every 35 minutes, so as not to lock the account. After a password change, save the new
+password here. If the account is locked, unlock it in CUCM.</p>
 
 <h3>Related Topics</h3>
 <ul>

@@ -2,8 +2,8 @@
 
 /run/cisco-apps.d/<application>/apps.sock answers this application's system user only: the kernel says who connects
 (may_connect), so no password is needed between them. Its folder (cisco-apps-update makes it) is not enough: Apache's user
-is in the application's group too. JSON over HTTP; the applications use it through the library kept in client/ (README.md,
-"For applications").
+is in the application's group too. JSON over HTTP; the applications use it through the library kept in client/
+(docs/developers/contract.md, "The private socket").
 
     POST /session          {"cookie", "refresh"}: whose session is this cookie?
                            200 {"user", "kind", "name", "csrf", "idle_left", "max_left", "previous_login", "timezone",

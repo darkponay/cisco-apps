@@ -311,8 +311,8 @@ legend { padding: 0 2px; font-weight: bold; }
 .ci-about { background-image: url("cucm/About24.gif"); }
 .ci-next { background-image: url("cucm/Next24.gif"); }
 .ci-cancel { background-image: url("cucm/Stop24.gif"); }
-/* Toolbar actions CUCM's theme has no icon of their own for: its own images reused (Test Connection:
-   its information icon), Refresh drawn in the header's blue. */
+/* Toolbar actions without an image of their own among the ones cisco-apps takes from CUCM: Test Connection is the
+   information icon, Refresh is drawn in the header's blue. */
 .ci-test { background-image: url("cucm/Information24.gif"); }
 .ci-refresh {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M18.5 12a6.5 6.5 0 1 1-1.9-4.6' fill='none' stroke='%232f6681' stroke-width='2.4'/%3E%3Cpath d='M19.5 3.5v6.5H13z' fill='%232f6681'/%3E%3C/svg%3E");

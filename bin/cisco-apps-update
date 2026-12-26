@@ -8,7 +8,8 @@
     cisco-apps-update --check       check the product files and the images, say what the page would
                                     list; fetches and writes nothing (any user may run it)
     cisco-apps-update --require 3   for an application's installer: exit 0 if this cisco-apps gives
-                                    level 3 or later (README.md, "For applications"), else exit 1
+                                    level 3 or later (docs/developers/contract.md, "Levels"), else
+                                    exit 1
     cisco-apps-update --site        print the name of the host's Apache sites (svc for svc.example.net):
                                     an application's snippets go in /etc/apache2/<site>.d/ and <site>-ssl.d/
     cisco-apps-update --host        print the host's name (svc.example.net)
@@ -22,9 +23,10 @@ host's two sites, Python), the settings file (/etc/cisco-apps/cisco-apps.toml: t
 CUCM publisher), CUCM's images, and the service cisco-apps (the login page, https://<host>/, and the
 CUCM settings all the applications share). Each application (optional, independent of the others) is
 installed after it: its installer checks it with --require, puts its Apache snippets in the folders
---site names, writes one product file, /etc/cisco-apps.d/<application>.toml (README.md, "Product
-files"), then runs this command; an uninstall removes the file and runs it again. A product file that
-cannot be used is left out with a warning: one application's mistake never takes the others away.
+--site names, writes one product file, /etc/cisco-apps.d/<application>.toml
+(docs/developers/contract.md, "The product file"), then runs this command; an uninstall removes the
+file and runs it again. A product file that cannot be used is left out with a warning: one
+application's mistake never takes the others away.
 
 The private sockets: an application that uses the shared login (shared_login in its product file) asks
 cisco-apps' service on a Unix socket of its own, /run/cisco-apps.d/<application>/apps.sock, in a folder

@@ -58,7 +58,8 @@ class AuthGuard:
     cannot lock the account by itself, and it recovers on its own when the lock
     ends (e.g. after someone mistyped the account's password elsewhere: the
     account may also be an admin's login). A changed password is another matter:
-    the secret is read at startup, so it needs the secret updated and a restart."""
+    it is refused until the new one is saved (System > CUCM Settings), which
+    makes a new client at once, with a guard of its own."""
 
     def __init__(self, retry_seconds: float = AUTH_RETRY_SECONDS, clock: Callable[[], float] = time.monotonic) -> None:
         self.refused: str | None = None
@@ -211,7 +212,8 @@ async def post(client: httpx.AsyncClient, url: str, action: str, body: bytes) ->
     if status == 401:
         raise CucmAuthError("HTTP 401: CUCM refused the API user (wrong password or unknown user)")
     if status == 403:
-        raise CucmForbidden("HTTP 403: CUCM accepted the API user but it lacks a role (see README, CUCM setup)")
+        raise CucmForbidden("HTTP 403: CUCM accepted the API user but it lacks a role (see the documentation, “CUCM "
+                            "setup”)")
     if status == 404:
         raise CucmSessionExpired("HTTP 404 from CUCM")
     if status == 503:

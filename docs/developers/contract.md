@@ -1,0 +1,843 @@
+# What Cisco Apps expects of an application
+
+The exact rules, for the developer of an application that Cisco Apps installs. This document is a reference: look up a
+rule, a name, a limit or a message in it.
+
+- To write an application step by step, read the [guide](README.md). A complete small one is in [example](example/).
+- To make its pages, read [pages.md](pages.md).
+
+In the examples, your application is `cisco-xyz`, its address is `/xyz/`, and the server is `svc.example.net`. `<site>`
+is the first part of the server's name: `svc`. `<name>` is your application's full name, as its product file gives it.
+
+`cisco-apps-install` is the command that installs the applications. The page **Software Upgrades > Install/Upgrade**
+uses the same command: **Next** shows what a link gives, **Install** installs it.
+
+The tables say how each rule is checked:
+
+| Checked | Meaning |
+|---|---|
+| before | `cisco-apps-install` reads your repository and refuses it. Nothing of the repository is run, nothing is changed |
+| after | It is looked at once your installer has ended. The installation is undone, or a line is shown under its result |
+| no | A convention: nothing checks it. The table says what goes wrong |
+
+## In one page
+
+1. The repository is public on GitHub, `https://github.com/<owner>/cisco-xyz`. The server allows its owner.
+2. `pyproject.toml` holds `name = "cisco-xyz"` and `version = "1.2.3"`.
+3. The tag `v1.2.3` is on the commit whose version is 1.2.3.
+4. `deploy/install.sh` holds the line `CISCO_APPS_LEVEL=7`. It asks nothing. It ends with 0 only when all is done, else
+   with a line `error: ` and one sentence.
+5. It leaves the code in `/opt/cisco-xyz/src` (a new folder), the Python environment in `/opt/cisco-xyz/venv`, the
+   service, two Apache files and the product file, each with its exact name.
+6. The service `cisco-xyz.service` runs as the system user `cisco-xyz`. It is enabled, and restarted by each
+   installation. It answers `GET /health` on `/run/cisco-xyz/http.sock`, whatever the state of CUCM and of Cisco Apps.
+7. The product file `/etc/cisco-apps.d/cisco-xyz.toml` holds `name`, `url` and `shared_login = true`.
+8. The two Apache files remove the marker header from the browsers' requests. The HTTPS one also sets it, lets the
+   login's cookie through, and proxies to `http://cisco-xyz/ui/`.
+9. Each page asks Cisco Apps whose session it is, through the library `ciscoapps_client`, at each request.
+10. The database is a SQLite file that `cisco-xyz` can read. A version that changes the tables raises
+    `PRAGMA user_version`.
+
+Cisco Apps itself does not change: it does not need to know your application.
+
+## The repository and its link
+
+| Rule | Checked | When it is not kept |
+|---|---|---|
+| It is on github.com, and public | before | `GitHub has no public repository at this address.` |
+| Its name is `cisco-` and 2 to 20 small letters or digits. No second hyphen | before | `This repository is not an application of this server: its name must be cisco-...` |
+| Its owner is in `owners` of `/etc/cisco-apps/install.toml`, on the server | before | `This server does not install software from <owner>. The owners it allows are in /etc/cisco-apps/install.toml, on the server.` |
+| A release is a tag `v` and three numbers of 1 to 4 digits: `v1.2.3` | before, for the link of a release | `<tag> is not a release of an application: their names are of the form v1.2.3.` From the repository's link, another tag is ignored without a message |
+| The tag and the version agree | before | `The release v1.2.3 holds version 1.2.2: its files were not changed for it.` |
+| The version is not older than the one installed | before | `<name> 1.3.0 is installed: an older version, 1.2.3, is not installed over it.` The same version is accepted: a repair |
+| All the files can be fetched in 18 seconds | before, on the page | `GitHub did not answer in time. Try again later.` The command line waits 300 seconds |
+| No symbolic link leads out of the repository | before your installer runs; **Next** does not see it | `Failed: unexpected error: ... Nothing was changed.` |
+| No git submodule | no | Its folder is empty on the server, without a message |
+| No Git LFS | no | The files installed are LFS's small pointers, not the contents |
+| `deploy/install.sh` has LF line ends | no | bash stops on it. All the present repositories hold `* text=auto eol=lf` in `.gitattributes` |
+
+How the version is chosen:
+
+- Only the tags count. A "Release" object of GitHub is neither needed nor read.
+- The repository's link gives the tag with the highest number: `v0.10.0` comes after `v0.9.0`.
+- Without any tag of this form, it gives the default branch, whatever its name.
+- As soon as there is one such tag, no link leads to a branch any more. To publish is then to push a tag.
+- What is installed is the commit that was shown. If it changed meanwhile, nothing is installed:
+  `This version changed on GitHub since it was shown.`
+
+Only the files are taken, without the history. Those marked `export-ignore` in `.gitattributes` are left out.
+
+Before the installation, three files are read: `pyproject.toml`, `deploy/install.sh`, and, when it is there,
+`deploy/cisco-apps/cisco-xyz.toml`. Of the last one, only `name` is read, to show it on the page. Without it, the page
+shows `cisco-xyz`. A mistake in any other file is only seen once your installer runs.
+
+To try a version before it is published, on a test server, as root: `cisco-apps-install --folder /root/cisco-xyz`. It
+needs no owner, no tag and no GitHub. It copies the folder without `.git`, `.venv`, `__pycache__` and `.pytest_cache`.
+Everything else comes with it, a `config.toml` or a database of your own too.
+
+Which links the page accepts: [Which links](../reference.md#which-links).
+
+## pyproject.toml
+
+| Rule | Checked | When it is not kept |
+|---|---|---|
+| The file is at the root, and is valid TOML | before | `This repository is not an application of this server: its pyproject.toml is missing, or names none.` |
+| `[project] name` has the form `cisco-xyz` | before | The same message |
+| `name` is the repository's name | before | `This repository is not an application of this server: cisco-xyz holds cisco-abc.` |
+| `[project] version` is three numbers of 1 to 4 digits, written there. Never `dynamic` | before | `This repository is not an application of this server: it gives no version of the form 1.2.3.` |
+| No number of the version begins with a zero: `1.2.3`, not `1.02.3` | no | pip writes the version in its own way: the version installed is no longer the one expected |
+| The package installs under this name in `/opt/cisco-xyz/venv` | no | The page always says `It is not on this server yet.`, and **Installed Applications** shows no version |
+| `dependencies` does not name `cisco-apps-client`, the library's package | no | It is on no package index: pip does not find it, or takes a stranger's package of this name |
+
+Nothing else of the file is read. Python on the server is 3.11 or later.
+
+## deploy/install.sh
+
+### What is read in it
+
+| Rule | Checked | When it is not kept |
+|---|---|---|
+| The file is there. Its mode does not matter | before | `This repository is not an application of this server: it has no deploy/install.sh.` |
+| It holds the line `CISCO_APPS_LEVEL=7`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
+| The level is 6 or more: 6 is the first one with the shared login | before | `<name> 1.2.3 does not use this server's login: a newer version is needed.` |
+| The level is the server's or less | before | `<name> 1.2.3 needs cisco-apps level 8: upgrade Cisco Apps first.` |
+
+The first such line counts. What each level gives: [Levels](#levels).
+
+### How it is run
+
+| | |
+|---|---|
+| Command | `/bin/bash <a folder>/deploy/install.sh`, without an argument |
+| System user | root |
+| Current folder | `/` |
+| The folder | Root's alone, and deleted at the end: nothing may go on using it. There is no `.git` in it |
+| Input | Empty: a question gets no answer, and there is no terminal |
+| Environment | `PATH`, `HOME=/root`, `LANG=C.UTF-8`, and `http_proxy`, `https_proxy`, `no_proxy` when the process that starts it has them. Nothing else |
+| umask | 022 |
+| Time | 2 hours at most. Then it is stopped, with all it started: `the installer had not ended after 2 hours: it was stopped` |
+| From the pages | In the systemd unit `cisco-apps-install@.service`: with a lower priority than the services (`Nice=10`), a `/tmp` of its own, and no proxy |
+| Network | Its own affair. pip takes your dependencies from PyPI: Cisco Apps has no package index and no cache |
+
+Before it runs, Cisco Apps has copied the version in service (see [Backups](#backups-and-the-way-back)). It has also
+removed a Python environment without `bin/pip`, and moved a `.git` out of `/opt/cisco-xyz/src`.
+
+### What it may use
+
+| Command | What it does |
+|---|---|
+| `cisco-apps-update --require 7` | Ends with 0 when Cisco Apps gives this level. Else with 1 and `error: this cisco-apps gives level 6, level 7 is needed: update cisco-apps` |
+| `cisco-apps-update --site` | Prints `<site>`, the name of Apache's two sites. Never work it out yourself |
+| `cisco-apps-update --host` | Prints the server's name: `svc.example.net` |
+| `cisco-apps-update` | Makes the private socket's folder, fetches CUCM's missing images. Run it after writing the product file |
+| `cisco-apps-update --check` | Reads the product files and says what is wrong in them; writes nothing |
+| `runuser -u cisco-apps -- /opt/cisco-apps/venv/bin/cisco-apps settings --ready` | Ends with 0 when CUCM is set up and answers Cisco Apps. For an application that needs CUCM for its own work |
+
+The full path of the first five is `/usr/local/sbin/cisco-apps-update`.
+
+### What it must do
+
+| Rule | Checked | When it is not kept |
+|---|---|---|
+| Make every check before the first change | no | A change made before a failed check stays, and the page says `Nothing was changed.` |
+| Replace `/opt/cisco-xyz/src` by a new folder: copy beside, then rename. This is the first change that matters | no | With a copy over the old folder (or `git pull`), a failure is not undone, and the page says `Nothing was changed.` |
+| Install the library, then your package, in `/opt/cisco-xyz/venv` | after a failure: the version is compared | The new version does not count as running: it is undone |
+| Run `systemctl enable cisco-xyz` | no | All is well until the server restarts. Then your application is gone |
+| Run `systemctl restart cisco-xyz` | no, when your installer ends with 0 | The old process goes on, and the page says `Complete` |
+| Write `/etc/cisco-xyz/config.toml` only when it is not there | no | The administrator's changes are lost |
+| Leave Apache with files it accepts | after | They are taken back: see [Apache](#apache) |
+| Write the product file, mode 0644 | no | See [The product file](#the-product-file) |
+| Work again on the same version (a repair), and after a try that left the system user, some files, the database | no | The next installation fails |
+| Install no Debian package, enable no Apache module or site, change no file of the two sites | no | The other applications share them. Ask for a [new level](#changing-cisco-apps-for-an-application) |
+
+### How its output is read
+
+The log keeps all of it, without colors, up to 1 MB. The page shows the end, 64 KB. Some lines have a meaning:
+
+| Line | Meaning |
+|---|---|
+| It begins with `error: ` | The reason of the failure. The last such line counts, wherever it is. Without one: `the installer stopped (exit status 1)` |
+| It ends with `kept as it is` or `not accepted` | It is also shown under the result: 20 lines at most, 300 characters each |
+| Any other, `WARNING: ...` too | In the log only |
+
+The exit status is 0 only when all is done.
+
+### What Cisco Apps does after it
+
+1. It watches the service (see [The service](#the-service)).
+2. It runs `apache2ctl configtest`. When Apache accepts its files, it reloads Apache, whether they changed or not.
+   When Apache refuses them, it puts your two files back as they were, or removes them.
+3. It asks `/health` whether the shared login answers your application, for 60 seconds at most.
+4. It opens `https://svc.example.net` and your `url`. Any answer below HTTP 500 is good.
+
+A failure in 3 or 4 is only a line under the result:
+
+- `The shared login does not answer <name>: nobody can log in to it yet (on the server: systemctl status cisco-apps).`
+- `<name> does not answer at https://svc.example.net/xyz/about (HTTP 503): see Apache's error log on the server.`
+
+### How an installation ends
+
+| Case | What the page says |
+|---|---|
+| All is well | `Complete: <name> 1.2.3 is installed and running.` |
+| It stopped before it replaced `src` | `Failed: <reason>. Nothing was changed.` |
+| The new version runs, but your installer or Apache failed | `Failed: <reason>. <name> 1.2.3 runs: it is not undone. Install it again.` |
+| The new version does not run, at an upgrade | `Failed: <reason>. <name> 1.2.2 was put back and is running.` |
+| The new version does not run, at a first installation | `Failed: <reason>. <name> was removed again. Its settings and its data are kept.` If something could not be removed: `<name> does not run, and not all of it could be removed (the log says what).` |
+| The previous version does not run either | `Failed: <reason>. <name> 1.2.2 could not be put back: <name> does not run. Its copy is in /var/backups/cisco-apps/cisco-xyz.` Without a copy: `There was no copy of it.` |
+| The previous version runs, but a file or the database could not be put back | `Failed: <reason>. <name> runs, but not all of version 1.2.2 could be put back (the log says what). Install it again.` |
+
+The reason is your installer's `error: ` line, or one of these:
+
+- `<name> 1.2.3 does not stay in service`: your installer ended with 0, but the service does not stay up. The log has
+  the last 30 lines of its journal;
+- `Apache refuses its configuration (the log says why)`;
+- `Apache does not start: no application can be reached (on the server: systemctl status apache2)`.
+
+After a failure of your installer, the new version counts as running only when the service was restarted, and when the
+Python environment holds the new version.
+
+## The names
+
+They all come from the application's name. The code of Cisco Apps uses them as they are: another name is not found, not
+saved, not put back.
+
+| What | Name | May it change? |
+|---|---|---|
+| Repository, `name` of `pyproject.toml`, Python distribution | `cisco-xyz` | no |
+| System user | `cisco-xyz`. Its main group may have another name | no |
+| Service | `/etc/systemd/system/cisco-xyz.service` | no |
+| Code | `/opt/cisco-xyz/src` | no |
+| Python environment | `/opt/cisco-xyz/venv` | no |
+| Settings file | `/etc/cisco-xyz/config.toml` | no |
+| Product file | `/etc/cisco-apps.d/cisco-xyz.toml` | no |
+| Apache's file, port 80 | `/etc/apache2/<site>.d/cisco-xyz.conf` | no |
+| Apache's file, port 443 | `/etc/apache2/<site>-ssl.d/cisco-xyz-ssl.conf` | no |
+| Private socket to Cisco Apps | `/run/cisco-apps.d/cisco-xyz/apps.sock` | no: Cisco Apps makes it |
+| Backup | `/var/backups/cisco-apps/cisco-xyz/` | no: Cisco Apps makes it |
+| Apache's socket | `/run/cisco-xyz/http.sock` | with `[web] listen_socket` of `config.toml` |
+| Database | `/var/lib/cisco-xyz/cisco-xyz.db` | with `[database] path` of `config.toml` |
+| Marker header | `X-Cisco-Xyz-Https` | yes, but it keeps the form `X-...-Https` |
+| Python module, command, `/usr/local/bin/cisco-xyz` | `ciscoxyz`, `cisco-xyz` in the present applications | yes |
+
+`cisco-apps` is the name of Cisco Apps itself: no application may take it.
+
+### The address
+
+The address under the server's name, `/xyz/`, is free. It is written in four places, and nothing compares them:
+
+1. `url` of the product file;
+2. the Apache file of port 80;
+3. the Apache file of port 443;
+4. the address given to `set_up_common` (in the present applications: `[web] admin_base_url` of `config.toml`).
+
+When the server's name differs in the fourth one, every form is refused: `Form refused (wrong origin).` When the path
+differs, the links, the style sheet and the inactivity box do not work.
+
+**Nothing checks that two applications have not the same address.** These are taken:
+
+| Address | Application |
+|---|---|
+| `/` and `/cisco-apps/` | Cisco Apps |
+| `/pdm/` | Cisco PDM |
+| `/umb/` | Cisco UMB |
+| `/prc/` | Cisco PRC |
+| `/clm/` | Cisco CLM |
+| `/stm/` | Cisco STM |
+
+The present installers write the server's names in their example files: `svc.example.net`, then the word `svc`,
+everywhere in the file. If yours does the same, no address, folder or header of your Apache files may hold the word
+`svc`.
+
+### The ports
+
+An application needs no TCP port: it listens on its Unix socket. These are taken on the server:
+
+| Port | By |
+|---|---|
+| TCP 80, 443 | Apache |
+| TCP and UDP 5060, TCP 5061 | Cisco STM: the telephone providers (default) |
+| TCP 5071 to 5090 (or UDP, as set on its page) | Cisco STM: CUCM (default) |
+| UDP 10000 to 10999 | Cisco STM: the sound of the calls (default) |
+| TCP 8085, 8086, 8087 | Cisco PDM, Cisco UMB, Cisco PRC: only when their `listen_socket` is empty |
+| TCP 8088 | Cisco CLM and Cisco STM: only when their `listen_socket` is empty |
+
+## The product file
+
+`/etc/cisco-apps.d/cisco-xyz.toml` puts your application in the **Navigation** menu, on the login page and on
+**Installed Applications**. Your installer writes it. Root owns it, with mode 0644: Cisco Apps' service must read it.
+Without it, your application is in no menu, and nobody can log in to it.
+
+```toml
+name = "Cisco Xyz Manager"
+url = "/xyz/about"
+order = 60
+notice = "Cisco XYZ does this, in one sentence."
+shared_login = true
+```
+
+| Key | Type | Default | Limits | What it does |
+|---|---|---|---|---|
+| `name` | string | required | 1 to 100 characters, one line | The full name, everywhere it is shown |
+| `url` | string | required | `/`, then up to 300 characters among `A-Z a-z 0-9 . _ ~ % / + : @ = & ? # -`. Not `//` | The page that the menu and the login open: your About page |
+| `order` | whole number | 100 | 0 to 9999 | The place in the menu; then by name. The present applications have 10, 20, 30, 40 and 50 |
+| `notice` | string | empty | 2000 characters, one line | What it is, in one short sentence: shown on the login page. Your About page says the same |
+| `shared_login` | true or false | false | | It uses the shared login. **Without it, no private socket is made and nobody can log in**: the login page says `<name> has its own login page: click Go.` |
+| `cucm_password` | true or false | false | | It may read CUCM's account and password |
+| `cucm_certificate` | true or false | false | | It may give CUCM's new certificate |
+
+### The rights
+
+`cucm_password` and `cucm_certificate` are what your own product file says. Cisco Apps keeps no list of the applications
+that may have them. Take only what you need:
+
+- `cucm_password`: your application works with CUCM itself, by AXL for example. All the applications share this account.
+  When CUCM refuses the password, do not send it again and again: CUCM would lock the account for every application.
+  CUCM's "Default Credential Policy" locks it after 5 wrong passwords in 30 minutes, for 30 minutes. Its "Enhanced
+  Security Credential Policy" locks it after 3 in 15 minutes, until an administrator unlocks it. Cisco PDM and Cisco PRC
+  try again after 35 minutes.
+- `cucm_certificate`: your application renews CUCM's certificate. Only Cisco CLM does.
+
+There is no limit of the administrators: each one may use every application.
+
+### The presets
+
+Cisco Apps holds a preset for each of the five present applications, in `share/products/`: a file with the same keys.
+Their product files need only `shared_login = true`. A key they set wins over the preset's. A preset alone lists
+nothing.
+
+A new application needs no preset: it writes all its keys itself.
+
+### A mistake in it
+
+A product file that cannot be used is left out. **Nothing fails**: `cisco-apps-update` still ends with 0. It only prints
+a warning, and Cisco Apps' journal has it too:
+
+```
+warning: /etc/cisco-apps.d/cisco-xyz.toml is left out: <why>
+```
+
+`<why>` is one of these:
+
+```
+the file's name must be the application's name, in lower case, then .toml (e.g. cisco-pdm.toml)
+cisco-apps is not an application's name
+not valid TOML: ...
+cannot be read: ...
+name is missing                      (or url)
+name must be a string                (or url, notice)
+name is longer than 100 characters   (or notice: 2000)
+name holds a control character (a line break, a tab...)
+url must be a path of this host, starting with one "/" (e.g. "/pdm/about"): '...'
+order must be a whole number from 0 to 9999
+shared_login must be true or false   (or cucm_password, cucm_certificate)
+```
+
+Another key is only ignored: `unknown key 'logo' is ignored`. Files that begin with `.` or do not end with `.toml` are
+ignored without a message: a `.bak` beside does no harm.
+
+While the file cannot be used, your pages say, with HTTP 503:
+
+```
+cisco-xyz is not among the applications of this server now (its product file cannot be used?). Try again in a moment.
+```
+
+To be sure, read the output of the plain `cisco-apps-update`:
+
+- it has no `warning: ` line;
+- its line `the shared login: ...` names `cisco-xyz`. It does so only when the system user is there.
+
+Without the system user, it says:
+
+```
+warning: cisco-xyz uses the shared login, but there is no system user cisco-xyz: its installer makes it, then runs this command again
+```
+
+`cisco-apps-update --check` proves less: it does not look for the system user.
+
+## The service
+
+| Rule | Checked | When it is not kept |
+|---|---|---|
+| Its unit is `cisco-xyz.service` | after | `<name> 1.2.3 does not stay in service`: undone |
+| It runs as the system user `cisco-xyz` | no | Cisco Apps closes the connections of any other system user, but root: `The common login of this server does not answer ...` |
+| It answers `GET /health` | after | Undone |
+| The same process answers for 30 seconds in a row, 90 seconds after the end of your installer at the latest | after | Undone. So it must start in less than 60 seconds |
+| It starts, and answers `/health`, without CUCM and without Cisco Apps | no | A stopped CUCM would undo a good version |
+| It is enabled (`WantedBy=multi-user.target`, `systemctl enable`) | no | It does not come back when the server restarts |
+| It goes on when Cisco Apps restarts: `After=cisco-apps.service`, never `Requires=` | no | An upgrade of Cisco Apps would stop it |
+| It starts again after a crash: `Restart=on-failure` | no | One crash stops it until somebody looks |
+| Its socket's folder is closed to the others: `RuntimeDirectoryMode=0750`, with Apache's `www-data` in the group | no | uvicorn opens the socket itself to everybody: only the folder protects it. Without `www-data`, Apache answers "Service Unavailable" |
+
+### /health
+
+- It is asked on `/run/cisco-xyz/http.sock`, or on `[web] listen_socket` of `/etc/cisco-xyz/config.toml`. When
+  `listen_socket` is empty: on `[web] listen_host` (default 127.0.0.1) and `listen_port`.
+- It must begin to answer within 5 seconds, and end within 10. Do not wait for CUCM in it.
+- **Any HTTP status is a good answer**, 503 too: "I run, and I wait for CUCM".
+- The body may be anything. When it is JSON, one key is read, `"login (cisco-apps)"`. With another value than
+  `"answers"` for 60 seconds, the page says that the shared login does not answer. Without this key, it says nothing.
+- Do not publish it with Apache.
+
+The present applications answer 200 or 503 with `"ready"`, `"login (cisco-apps)"`, and what helps to find a fault:
+
+```json
+{"ready": true, "login (cisco-apps)": "answers"}
+```
+
+### On a TCP port
+
+When `listen_socket` is empty, any program of the server can reach the service, and can write the marker header itself.
+Your `_https` must then also check that the request comes from Apache's address. In the present applications,
+`[web] trusted_proxies` of `config.toml` gives these addresses.
+
+## The database
+
+| Rule | Checked | When it is not kept |
+|---|---|---|
+| It is one SQLite file, `/var/lib/cisco-xyz/cisco-xyz.db` or `[database] path` | no | What is elsewhere is not saved, and does not come back |
+| The system user `cisco-xyz` can read it | before an upgrade | Every upgrade is refused: `The installed version cannot be copied (the database /var/lib/cisco-xyz/cisco-xyz.db: ...).` |
+| It stays small: it is read whole, in memory, in 10 minutes at most | before an upgrade | The same refusal |
+| A version that changes the tables raises `PRAGMA user_version` | no | After a way back, the old version runs with the new tables |
+| Your commands refuse to open it as root | no | Files that root leaves beside it (`-wal`, `-shm`) can stop the service and the upgrades |
+| It is closed to the others: folder 0700, file 0600 | no | It may hold passwords, CUCM's too |
+
+An application without a database is fine.
+
+`user_version` alone decides whether the old database comes back. So:
+
+- raise it at each change of the tables;
+- raise it also when the same tables get another meaning, which the version before would not understand;
+- when it was raised and the new version fails, what was written since the copy is no longer in service. It is kept 30
+  days, in the backup's folder `failed`.
+
+An older version must refuse a database with a higher `user_version` than its own.
+
+## Backups and the way back
+
+What the administrator sees: [Backups, and the way back](../reference.md#backups-and-the-way-back).
+
+Before your installer runs, Cisco Apps watches the version in service for 30 seconds. If it runs, it copies it to
+`/var/backups/cisco-apps/cisco-xyz/`. If it does not, the copy of before stays. It stays too when systemd started the
+service again 3 times or more, the last time less than 10 minutes ago.
+
+| Saved, and put back | Not saved |
+|---|---|
+| `/opt/cisco-xyz/src` and `/opt/cisco-xyz/venv` | `/etc/cisco-xyz/`, so `config.toml` |
+| `/etc/systemd/system/cisco-xyz.service` | A second unit, a timer, a drop-in of `systemctl edit` |
+| The two Apache files | Another Apache file |
+| The product file | `/usr/local/bin/cisco-xyz` |
+| The database, put back only when `user_version` changed | Another file of `/var/lib/cisco-xyz/`, another folder of `/opt/cisco-xyz/` |
+
+Hence a new version must work with the `config.toml` of the version before, and leave it usable by that version.
+
+The way back, in this order: stop the service, the files, the database, `systemctl daemon-reload`, start the service,
+`cisco-apps-update`, Apache when its files changed, 30 seconds of watching.
+
+After a first installation that does not run, Cisco Apps disables the service and removes the code, the Python
+environment, the two Apache files and the product file. These stay, and your installer must accept them: the unit's
+file, the system user, `/etc/cisco-xyz/`, `/var/lib/cisco-xyz/`, `/usr/local/bin/cisco-xyz` (which leads nowhere).
+
+An installation also needs 300 MB free on the disks of `/opt` and `/var/backups`. An upgrade needs more: the size of
+what is copied, a second Python environment, and three times the database. Else nothing is changed:
+`The disk of /opt is too full: 420 MB are needed, 310 MB are free.`
+
+## Apache
+
+Cisco Apps owns the two sites, `<site>` (port 80) and `<site>-ssl` (port 443). Your application only adds one file to
+the folder of each. These modules are on: `alias`, `headers`, `proxy`, `proxy_http`, `setenvif`, `ssl`.
+
+`/etc/apache2/<site>.d/cisco-xyz.conf`, port 80:
+
+```apache
+RequestHeader unset X-Cisco-Xyz-Https early
+RedirectMatch 301 "^/xyz(/.*)?$" "https://svc.example.net/xyz$1"
+```
+
+`/etc/apache2/<site>-ssl.d/cisco-xyz-ssl.conf`, port 443:
+
+```apache
+RequestHeader unset X-Cisco-Xyz-Https early
+RedirectMatch 301 "^/xyz$" "/xyz/"
+
+ProxyPass /xyz/static/cucm/ !
+Alias /xyz/static/cucm/ /var/www/cisco-apps/cucm/
+<Location /xyz/static/cucm/>
+    Header always set X-Content-Type-Options "nosniff"
+    Header set Cache-Control "max-age=86400"
+</Location>
+
+ProxyPass        /xyz/ "unix:/run/cisco-xyz/http.sock|http://cisco-xyz/ui/" timeout=30 retry=0 ttl=60
+ProxyPassReverse /xyz/ http://cisco-xyz/ui/
+
+<Location /xyz/>
+    RequestHeader set X-Cisco-Xyz-Https "1"
+    SetEnvIf Request_URI "^" cisco_apps_login
+    LimitRequestBody 1048576
+    Require all granted
+</Location>
+```
+
+| Line | Why | When it is missing |
+|---|---|---|
+| `RequestHeader unset X-Cisco-Xyz-Https early`, at the top of **both** files | The marker header tells your service that the request came by HTTPS. Only Apache may say it: a browser's own copy is dropped first | A browser could pass a plain HTTP request for an HTTPS one. Your installation says nothing. **The next upgrade of Cisco Apps stops**: `an application's Apache snippets do not remove its HTTPS header (above): upgrade that application first` |
+| `RequestHeader set X-Cisco-Xyz-Https "1"` | Your `_https` reads it | Every page answers `HTTPS only.` |
+| `SetEnvIf Request_URI "^" cisco_apps_login` | Apache removes the login's cookie from the requests to an application that does not say this | The login page and your application send the browser to each other for ever |
+| `ProxyPass /xyz/static/cucm/ !` and `Alias`, before the other `ProxyPass` | Apache serves CUCM's images itself | No image |
+| `http://cisco-xyz/` in `ProxyPass` | A name of its own, never `localhost`. Apache names a socket's connections by this address only, and takes the one that is the longest beginning of the address to call | Two applications with the same name share one socket (`http://localhost/` and `http://localhost/ui/` too): one answers for both. Only an installation of Cisco Apps warns of it |
+| `/ui/` in `ProxyPass` | The library's pages begin there (`CommonPages.ROOT`) | HTTP 404 |
+| `timeout=30` | A page must answer within 30 seconds. Cisco Apps' own pages wait at most 20 for CUCM | Apache's own limit holds: a longer one |
+| `retry=0` | After a restart of the service, Apache tries it again at once | The pages may stay closed for 60 seconds after a restart |
+| `ttl=60` | Apache drops an idle connection after 60 seconds. Your service must keep it longer (75 seconds in the present ones) | An error now and then |
+| `ProxyPassReverse` | It corrects the addresses of the redirects. Without `unix:...`, and as `ProxyPass` writes it | A redirect may lead to `http://cisco-xyz/` |
+| `LimitRequestBody` | The largest form you expect. Your service checks it too | Only Apache's own limit, far larger |
+| `RedirectMatch` | A browser at `http://` goes to `https://`, and `/xyz` goes to `/xyz/` | HTTP 404 at these addresses |
+
+Other rules:
+
+- **The access log.** Port 80 logs the requests with their query string. When a query of yours holds data (a name, a
+  number), mark these requests: `SetEnvIf Request_URI "^/xyz/phone/" no_query_log`. The HTTPS site never logs it.
+- **The client's address.** Both sites drop the `X-Forwarded-For` of the browser. Your service gets one address, the
+  real one.
+- **`www-data`.** After your installer adds it to the group `cisco-xyz`, it restarts Apache, as the present ones do.
+  Cisco Apps only reloads Apache; whether this is enough for a new group was not tried.
+- **When Apache refuses your files**, your installer takes them back, then stops with an error. If it does not, Cisco
+  Apps does. A refused file would stop Apache at its next restart, and every application with it. Until then, every
+  other installation would fail too.
+- **An administrator's own lines** belong in another file of the same folder: an upgrade replaces yours.
+
+## CUCM's images
+
+The Cisco logo, the icons and the header's pictures are Cisco's. They are never in a repository. Cisco Apps fetches them
+from the CUCM publisher's public files, which any browser loads without logging in, into `/var/www/cisco-apps/cucm/`.
+Your pages name them at `/xyz/static/cucm/<name>`.
+
+| Images | What they are for |
+|---|---|
+| `HeaderBegLTR.gif`, `HeaderMidLTR.gif`, `HeaderEndLTR.gif`, `ciscoLogo12pxMargin.gif` | the header |
+| `menuItemBg.gif`, `down-arrow.gif` | the menus |
+| `toolbarGradient.gif`, `Save24.gif`, `New24.gif`, `Delete24.gif`, `RowDelete24.gif`, `Back24.gif`, `RowSelectAll24.gif`, `Unlock24.gif`, `Play24.gif`, `Next24.gif` | the toolbar |
+| `Information24.gif`, `Warning24.gif`, `Stop24.gif` | the Status box |
+| `About24.gif`, `required.gif`, `SortAscending16.gif`, `directory_number.gif` | the forms and the lists |
+| `masthead.jpg` | the band of the login page and of the About page |
+| `favicon.ico` | the browser's tab |
+| `ciscologo.gif` | the page that Apache shows while Cisco Apps is stopped |
+
+- **Any of the 26 may be missing**: no publisher is set, CUCM did not answer, or it no longer has the file. Every page
+  must look right without them. Draw the same colors in your style sheet, under each image.
+- `cisco-apps-update`, which your installer runs, fetches the missing ones. `cisco-apps-update --images` fetches them
+  all again, after an upgrade of CUCM for example.
+- They come from CUCM's folder `/ccmadmin/themes/VtgBlaf/`, on port 8443. Four come from elsewhere: `masthead.jpg` and
+  `directory_number.gif` from `/ccmadmin/images/`, `favicon.ico` from `/`, and `ciscologo.gif` from `/` on port 443.
+- Each file is checked before it is kept: a GIF, a JPEG or an ICO by its first bytes, 128 KB at most.
+- CUCM's certificate is checked too: by the server's authorities, or by the fingerprint accepted at the installation of
+  Cisco Apps.
+- No level gives `Next24.gif`: a Cisco Apps of level 7 may be without it.
+- You need another image: see [Changing Cisco Apps](#changing-cisco-apps-for-an-application).
+
+## The shared login
+
+What the administrator sees, and how long a session lasts: [The login](../use.md#the-login).
+
+### The private socket
+
+Your service asks Cisco Apps on `/run/cisco-apps.d/cisco-xyz/apps.sock`, in JSON over HTTP. The library does it for you.
+
+- Only the system user `cisco-xyz` and root are answered. The system says who connects: there is no password.
+- `cisco-apps-update` makes the folder. The socket opens up to 8 seconds later. So a check at the end of your installer
+  must try again for 10 seconds or more.
+- The socket may be missing at any time: Cisco Apps restarts, or is upgraded. Your service must accept it.
+
+| Request | Answers |
+|---|---|
+| `POST /session` with `cookie`, `refresh` | 200: `user`, `kind`, `name`, `csrf`, `idle_left`, `max_left`, `previous_login`, `timezone`, `apps`, `settings`. 401: `login`, where to send the browser. 503: `text`, what the page says |
+| `POST /logout` with `cookie`, `csrf` | 200: `login`. 403: `error`, a page of an earlier session |
+| `GET /settings` | 200: `version`, `timezone`, `cucm` with `publisher`, `axl_version`, `ca_pem`, `renewed_pem`. With the right `cucm_password`, also `api_user` and `password` |
+| `POST /cucm-certificate` with `pem` | 200: `version`. 403: `this application may not give CUCM's certificate`. 400: `no readable PEM certificate`, `not a usable certificate: ...`, or `this certificate is not for cucm-pub.example.net` |
+
+Every request gets 503 while the product file cannot be used. A body has 16 KB at most, a certificate 256 KB.
+
+### The rules of a page
+
+`CommonPages._guard` makes the checks marked with a star.
+
+| Rule | When it is not kept |
+|---|---|
+| Ask for the session at each request, and never keep the answer (*) | An account removed from the administrators keeps its access |
+| Refuse a request that did not come by HTTPS (*) | Your pages and forms could travel in clear |
+| For a form, compare the header `Origin` with your own address (*) | Another site could send your forms |
+| For a form, check its token: `session.check_csrf(...)`. **`_guard` does not do it** | A form of an earlier session is accepted, and one protection against other sites is missing |
+| Give every answer the security headers: `headers=self._headers` | The browser no longer protects the page |
+| A page that reloads by itself asks with `refresh=False` | The session goes on with nobody there |
+
+The form's token belongs to your application only: it is worth nothing in another one. It is the same for the whole
+session, also after a restart of your service.
+
+### The rights of the administrators
+
+Whoever may log in may use every application: [Administrators](../use.md#administrators). There is no right for one
+application, and no read-only access. If yours needs one, it is a change of Cisco Apps.
+
+### CUCM's settings
+
+`await apps.watch(changed, known)` runs for ever, in a task of its own. It calls `await changed(settings)`:
+
+- at the start, when the settings are not the `known` ones. **When they are the same, it does not call it**: start your
+  work with `known` yourself;
+- each time they change: at once when somebody opens a page of yours, else within 30 seconds;
+- again, when your function ended with an error. The error is in the journal.
+
+Without `known`, it asks every 2 seconds until Cisco Apps answers. Settings without a publisher never replace good ones:
+Cisco Apps was installed again and is not set up yet.
+
+An application that works without its pages (phones, calls...) keeps the last settings in its own database, with
+`settings.dump()`. At its start it reads them with `Settings.load(text)`, and gives them as `known` when they are
+`ready`. It then works while Cisco Apps does not answer.
+
+## The library
+
+`ciscoapps_client` is in Cisco Apps' repository, in `client/`. It is on no package index. Your installer puts it in your
+Python environment, before your own package:
+
+```bash
+/opt/cisco-xyz/venv/bin/pip install --upgrade /opt/cisco-apps/src/client
+```
+
+It brings `httpx` only. For `ciscoapps_client.web`, your `dependencies` name these three:
+
+```toml
+dependencies = ["starlette>=1.10,<2", "jinja2>=3.1.6", "python-multipart>=0.0.18"]
+```
+
+Without `python-multipart`, **Logout** fails: it reads a form.
+
+The library in your environment is the one of the day of your installation. An upgrade of Cisco Apps does not change it:
+install your application again for that.
+
+### ciscoapps_client
+
+| Name | What it is |
+|---|---|
+| `COOKIE` | The name of the login's cookie, `__Host-cisco-apps` |
+| `CiscoApps(key, *, transport=None)` | The connection to Cisco Apps. `key` is `"cisco-xyz"`. `transport` is for tests |
+| `App` | One entry of the menu: `key`, `name`, `url` |
+| `Session` | Who is logged in |
+| `Settings` | What the applications share |
+| `LoginNeeded` | Nobody is logged in. `.location` is the path to send the browser to |
+| `Unavailable` | Cisco Apps does not answer, or cannot say who may log in. Its text is for the page, with HTTP 503 |
+| `Refused` | Cisco Apps refuses what was asked. Its text says why |
+
+`CiscoApps`: each request waits 10 seconds at most.
+
+| Name | What it does |
+|---|---|
+| `await session(cookie, *, refresh=True)` | The `Session` of this cookie. Raises `LoginNeeded`, `Unavailable` |
+| `await logout(cookie, csrf)` | Ends the session in every application, and gives the path to open. Raises `Refused`, `Unavailable` |
+| `await settings()` | The `Settings` now. Raises `Unavailable` |
+| `await watch(changed, known=None)` | See [CUCM's settings](#cucms-settings) |
+| `await cucm_certificate_renewed(pem)` | Gives CUCM's new certificate. It needs the right `cucm_certificate`. Raises `Refused`, `Unavailable` |
+| `await aclose()` | At the end of the service |
+| `key`, `socket` | The application's name; the private socket's path |
+| `login_path` | The login page with your application chosen: `/?app=cisco-xyz` |
+| `menu` | The entries of **Navigation**, as last answered |
+| `answering` | `None` (not asked yet), `True` or `False`: for your `/health` |
+
+`Session`:
+
+| Name | What it is |
+|---|---|
+| `userid`, `display_name` | The account, and the name to show |
+| `kind` | `"application"` or `"end"`: the kind of CUCM user |
+| `csrf` | The token of your forms |
+| `idle_left`, `max_left` | Seconds before the session ends: without another click, and in any case |
+| `previous_login` | The time (ISO) and the address of the login before, or `None` |
+| `timezone` | The pages' time zone. Empty: the server's |
+| `apps` | The entries of **Navigation** |
+| `check_csrf(token)` | True when it is the session's token |
+| `new_form()`, `use_form(token)` | A token that works once, against a double click. 50 are kept |
+| `flash`, `lists`, `forms` | Yours, until your service restarts: the messages of the next page, the last search of each list, the tokens of `new_form` |
+
+`Settings`:
+
+| Name | What it is |
+|---|---|
+| `version` | A number, another one after each change |
+| `publisher` | CUCM's publisher. Empty: CUCM is not set up |
+| `axl_version` | `"15.0"` for example |
+| `ca_pem`, `renewed_pem` | The certificates trusted for CUCM. Empty: the server's authorities |
+| `api_user`, `password` | CUCM's account. Empty without the right `cucm_password` |
+| `timezone` | The pages' time zone |
+| `ready` | True when CUCM is set up |
+| `tls_context()` | An `ssl.SSLContext` that trusts CUCM as Cisco Apps does. Use it for every connection to CUCM |
+| `dump()`, `load(text)` | To keep them in your database. The text may hold the password |
+
+### ciscoapps_client.web
+
+What is the same on the pages of every application, for Starlette and Jinja2: the header, the **Navigation** menu, the
+checks of each page, **Logout** and the inactivity box. Your class of pages takes the mixin `CommonPages`.
+
+What your class gives:
+
+| | |
+|---|---|
+| A call of `set_up_common(apps, base, *, name, scripts=(), calls=())` in `__init__` | `base` is the address the browser shows, `https://svc.example.net/xyz`, without a last `/`. `name` is the header's title. `scripts` and `calls` are the paths, under `base`, of your own scripts and of what they call |
+| `_https(request)` | True only when your marker header says `1` |
+| The page `/ui/about` | The application's address leads there, and so does **About** in the header |
+| A Jinja2 environment with `autoescape` | Its loader has your templates and `common_templates()` |
+| A style sheet | The library has none |
+| `http_error` as Starlette's handler of `HTTPException` | Else the answers 404 and 405 have no security headers |
+| `app.router.redirect_slashes = False` | Else Starlette sends the browser to `http://cisco-xyz/` |
+
+What it gives:
+
+| Name | What it does |
+|---|---|
+| `common_routes()` | The routes `/ui`, `/ui/`, `/ui/login`, `/ui/logout`, `/ui/session`, `/ui/session/keepalive`, `/ui/static/idle.js` |
+| `common_context(session)` | What the common templates need: `site`, `base`, `app`, `app_name`, `session`, `navigation`, `idle_js`, `session_left`, `warning_seconds`, `login_url`. Do not use these names for something else |
+| `await _guard(request, *, post, refresh=True)` | The checks of a page. It gives the session and `None`, or `None` and the answer to send instead |
+| `_headers` | The security headers of a page |
+| `_url(path)`, `_redirect(path)` | An address of your application; a redirect to it |
+| `_refuse(status, text)` | A plain answer, with the security headers |
+| `home`, `logout`, `idle_script`, `session_left`, `session_keepalive`, `http_error` | The handlers of the routes above, and of the errors |
+| `ROOT` | `"/ui"`, where the routes begin |
+
+These names are taken too, do not use them in your class: `apps`, `base`, `app_name`, `origin`, `site`, `_csp_scripts`,
+`_csp_calls`, `_idle_js`, `_idle_js_url`, `_same_origin`, `_to_login`, `_forget`, `_seconds_left`, `_session_over`.
+
+`_guard` answers in your place:
+
+| Answer | When |
+|---|---|
+| 403 `HTTPS only.` | `_https` says no |
+| 303 to the login page | Nobody is logged in, or no longer an administrator |
+| 503 `The common login of this server does not answer (its service, cisco-apps, is not running?). Try again in a moment.` | Cisco Apps does not answer |
+| 503 `The rights cannot be checked: the list of administrators could not be read from CUCM for 15 minutes. Try again later.` | CUCM does not answer Cisco Apps |
+| 403 `Form refused (wrong origin).` | With `post=True`: the form comes from another address |
+
+`_headers` allows the style sheets and the images of this server, and exactly the scripts and the calls you named. So a
+page has **no script and no style inside it, no font, no frame**, and nothing from another site.
+
+The rest of the module: `common_templates()`, `public_origin(url)`, `csp_path(path)`, and the constants
+`SECURITY_HEADERS`, `WARNING_SECONDS` (300: the inactivity box opens 5 minutes before the end), `IDLE_SCRIPT`,
+`SESSION_PATH`, `CSRF_HEADER`, `SMALL_BODY`.
+
+### The templates
+
+| Template | Where to include it |
+|---|---|
+| `ciscoapps/idle_head.html` | in `<head>` |
+| `ciscoapps/header.html` | at the top of the page |
+| `ciscoapps/idle.html` | at the end of the page |
+
+- Your page has an element with `id="navskip"`: **Skip to Content** leads there. In the example, it is an empty link at
+  the start of the part that scrolls.
+- **Navigation** lists the installed applications, then Cisco Apps Administration, then Cisco Unified CM
+  Administration. Its **Go** asks Cisco Apps, at `/cisco-apps/go`: an application installed later is there at once.
+- Your style sheet gives their look to these classes: `cuesheader`, `hdr-beg`, `hdr-home`, `hdr-logo`, `hdr-titles`,
+  `hdr-title`, `hdr-subtitle`, `hdr-mid`, `hdr-end`, `hdr-nav`, `hdr-link`, `hdr-jump`, `hdr-user`, `inline`. Two more,
+  `hdr-skip` and `hdr-sep`, need no rule.
+- It hides `timeoutWarningDialog`, and shows it when it also has the class `active`. Inside it: `header`, `body`,
+  `buttons`.
+- The [example's style sheet](example/src/ciscohello/web/static/cisco-hello.css) has all these rules, with CUCM's sizes
+  and colors. The other classes of a page are CUCM's: [their names](pages.md#names).
+- These `id` are taken: `appNav`, `logoutForm`, `timeoutWarningDialog`, `timeoutWarningTitle`, `timeoutWarningText`,
+  `timeoutContinue`, `timeoutSignOut`.
+
+### ciscoapps_client.testing
+
+`FakeCiscoApps` answers your tests as Cisco Apps does, without a server.
+
+| Name | What it does |
+|---|---|
+| `FakeCiscoApps(key, *, password=False, timezone="")` | `password=True`: your application has the right `cucm_password` |
+| `client()` | A `CiscoApps` to give to your pages |
+| `log_in(userid="bjones", name="Bob Jones", kind="end", **more)` | Somebody logs in. It gives the cookie's value. `more`: `idle_left`, `max_left`, `previous_login` |
+| `set_cucm(**values)` | Somebody saves CUCM's settings |
+| `down` | `True`: Cisco Apps does not run |
+| `rights_unknown` | A text: the administrators cannot be read, and this is what the page says |
+| `not_admin` | A set of accounts that are no longer administrators |
+| `refuses_certificate` | A text: why Cisco Apps refuses the certificate |
+| `certificates` | The certificates your application gave |
+| `logins` | The open sessions, by cookie |
+| `key`, `version`, `timezone`, `cucm` | What it answers |
+
+Also in the module: `FakeLogin` (one session), `APPS` (the menu), `PUBLISHER`, `IDLE_SECONDS`, `MAX_SECONDS`.
+
+It differs from the real one in two things:
+
+- its menu is the fixed list of the present applications: yours is not in it;
+- it does not check the rights: it takes a certificate from any application, and gives the password when
+  `password=True`, whatever your product file says.
+
+## Levels
+
+The level says what an application may rely on. It is raised when Cisco Apps gives something more, and nothing of a
+level goes away. `cisco-apps-update --version` prints it. A new application asks for level 7.
+
+**Level 1**: the Debian packages `python3` (3.11 or later), `python3-venv`, `apache2` and `ssl-cert`; Apache's modules
+and its two sites, each with the folder of the applications' files; CUCM's images; the product files and
+`cisco-apps-update`; the presets of Cisco PDM and Cisco UMB.
+
+**Level 2** (cisco-apps 0.2.2): level 1, and the preset of Cisco PRC.
+
+**Level 3** (cisco-apps 0.3.0): level 2, and the Debian packages `git` (the repositories), `ca-certificates` (HTTPS to
+GitHub, PyPI and CUCM), `curl` and `sudo` (the commands of the documents). An application's installer then installs no
+package.
+
+**Level 4** (cisco-apps 0.4.0): level 3, and the preset of Cisco CLM.
+
+**Level 5** (cisco-apps 0.5.0): level 4, the preset of Cisco STM, and the Debian packages that compile its Asterisk:
+`build-essential`, `pkg-config`, `patch`, `bzip2`, `libedit-dev`, `libjansson-dev`, `libsqlite3-dev`, `libssl-dev`,
+`libsrtp2-dev`, `libxml2-dev`, `uuid-dev`. They take about 400 MB.
+
+**Level 6** (cisco-apps 1.0.0): level 5, the shared login and CUCM's settings: the service `cisco-apps`, a private
+socket for each application, and the library `ciscoapps_client`. An application that asks for a lower level is refused.
+
+**Level 7** (cisco-apps 1.1.0): level 6, and the library's common pages, `ciscoapps_client.web`: the same header,
+**Navigation** menu, **Logout** and inactivity box in every application.
+
+## What Cisco Apps does not do for you
+
+| What it does not do | What follows |
+|---|---|
+| Save, stop or put back a second systemd unit, a timer or a drop-in | An upgrade that fails leaves the new one. Keep all in one service, or [change Cisco Apps](#changing-cisco-apps-for-an-application) |
+| Save `/etc/cisco-xyz/config.toml` | A version that changes it cannot be undone completely. Keep the settings in the database |
+| Notice that your installer ended with 0 without restarting the service | `Complete`, with the old version still running |
+| Notice that the service is not enabled | It is gone when the server restarts |
+| Undo a change made inside the old `/opt/cisco-xyz/src` | It is undone only when `src` is another folder than before |
+| Compare the addresses of two applications | The Apache file that is read first wins |
+| Check your two Apache files, but for what Apache itself refuses | A missing marker or cookie line shows later: see [Apache](#apache) |
+| Check your product file during the installation | Your application is in no menu. Read the output of `cisco-apps-update` |
+| Fix the versions of your Python dependencies | pip takes the latest ones that your `pyproject.toml` allows. The commit shown does not name them |
+| Give a proxy to an installation from the pages | Behind a proxy, two units need `https_proxy` in their environment (not tried): `systemctl edit cisco-apps.service` for **Next**, `systemctl edit cisco-apps-install@.service` for **Install**. On the command line, root's own variables count |
+| Uninstall | Your `docs/setup.md` gives the commands. They remove the service, the two Apache files and the product file, then run `cisco-apps-update` |
+| Limit an administrator to some applications | Each one has them all |
+| Give a style sheet, a menu bar, lists, forms, an online help, an installer | Each application has its own copy. Take the example's: see [pages.md](pages.md) and the [guide](README.md) |
+
+## Changing Cisco Apps for an application
+
+Most applications need no change of Cisco Apps. These do:
+
+| You need | Files | Tests |
+|---|---|---|
+| A Debian package | `PACKAGES` in `deploy/install.sh` | the list in `tests/test_install.py` |
+| An Apache module | `MODULES` in `deploy/install.sh` | none names them |
+| Another image of CUCM: a GIF, a JPEG or an ICO of 128 KB at most | `CUCM_IMAGES` in `bin/cisco-apps-update` | the number and the paths in `tests/test_update.py` |
+| A preset (never required) | `share/products/cisco-xyz.toml`, `APPS` in `client/ciscoapps_client/testing.py`, the documents' tables of the applications | the list and the number of presets in `tests/test_update.py`; `tests/test_common_pages.py` compares `APPS` with the presets |
+| A second unit, or another folder of `/opt/cisco-xyz/`, saved and put back | `units()` and `files_of()` in `bin/cisco-apps-install`; `Found.restarts` in `src/ciscoapps/web/software.py`, what the page says it restarts | `tests/test_software_install.py`, `tests/test_software_pages.py` |
+| A limit of the administrators for one application | `State.admin()` in `src/ciscoapps/server.py` | `tests/test_admins.py` |
+
+Today, only Cisco STM has a second unit and another folder (its Asterisk). Both are written by name in the code.
+
+Each of the first four raises the level, so that your installer can ask for it:
+
+1. add 1 to `LEVEL` in `src/ciscoapps/__init__.py`, with its line in the comment above it;
+2. change the version in the same file, and in `client/pyproject.toml`;
+3. add the level to [Levels](#levels), in the same form: the tests read it;
+4. change the level and the version expected in `tests/test_update.py`;
+5. write the new level in your `CISCO_APPS_LEVEL=` line.
+
+An application that asks for this level is refused until the administrator upgrades Cisco Apps.
+
+Another owner of repositories is no change of the code: root adds it to `/etc/cisco-apps/install.toml`, on the server.
+What is installed runs as root there: name only the accounts you trust.

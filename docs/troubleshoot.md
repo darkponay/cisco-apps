@@ -1,0 +1,353 @@
+# Troubleshoot Cisco Apps
+
+Search this page for the words you see. "..." in a message stands for a name, a number or a reason. The commands run on
+the server, as root.
+
+- Nothing opens: [First checks](#first-checks), then [The pages do not open](#the-pages-do-not-open).
+- The login page opens, but refuses you: [Nobody can log in](#nobody-can-log-in).
+- A message speaks of CUCM: [CUCM](#cucm).
+- One application only does not work: its own docs/troubleshoot.md, in [its repository](setup.md#the-applications).
+
+## First checks
+
+The first line that fails says where to look.
+
+```bash
+systemctl status cisco-apps --no-pager       # does the service run?
+apache2ctl configtest                        # does Apache accept its files?
+systemctl status apache2 --no-pager          # does Apache run?
+sudo -u cisco-apps cisco-apps check          # the database, then CUCM
+curl --unix-socket /run/cisco-apps/http.sock http://localhost/health   # its state: "ready": true when all is well
+journalctl -u cisco-apps -n 50 --no-pager    # its log, the last lines
+```
+
+`check` shows one line for each thing it tests. All is well when it ends with "Administrators ... account(s) may log
+in", without "WARNING". When it stops with `error:`, look for that text in [CUCM](#cucm). If this text is "HTTP 401",
+do not run it again: each run sends the refused password once more, and CUCM may lock the account.
+
+In the answer of `/health`:
+
+| Key | What it says |
+|---|---|
+| `ready` | `true`: all is well. `false`: CUCM is not set up, or its last read failed. People can still log in until the list is 15 minutes old |
+| `setup_mode` | `true`: CUCM is not set up yet. Do the [first setup](setup.md#first-setup) |
+| `administrators` | how many accounts may log in; `null`: the list was not read yet |
+| `administrators read (seconds ago)` | how old the list is. Above 900 (15 minutes), nobody can log in |
+| `cucm` | `ok`, or why CUCM cannot be read |
+| `applications` | the applications of the **Navigation** menu |
+
+## The pages do not open
+
+| What you see | Why | What to do |
+|---|---|---|
+| The browser finds nothing at `https://svc.example.net/` | Apache or the server is stopped, or the DNS or a firewall is in the way | `apache2ctl configtest`, then `systemctl restart apache2`. From your computer: does the name lead to the server, and is port 443 open? |
+| The browser warns about the certificate | The server has Debian's self-signed certificate, or its own has expired | [The certificate of this server](setup.md#the-certificate-of-this-server) |
+| "The login page of this server does not answer: its service, cisco-apps, is not running" | The service is stopped, or Cisco Apps is being upgraded | Wait a minute: the page opens the login page by itself. Else `systemctl restart cisco-apps`, then `journalctl -u cisco-apps -n 50` |
+| Another web page, for example "Apache2 Debian Default Page" | Another site of Apache answers for this name | Run `bash /opt/cisco-apps/src/deploy/install.sh` again: it names that site, and offers to disable Debian's |
+| "Cisco Apps Setup" in place of the login page | CUCM is not set up yet | [First setup](setup.md#first-setup) |
+| "HTTPS only." | The request did not come through the HTTPS site of Cisco Apps | Open `https://svc.example.net/`. If it stays, an Apache file was changed: run the installer again and answer `y` for its files |
+| "Form refused (wrong origin)." | The page was opened by its IP address, or by another name | Open it with the exact name of the server. `cisco-apps-update --host` prints it |
+| "The common login of this server does not answer (its service, cisco-apps, is not running?). Try again in a moment." in an application | Cisco Apps' service is stopped. The application's work goes on | `systemctl restart cisco-apps` |
+| "... is not among the applications of this server now (its product file cannot be used?). Try again in a moment." | The application was installed a few seconds ago, or its product file is missing or wrong | Try again in 10 seconds. Else `cisco-apps-update` says what is wrong with the file (`warning: ... is left out`). Install the application again |
+| An application is not in the **Navigation** menu | The same | The same |
+| The login page and an application send you to each other for ever | The application's Apache file is not the one of its installer | Install the application again, with the same link |
+| Apache's "Service Unavailable" at an application's address | That application's service is stopped | Its own docs/troubleshoot.md |
+
+## Nobody can log in
+
+### What to do first
+
+1. Does **one person** fail, or everybody? One person: look for the message in
+   [the next table](#messages-of-the-login-page).
+2. Everybody: `sudo -u cisco-apps cisco-apps check` says what CUCM answers. Look for it in [CUCM](#cucm).
+3. The AXL account's password, CUCM's address or its certificate changed: open the setup wizard again. It starts from
+   the present settings.
+
+   ```bash
+   sudo -u cisco-apps cisco-apps setup-code
+   ```
+
+   It prints a code and the address to open. Correct what changed in the step "CUCM", then go to **Finish**.
+
+### Messages of the login page
+
+| What you see | Why | What to do |
+|---|---|---|
+| "Enter your username and your password." | A field is empty | Fill in both |
+| "Wrong username or password, or account not authorized." | One of these. The page does not say which, on purpose: a wrong password; an account that CUCM has locked, or whose password has expired; an account that is not an administrator here; an end user without the role "Standard CCM End Users"; an application user without an AXL role; an ID that exists in CUCM both as application user and as end user; a user ID with "/", ":" or "\\" | `sudo -u cisco-apps cisco-apps admins`: is the account there, and with a WARNING? Then `sudo -u cisco-apps cisco-apps admins test bjones` says what CUCM answers. It counts as one login |
+| "Too many attempts. Try again in ... minutes: Cisco Apps stops before CUCM locks the account." | 3 wrong passwords for this account (2 for the AXL account), or 10 from this address. Nothing more is sent to CUCM | Wait. Every try before the end is refused, even with the right password, but it does not lengthen the wait |
+| "A check is already in progress. Try again in a few seconds." | The same user ID is being checked, or several logins from your address, or many at once | Wait a few seconds |
+| "The password check by CUCM is unavailable. Try again later." | The list of administrators is there, but CUCM did not answer for the password: AXL for an application user, UDS for an end user | `sudo -u cisco-apps cisco-apps check`: its lines "AXL" and "UDS". Is the publisher in service? Is port 8443 open? |
+| "The list of administrators could not be read from CUCM: no login possible for now. Try again later." | The list was not read for 15 minutes, or not yet since the service started | `sudo -u cisco-apps cisco-apps check`, then [CUCM](#cucm). When CUCM answers again, the login works within a minute |
+| The same, followed by "CUCM refuses the password of Cisco Apps' account ... (locked?)" | The AXL account is locked in CUCM, or its password changed there | Unlock it, or open the setup wizard and type the new password: [CUCM refuses the AXL account](#cucm-refuses-the-axl-account) |
+| "Your session has expired. Please log in again." | 30 minutes without a click, or 8 hours in all | Log in again |
+| "Cisco Apps was restarted. Please log in again." | Its restart ends every session | Log in again |
+| "Your account is no longer an administrator in CUCM: the session is closed." | The account left the groups chosen, or was deleted or made inactive in CUCM | Put it back in the group in CUCM |
+| "... has its own login page: click Go." | That application does not use this login | Click **Go** |
+
+**CUCM has locked your account?** It depends on its credential policy in CUCM. With the "Enhanced Security Credential
+Policy", 3 wrong passwords lock it until an administrator unlocks it. This login page lets 3 through, so it can lock
+such an account. With the "Default Credential Policy", CUCM locks after 5, for 30 minutes: this page alone cannot do
+it. To unlock an account in CUCM: its page in **User Management**, **Edit Credential**, check "Reset Hack Count", then
+**Save**.
+
+### Messages once logged in
+
+| What you see | Why | What to do |
+|---|---|---|
+| "The rights cannot be checked: the list of administrators could not be read from CUCM for 15 minutes. Try again later." | CUCM does not answer any more. Your session is still there | [CUCM](#cucm). The page works again as soon as CUCM is read |
+| "CUCM refuses the password of Cisco Apps' account ... (locked?): Cisco Apps no longer reads CUCM and will try again at ..." (a warning on every page) | The AXL account is locked in CUCM, or its password changed | [CUCM refuses the AXL account](#cucm-refuses-the-axl-account) |
+| "This form was already sent, or its page is too old: nothing was done again. Check the page as it is now, then try again if needed." | A double click, or a page left open for long | Look at the page, then do it again if needed |
+| "Form refused (expired page): reload the page and try again.", or "Form refused (expired page)." | The page is from an earlier session | Reload the page |
+| "Request too large (at most ... KB)." | A pasted text is too long | Paste the certificates only |
+| "Last Successful CUCM Read: none yet (the reads fail: see System > CUCM Settings)" on **About** | CUCM was never read since the service started | [CUCM](#cucm) |
+
+## The setup wizard
+
+At `https://svc.example.net/cisco-apps/setup`. Nothing is saved before **Finish**. The messages about CUCM are in
+[CUCM](#cucm).
+
+| What you see | Why | What to do |
+|---|---|---|
+| "Type the setup code." | The field is empty | Type the code. Capitals, spaces and dashes do not matter |
+| "This code is not (or no longer) valid. ..." | Its hour is over, a newer code was printed, or a setup was finished with it | `sudo -u cisco-apps cisco-apps setup-code` prints a new one |
+| "Too many wrong codes from this address: try again in ... minutes." | 3 wrong codes from your address | Wait 30 minutes, or use a browser at another address |
+| "A check is already in progress. Try again in a few seconds." | Several codes at the same time from your address | Wait a few seconds |
+| "The setup session has ended (30 minutes without activity, code expired or replaced, or setup finished): nothing was saved. Type a valid code to start again." | As it says. A second person who types the code also ends your session | Print a new code, and begin again |
+| "First test the connection to CUCM (step “CUCM”)." | A later step was opened first, or the connection changed | Do the step "CUCM" |
+| "First choose the administrators (step “Administrators”)." | The same | Do the step "Administrators" |
+| "Type the password of the AXL account in CUCM." | No password was typed yet | Type it |
+| "The password typed was not kept (it is never shown again): type it again." | Another field was refused | Type it again |
+| "Nobody could log in: no active CUCM account is in these groups or among these accounts. Nothing was kept." | A wrong name of group, an empty group, or inactive users | Compare the group's name with **User Management > User Settings > Access Control Group** in CUCM, letter by letter |
+| "The administration groups and accounts are both empty: nobody could log in." | Both fields are empty | Write a group or an account |
+| "The settings could not be saved (database): nothing was saved. Try “Finish” again." | The server's disk is full, or the database cannot be written | `df -h /var/lib`, `journalctl -u cisco-apps -n 20`, then **Finish** again |
+
+`setup-code` itself refuses with "run cisco-apps as the owner of /var/lib/cisco-apps (sudo -u cisco-apps cisco-apps
+...), not as root": put `sudo -u cisco-apps` before the command.
+
+## CUCM
+
+These messages come from the setup wizard, **System > CUCM Settings**, **System > Administrator Access** and
+`cisco-apps check` (in shorter words there). "Nothing was kept." or "Nothing was saved." after them means that the
+settings before are still in use.
+
+### The connection
+
+| What you see | Why | What to do |
+|---|---|---|
+| "Cisco Apps cannot reach ... on port 8443 (...): check the name or the address." | The name is unknown, or nothing listens there | Check the publisher's name. On the server: `getent hosts cucm-pub.example.net` |
+| "... does not answer on port 8443 (timeout): check the name, the address and the firewall." | A firewall drops the connection, or CUCM is stopped | Open port 8443 from this server to the publisher |
+| "The certificate presented by ... is not recognized (...): ..." | Neither this server's authorities nor "CUCM Certificate" vouch for it. Often: CUCM's certificate was renewed | **Use the Certificate Presented by CUCM**, compare its SHA-256 with CUCM's, then **Save**. More: [CUCM's certificate](use.md#cucms-certificate) |
+| "The certificate of ... is not issued for this name (...): ..." | The publisher was typed as an IP address or a short name | Type the name that is in CUCM's Tomcat certificate, in full |
+| "The certificate presented by ... has expired (...): renew CUCM's Tomcat certificate." | As it says | Renew it in Cisco Unified OS Administration, or with Cisco CLM. Check this server's clock too: `timedatectl` |
+| "Cisco Apps cannot read the certificate of ... (port 8443): ..." | The button could not reach CUCM | As for "cannot reach" above |
+| "The CUCM certificate typed cannot be loaded (...)." | The pasted text is damaged | Paste the whole certificate again |
+| "... does not answer AXL (HTTP 404): activate “Cisco AXL Web Service” on the publisher ..." | The AXL service is off, or this is not the publisher | **Cisco Unified Serviceability > Tools > Service Activation**, on the publisher |
+| "CUCM refuses the AXL request (...): is the AXL version ... CUCM's (15.0 for CUCM 15) or an older one?" | "AXL Version" is newer than CUCM | Type CUCM's version, such as 14.0 |
+| "CUCM is limiting requests right now (...): try again in a minute." | CUCM slows down its AXL clients | Wait a minute. If it comes back, look for another program that asks CUCM too much |
+| "CUCM is not answering yet: the test goes on. Try again in a moment.", or "CUCM is not answering yet: try “Use the Certificate Presented by CUCM” again in a moment." | CUCM is slow | Wait, then click again |
+| "A check with this account is already in progress. Try again in a few seconds." | Two tests at once | Wait a few seconds |
+| "CUCM answered in an unexpected way (...)." | Something else than CUCM, or a fault in CUCM | Read the reason between the parentheses. Is it the publisher? Does `https://cucm-pub.example.net:8443/axl/` ask for a login in a browser? |
+
+`cisco-apps check` stops at the first thing that fails. "not set up yet (... missing)", at its line "CUCM", means that
+the [first setup](setup.md#first-setup) was not finished. The other messages:
+
+| What you see | The same as |
+|---|---|
+| "error: cannot reach CUCM: ..." | "Cisco Apps cannot reach ...", "... does not answer ...", or a certificate that is not trusted: the reason follows |
+| "error: HTTP 401: CUCM refused the API user (wrong password or unknown user)" | "CUCM refuses the account ... or its password" below |
+| "error: HTTP 403: CUCM accepted the API user but it lacks a role (see the documentation, “CUCM setup”)" | "... refuses AXL (HTTP 403)" below |
+| "error: AXL keeps answering HTTP 404: is the AXL service active?" | "... does not answer AXL (HTTP 404)" above |
+| "error: HTTP 503: CUCM is throttling requests" | "CUCM is limiting requests right now" above |
+| "error: SOAP fault ..." | "CUCM refuses the AXL request (...)" above, or "... refuses its reading of the groups" below |
+| "error: cannot load ..." | "The CUCM certificate typed cannot be loaded (...)." above |
+| "error: CUCM UDS ..." | AXL works, User Data Services do not: end users cannot log in, application users can. Look at UDS on the publisher |
+
+### CUCM refuses the AXL account
+
+| What you see | Why | What to do |
+|---|---|---|
+| "CUCM refuses the account ... or its password (HTTP 401). ..." | A wrong user ID or password, a locked account, or an expired password | Check them in CUCM. Do not try many times: 2 refusals, and Cisco Apps waits 30 minutes. `cisco-apps check` and `cisco-apps admins` do not have this limit: each run sends the password once |
+| "Too many refused passwords for the account ...: Cisco Apps no longer tries it for ... minutes, ..." | 2 refusals in 30 minutes. Nothing was sent this time | Wait, or make another AXL account in CUCM and type that one |
+| "CUCM accepts the account ... and its password, but refuses AXL (HTTP 403): ..." | The account has no AXL role | Give its group the roles of [CUCM setup](setup.md#cucm-setup). The message names the read-only ones; "Standard AXL API Access" does it too |
+| "CUCM accepts the account ..., but refuses its reading of the groups (...): give it “Standard AXL API Access” ..." | The read-only AXL role is not enough on this CUCM | Give the group "Standard AXL API Access" in its place |
+| "This password contains characters that CUCM does not accept (or it is too long)." | It was not sent | Type it again, by hand |
+| "CUCM refuses the password of Cisco Apps' account ... (locked?): Cisco Apps no longer reads CUCM and will try again at ..." | CUCM refused the saved password: the account is locked, or its password changed. Cisco Apps tries again once, 35 minutes later, so as not to lock it more | **Locked**: unlock it in CUCM, and find who types its password wrong. Cisco Apps then goes on by itself at the time shown, or at once after `systemctl restart cisco-apps` (everybody is logged out). **Changed**: save the new one in **System > CUCM Settings**. Nobody can log in: `sudo -u cisco-apps cisco-apps setup-code` |
+
+An account with the "Enhanced Security Credential Policy" is locked by CUCM after 3 wrong passwords, until an
+administrator unlocks it. After a change of its password, Cisco Apps, Cisco PDM and Cisco PRC may each send the old
+one once: that is 3. [To change the password](use.md#the-connection-to-cucm) tells how to avoid it.
+
+### The groups and the accounts
+
+| What you see | Why | What to do |
+|---|---|---|
+| "CUCM has no access control group “...”: nobody can log in through it." | The name is not exactly CUCM's | Copy the name from CUCM |
+| "“...” is not an active CUCM user." | An account named in "Administrator Accounts" does not exist, or is inactive | Correct it, or remove it |
+| "“...” exists in CUCM as both an application user and an end user: it is left out." | Cisco Apps cannot know which one logs in | Delete or rename one of the two in CUCM |
+| "The list of administrators has not been read in CUCM yet." (**System > Administrators**) | The service has just started, or CUCM does not answer | Wait a minute, then [First checks](#first-checks) |
+| In `cisco-apps admins`: "WARNING: ..." under an account | It lacks a role to log in with | Give it the role that the line names |
+
+## The settings pages
+
+| What you see | Why | What to do |
+|---|---|---|
+| "... values to correct (marked under the fields). Nothing was saved." | A value has not the right form. The text under the field says which is expected | Correct it |
+| "These settings were changed meanwhile by ...: nothing was saved. ..." | Somebody else saved this page since you opened it | Look at the values now, make your change again, **Save** |
+| "For another publisher or another account, type the password again: ..." | A saved password is sent only where it was typed for | Type the password in "AXL Account Password" |
+| "No password is set for the AXL account: type it." | There is none in the database | Type it |
+| "The password typed was not kept (it is never shown again): type it again." | Another field was refused | Type it again |
+| "The CUCM publisher and the AXL account must stay set. Nothing was saved." | "Revert to the Default Value" would empty them | Uncheck it |
+| "The administration groups and accounts are both empty: nobody could log in." | As it says | Write a group or an account |
+| "Nobody could log in: no active CUCM account is in these groups or among these accounts. Nothing was saved." | A wrong name, or an empty group | Compare the name with CUCM's |
+| "Warning: with these settings, your account ... is no longer an administrator: your session ends and you cannot log in again. ..." | You are not in the new groups | Add yourself, or click **Save** again if this is what you want |
+| "CUCM cannot be read now: nothing was saved. Try again in a moment.", or "CUCM is not answering yet: the groups are still being read, but nothing was saved. Try again." | A change of the administrators is read in CUCM before it is saved | Try again, then [CUCM](#cucm) |
+| "The settings could not be saved (database). Nothing was saved." | The disk is full, or the database cannot be written | `df -h /var/lib`, `journalctl -u cisco-apps -n 20` |
+| A saved change is not in an application | Applications learn it within 30 seconds | Wait. Then: that application's log |
+
+The texts under the fields say what is expected. For a certificate: "Paste one or more certificates in PEM format ..."
+and "This text is not a readable PEM certificate: ..." both mean that the whole text is needed, with its lines
+`-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----`.
+
+## Images of CUCM
+
+The logo, the toolbar's icons and the login page's picture come from your CUCM publisher. The pages work without them.
+
+```bash
+cisco-apps-update --images     # fetch them all again: it says what is missing, and why
+```
+
+| What you see | Why | What to do |
+|---|---|---|
+| "CUCM images: all 26 in /var/www/cisco-apps/cucm ..." | All is well | A browser may keep the old ones for a day: reload with Ctrl+F5 |
+| "CUCM images: ... of 26 in ...; missing: ..." | Some could not be fetched. The `warning:` lines above say why | See the next lines |
+| "(no CUCM publisher set)" in that line, or "warning: no CUCM publisher is set: run cisco-apps' deploy/install.sh to set one" | The installer was run without a publisher | `bash /opt/cisco-apps/src/deploy/install.sh --publisher cucm-pub.example.net` |
+| "warning: CUCM's images on https://...:8443 cannot be fetched: ..." with "certificate verify failed" or "its certificate is not the one accepted ..." | This server does not trust CUCM's certificate, or CUCM has a new one | `bash /opt/cisco-apps/src/deploy/install.sh`: it shows the SHA-256, to compare with CUCM's and accept |
+| "warning: CUCM's images on https://...:443 cannot be fetched: ..." | Port 443 of the publisher is closed to this server | Only the Cisco logo of the first page is missing. Open the port if you want it |
+| "warning: CUCM image ... is left out: ..." | Your CUCM does not have this file | Nothing: the page does without it |
+| Under an installation's result: "... the certificate of ... is not accepted" | An upgrade asks nothing, so it did not accept a new certificate | The same installer, by hand |
+| The images are there on Cisco Apps' pages, but not in one application | That application's Apache file | Install the application again |
+
+The publisher of the images is the installer's (`/etc/cisco-apps/cisco-apps.toml`). It is not changed by **System > CUCM
+Settings**: after a move to another CUCM, run the installer again with `--publisher`.
+
+## Installation and upgrade
+
+### The link is refused
+
+The message is under the field "Repository or Release Link", in the Status box, or after `error:` on the command line.
+Nothing was changed.
+
+| What you see | Why | What to do |
+|---|---|---|
+| "Paste the link of a GitHub repository or of one of its releases, starting with https://github.com/.", "Give a link: ...", "This is not a link. ...", "This is not one link. ...", "This link names no repository. ..." | The field is empty, or holds something else than one link | Copy the address of the repository from the browser |
+| "Only links of github.com are accepted: ..." | Another site | Use the link of [The applications](setup.md#the-applications) |
+| "This is the link of a file. ...", "This page is neither a repository nor one of its releases. ..." | The link of a file, a branch or a commit | Copy the link of the repository's first page |
+| "This repository is not an application of this server: ..." | It was not made for Cisco Apps. The end of the message says what it lacks | Check the link |
+| "This server does not install software from .... The owners it allows are in /etc/cisco-apps/install.toml, on the server." | That GitHub account is not allowed here | [What is accepted](reference.md#what-is-accepted) |
+| "This server allows no owner: /etc/cisco-apps/install.toml is not there, or names none." | The file was removed or emptied | Write `owners = ["darkponay"]` in it |
+| "GitHub has no public repository at this address." | A typing error, or a private repository | Check the link |
+| "... has no release ...", "... has no release yet.", "... is not a release of an application: their names are of the form v1.2.3." | This release does not exist, or is not one of an application | Use the repository's own link |
+| "This repository is empty." | It holds nothing yet | Check the link |
+| "This server cannot reach github.com.", "GitHub did not answer in time. Try again later.", "GitHub is not answering yet. Nothing was changed. Try again later." | No connection from this server to GitHub | `curl -I https://github.com` on the server. Behind a proxy: [Network](reference.md#network) |
+| "GitHub refuses more requests of this server for now. Try again later." | GitHub limits what one address may ask | Wait, then try again |
+| "GitHub did not answer as expected (...)." | The reason is between the parentheses. Often a proxy or a firewall that answers in GitHub's place | `curl -I https://github.com` on the server |
+| "git is not installed on this server." | The package was removed | `apt-get install git` |
+| "This server cannot read the link (...)." | A fault of this server, such as a full disk | `df -h`, then try again |
+
+### The installation is refused
+
+Nothing was changed.
+
+| What you see | Why | What to do |
+|---|---|---|
+| "... needs cisco-apps level ...: upgrade Cisco Apps first." | The application is newer than Cisco Apps | [Upgrade](setup.md#upgrade) Cisco Apps, then the application |
+| "... does not use this server's login: a newer version is needed." | An old version of the application | Use its latest release |
+| "... is older than the version installed, ...: it cannot be installed over it.", "Version ... is installed: an older one is not installed over it." | A version is never installed over a newer one | Use a newer release |
+| "The release ... holds version ...: its files were not changed for it." | A mistake in that release | Use another release. Tell its author |
+| "This version changed on GitHub since it was shown." | A newer commit came after **Next** | Click **Next** again |
+| "The disk of ... is too full: ... MB are needed, ... MB are free." | As it says | `df -h`, then free some space. The copy of an application that runs well may go: `rm -r /var/backups/cisco-apps/cisco-xxx` |
+| "Another installation is in progress on this server.", "Another session is installing software (started by ...): this page follows it." | One runs at a time | Wait for its end |
+| "The installed version cannot be copied (...)." | The backup failed, often because the database cannot be read | The reason is between the parentheses. The service's own log may say more |
+| "The installer of this server does not answer (...). Nothing was changed." | "cisco-apps-install.socket": the installations from the pages were turned off. Another name: the command is missing | `systemctl enable --now cisco-apps-install.socket`, or use the command line. Missing: `bash /opt/cisco-apps/src/deploy/install.sh` |
+| "The installer of this server did not say whether it started: ..." | No answer in time | Look at "Installation Status" before you try again |
+
+### The installation failed
+
+"Installation Status" says why, and what runs now. Its log has the rest.
+
+| What you see | What runs now | What to do |
+|---|---|---|
+| "The installation of ... failed: .... Nothing was changed." | What ran before | Correct the reason, install again |
+| "... was put back and is running." | The version before. [How](reference.md#backups-and-the-way-back) | Read the end of the log: it has the last lines of the new version's own log |
+| "... runs, but not all of version ... could be put back (the log says what). Install it again." | The version before, without some of its files | Read the log, then install that version, or a newer one |
+| "... could not be put back: ... does not run. Its copy is on the server, in ...." | Nothing | `journalctl -u cisco-xxx -n 50`. Then install the same version again: it repairs |
+| "... was removed again. Its settings and its data are kept." | Nothing: it was the first installation | Read the log, correct, install again |
+| "... does not run, and not all of it could be removed (the log says what). ..." | Nothing. Some of its files are left | The same: the next installation uses them again |
+| "... runs: it is not undone. Install it again." | The new version, but one step failed after it | Correct the reason, install again |
+| "The installation of ... was interrupted (the server restarted, or the installer was stopped). ..." | Not known. Nothing was put back | Look at **System > Installed Applications**, then install it again |
+| "It is not known whether ... runs: check it, then install it again." | Not known | The same |
+
+| Reason in the message | Why | What to do |
+|---|---|---|
+| "unexpected error: ..." | A fault that the installer did not foresee | Look at the application, then install it again. The journal has more: `journalctl -t cisco-apps-install`, `journalctl -u 'cisco-apps-install@*'` |
+| "... does not stay in service" | The new service stops, or does not answer for 30 seconds in a row | The log shows its last 30 lines |
+| "Apache refuses its configuration (the log says why)" | A file of Apache is wrong. The application's own were put back | `apache2ctl configtest` names the file and the line |
+| "Apache does not start: no application can be reached ..." | As it says | `systemctl status apache2`, `journalctl -u apache2 -n 50` |
+| "an application's Apache snippets do not remove its HTTPS header (above): upgrade that application first" | An old application on this server. The log names the header | Upgrade that application, then Cisco Apps |
+| "the installer had not ended after 2 hours: it was stopped" | A very slow server or network | Install again |
+| "the installer stopped (exit status ...)" | See the last lines of the log | The same |
+
+After a success, the Status box may still show a line:
+
+- "The shared login does not answer ...: nobody can log in to it yet": `systemctl status cisco-apps`.
+- "... does not answer at https://...: see Apache's error log on the server.": see [Logs](#logs).
+- "... kept as it is": a file that you had changed was not replaced. This is normal for the certificate of the server.
+
+### The installer, run by hand
+
+What `bash /opt/cisco-apps/src/deploy/install.sh` may say before it stops:
+
+| What you see | What to do |
+|---|---|
+| "error: run as root (su - or sudo -i first), or with --dry-run to see the steps" | Become root |
+| "error: this server is not Debian 13" | Use Debian 13 |
+| "error: not a full host name: ..." | Give one with a dot: `--host svc.example.net` |
+| "error: not a host name or IPv4 address: ... (--publisher)" | Give the publisher's name alone, without `https://` or port |
+| "WARNING: ... cannot be reached on port 8443 (above): CUCM's images are not fetched now" | The installation goes on, without CUCM's images. Check the name and the firewall, then run it again |
+| "error: cisco-apps is installed for ... : this script does not move it to another name (...)" | The name cannot be changed. [Uninstall](setup.md#uninstall), then install with the new name |
+| "WARNING: ... presents another certificate than the one accepted earlier (...)" | CUCM's certificate was renewed. Compare the new SHA-256 with CUCM's, then accept it |
+| "error: cisco-apps did not start (above: its last log lines; systemctl status cisco-apps): Apache was not changed" | Read the lines above it |
+| "error: Apache refused cisco-apps' files (above): they were taken back, apache2 was not restarted" | Read what Apache says above it. The sites work as before |
+| "error: Apache refuses its configuration (above; not cisco-apps' files: unchanged): apache2 was not restarted" | Another file of Apache is wrong: `apache2ctl configtest` names it |
+| "WARNING: ... and ... proxy to the same backend host, ...: one application would answer for the other" | Upgrade the application whose address is `http://localhost/...`. The installation goes on |
+
+## Logs
+
+```bash
+journalctl -u cisco-apps                  # the service: logins, refusals, settings changed, reads of CUCM
+journalctl -t cisco-apps-install          # the installations and upgrades: who asked, how each one ended
+less /var/lib/cisco-apps-install/log      # the whole log of the last installation
+less /var/log/apache2/svc-ssl-error.log   # Apache, HTTPS site: why a page did not come
+less /var/log/apache2/svc-ssl-access.log  # Apache, HTTPS site: each request
+```
+
+Port 80 has its own two files, `svc-error.log` and `svc-access.log`. `svc` is the first part of the server's name.
+
+Lines of the service worth knowing:
+
+| Line | Meaning |
+|---|---|
+| `login bjones (end, Standard CCM Super Users, UDS) from 192.0.2.10, to cisco-pdm` | who logged in, through which group, from where, to which application |
+| `login refused for bjones from 192.0.2.10: CUCM refused the password` | a wrong password, or a locked account |
+| `login of bjones from 192.0.2.10: password accepted, but CUCM refuses the check (no "Standard CCM End Users")` | a role is missing |
+| `login refused from 192.0.2.10: not an administrator's account (password not sent)` | the name typed is not in the list |
+| `login throttled from 192.0.2.10` | too many wrong passwords: nothing was sent |
+| `administrators: added ...; removed ...` | the groups changed in CUCM |
+| `administrators: reading CUCM failed: ...` | CUCM cannot be read. Said once, then every hour |
+| `CUCM refused the API user's password (account locked, or password changed?): nothing is sent before 15:42, then one request tries again` | the AXL account is refused |
+| `administrators: CUCM can be read again` | the end of the trouble |
+| `bjones saved “CUCM Settings”: ...` | which settings were changed, and by whom |
+
+Never in the log: a password, a setup code, a name typed that is not an administrator's (it may be a password typed in
+the wrong field).

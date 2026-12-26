@@ -48,8 +48,8 @@ class Section:
     topics: tuple[Topic, ...]
 
 
-# The table of contents, as CUCM's help orders it: the guide, the overview, then one part per
-# menu with a topic per page.
+# The table of contents, as CUCM's help orders it: the guide, the overview, one part per menu
+# with a topic per page, then what to do when something is wrong.
 SECTIONS = (
     Section("About this Guide", (Topic("about-guide", "About this Guide"),)),
     Section("Cisco Apps Administration Overview", (
@@ -65,6 +65,7 @@ SECTIONS = (
         Topic("general", "General Settings"),
     )),
     Section("Software Upgrades Menu", (Topic("software", "Install/Upgrade"),)),
+    Section("Troubleshooting", (Topic("troubleshooting", "Troubleshooting"),)),
 )
 TOPICS = {topic.id: topic for section in SECTIONS for topic in section.topics}
 

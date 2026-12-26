@@ -16,7 +16,7 @@ ciscoapps_client.web has the pages' side of it (Starlette): the header and its m
 the inactivity box. ciscoapps_client.testing: cisco-apps' answers, for an application's tests.
 
 It asks cisco-apps' service on this application's own Unix socket, /run/cisco-apps.d/<application>/apps.sock: only its
-system user can reach it, and no password is needed. See cisco-apps' README, "For applications".
+system user can reach it, and no password is needed. See cisco-apps' docs/developers/contract.md, "The library".
 """
 
 from __future__ import annotations

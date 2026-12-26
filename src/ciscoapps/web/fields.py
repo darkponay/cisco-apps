@@ -72,7 +72,7 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
           "Type the publisher's name (FQDN) or IP address, without https://, port or path.",
           required=True, placeholder="cucm-pub.example.net"),
     Field("cucm.api_user", "AXL Account", "text",
-          "The CUCM application user of this server's applications (see the README, “CUCM setup”).",
+          "The CUCM application user of this server's applications (see the documentation, “CUCM setup”).",
           f"Type the user ID of a CUCM application user ({MAX_NAME} characters at most, without quotation marks, "
           "backslashes, “:” or control characters).",
           required=True, size=30, placeholder="cisco-apps-api"),

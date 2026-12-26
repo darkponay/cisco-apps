@@ -2,7 +2,7 @@
 
 __version__ = "1.2.0"
 
-# What an application may rely on, raised when that changes (README.md, "For applications"):
+# What an application may rely on, raised when that changes (docs/developers/contract.md, "Levels"):
 # 1  Apache with proxy, proxy_http, headers, setenvif, ssl and alias; the host's sites with their .d folders, named by
 #    cisco-apps-update --site; python3 (3.11 or later) and python3-venv; CUCM's images in /var/www/cisco-apps/cucm/ (any
 #    of them may be missing); /etc/cisco-apps.d/ and cisco-apps-update; the presets of Cisco PDM and Cisco UMB.

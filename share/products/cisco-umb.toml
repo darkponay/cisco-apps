@@ -1,4 +1,4 @@
-# Cisco UMB on the host's root page: its entry while /etc/cisco-apps.d/cisco-umb.toml exists (Cisco UMB's
+# Cisco UMB in the menu Navigation: its entry while /etc/cisco-apps.d/cisco-umb.toml exists (Cisco UMB's
 # installer writes that file; a key set there wins over this one).
 name = "Cisco Unified Messaging Bridge"
 url = "/umb/about"

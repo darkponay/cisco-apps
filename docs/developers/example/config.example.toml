@@ -1,0 +1,14 @@
+# Cisco Hello's settings file, /etc/cisco-hello/config.toml. deploy/install.sh writes it once, from config.example.toml,
+# with the server's own name in the place of the example's, and never overwrites it.
+#
+# It holds only what the service needs before its database and its pages exist. Every other setting has its page. The
+# login, the administrators, CUCM's address and the time zone are Cisco Apps', the same for every application.
+
+[database]
+path = "/var/lib/cisco-hello/cisco-hello.db"
+
+[web]
+# The Unix socket that Apache connects to. cisco-apps-install reads this line too: it asks /health there.
+listen_socket = "/run/cisco-hello/http.sock"
+# The pages' address, as the browser shows it. A form sent from another address is refused.
+admin_base_url = "https://svc.example.net/hello"

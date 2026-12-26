@@ -573,25 +573,31 @@ def test_require_level(capsys):
     assert "this cisco-apps gives level 7, level 8 is needed: update cisco-apps" in capsys.readouterr().err
 
 
-def test_the_readme_gives_this_version_and_level():
-    """The applications' installers and READMEs go by the README's levels: it names this one."""
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert f"cisco-apps-update --version     # cisco-apps {cau.VERSION} (level {cau.LEVEL})\n" in readme
-    assert re.search(rf"^\*\*Level {cau.LEVEL}\*\* \(cisco-apps [0-9.]+\): level {cau.LEVEL - 1},", readme, re.M)
-    assert f"\n**Level {cau.LEVEL + 1}**" not in readme
-    assert f"> Status: cisco-apps {cau.VERSION} " in readme and f"Its level is still {cau.LEVEL}," in readme
-    assert "git clone https://github.com/darkponay/cisco-apps.git /opt/cisco-apps/src\n" in readme
+def document(name: str) -> str:
+    return (ROOT / name).read_text(encoding="utf-8")
 
 
-def test_the_readme_gives_the_link_of_every_application():
+def test_the_documents_give_this_version_and_level():
+    """The applications' installers and documents go by the levels of docs/developers/contract.md: it names this one."""
+    command = "cisco-apps-update --version     # cisco-apps "
+    assert f"{command}{cau.VERSION} (level {cau.LEVEL})\n" in document("docs/use.md")
+    contract = document("docs/developers/contract.md")
+    assert re.search(rf"^\*\*Level {cau.LEVEL}\*\* \(cisco-apps [0-9.]+\): level {cau.LEVEL - 1},", contract, re.M)
+    assert f"\n**Level {cau.LEVEL + 1}**" not in contract
+    assert f"\n> Cisco Apps {cau.VERSION}. It gives level {cau.LEVEL} to the applications " in document("README.md")
+    assert "git clone https://github.com/darkponay/cisco-apps.git /opt/cisco-apps/src\n" in document("docs/setup.md")
+
+
+def test_the_documents_give_the_link_of_every_application():
     """The administrator copies it: the pages list no application."""
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    table = readme.split("\n## The applications\n", 1)[1].split("\n**On the pages**", 1)[0]
+    setup = document("docs/setup.md").split("\n## The applications\n", 1)[1].split("\n**On the pages**", 1)[0]
+    readme = document("README.md").split("\n### The applications\n", 1)[1].split("\n## ", 1)[0]
     products = cau.read_products(SHARE / "products", pytest.fail)
     assert len(products) == 5
     for product in products:
-        assert f"| {product.name} | `https://github.com/darkponay/{product.key}` |\n" in table
-    assert "| Cisco Apps | `https://github.com/darkponay/cisco-apps` |\n" in table
+        assert f"| {product.name} | `https://github.com/darkponay/{product.key}` |\n" in setup
+        assert f"| {product.notice} | `https://github.com/darkponay/{product.key}` |\n" in readme
+    assert "| Cisco Apps | `https://github.com/darkponay/cisco-apps` |\n" in setup
 
 
 def test_require_writes_nothing(dirs):

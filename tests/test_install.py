@@ -335,15 +335,16 @@ def test_alone_over_an_earlier_copy_it_stops(tmp_path):
     result = bash(tmp_path, f'DRY_RUN=1; FROM=clone; SRC="{posix(src)}"; copy_code; echo went-on')
     assert result.returncode == 0 and result.stdout.splitlines()[-1] == "went-on"
     assert "is there but is not a git clone: without --dry-run, it stops here" in result.stderr
-    assert f'see README.md, "Upgrade", or run {posix(src)}/deploy/install.sh' in result.stdout
+    assert f'see docs/setup.md, "Upgrade", or run {posix(src)}/deploy/install.sh' in result.stdout
     result = bash(tmp_path, f'DRY_RUN=0; FROM=clone; SRC="{posix(src)}"; copy_code; echo went-on')
     assert result.returncode == 1 and "went-on" not in result.stdout
-    assert 'is not a git clone: see README.md, "Upgrade"' in result.stderr
+    assert 'is not a git clone: see docs/setup.md, "Upgrade"' in result.stderr
     assert sorted(p.name for p in src.parent.iterdir()) == ["src"]
 
 
 def clone(tmp_path: Path, git: bool = True) -> Path:
-    """/opt/cisco-apps/src as the README's install leaves it: a clone of the repository (or a copy)."""
+    """/opt/cisco-apps/src as the first installation leaves it (docs/setup.md, "Install"): a clone of the repository (or
+    a copy)."""
     src = tmp_path / "opt" / "cisco-apps" / "src"
     for path in ("bin/cisco-apps-update", "share/index.html", "deploy/install.sh"):
         (src / path).parent.mkdir(parents=True, exist_ok=True)
@@ -357,7 +358,7 @@ def clone(tmp_path: Path, git: bool = True) -> Path:
 @needs_bash
 @pytest.mark.parametrize("spelled", ["{src}", "{src}/.", "{opt}/./src", "{opt}/../cisco-apps/src"])
 def test_run_from_the_clone_itself_it_uses_the_code_where_it_is(tmp_path, spelled):
-    """The README's install: bash /opt/cisco-apps/src/deploy/install.sh. Never copied onto itself,
+    """The first installation: bash /opt/cisco-apps/src/deploy/install.sh. Never copied onto itself,
     however the path is written: the clone would lose its .git."""
     src = clone(tmp_path)
     before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
@@ -378,7 +379,7 @@ def test_run_from_an_earlier_copy_in_place_it_uses_it_where_it_is(tmp_path):
     result = bash(tmp_path, f'DRY_RUN=0; FROM=copy; CHECKOUT="{posix(src)}"; SRC="{posix(src)}"; '
                             f'PREFIX="{posix(src.parent)}"; copy_code; echo went-on')
     assert result.returncode == 0 and result.stdout.splitlines()[-1] == "went-on"
-    assert "the code is already there" in result.stdout and '(to upgrade it: README.md, "Upgrade")' in result.stdout
+    assert "the code is already there" in result.stdout and '(to upgrade it: docs/setup.md, "Upgrade")' in result.stdout
     assert not (src.parent / "src.new").exists() and not (src.parent / "src.old").exists()
 
 
@@ -403,14 +404,14 @@ git() {
 @needs_bash
 @pytest.mark.parametrize("way", ["clone", "pull", "itself"])
 def test_the_code_is_readable_by_every_user_whatever_roots_umask(tmp_path, way):
-    """git clone, git pull and the README's clone by hand keep root's umask: cisco-apps-update, which
+    """git clone, git pull and the first clone, by hand, keep root's umask: cisco-apps-update, which
     any user may run (--check), and share/ next to it would be root's alone. After each of them, the
     code and its folder are made readable by all, as a copy is."""
     prefix = tmp_path / "opt" / "cisco-apps"
     src = prefix / "src"
     if way != "clone":
         clone(tmp_path)
-        # As the README's clone leaves them under umask 077, $PREFIX included (git made it).
+        # As the first clone leaves them under umask 077, $PREFIX included (git made it).
         for path in (prefix, *prefix.rglob("*")):
             path.chmod(0o700 if path.is_dir() or path.name == "cisco-apps-update" else 0o600)
     given = {"clone": "FROM=clone; REPO_URL=https://git.example.net/cisco-apps.git", "pull": "FROM=clone",

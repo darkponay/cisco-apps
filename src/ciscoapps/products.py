@@ -1,7 +1,8 @@
 """The installed applications: their product files, /etc/cisco-apps.d/<application>.toml, and their presets.
 
-Each application's installer writes its own file (README.md, "Product files"). The service and cisco-apps-update read
-them. A file that cannot be used is left out with a warning: one application's mistake never takes the others away.
+Each application's installer writes its own file (docs/developers/contract.md, "The product file"). The service and
+cisco-apps-update read them. A file that cannot be used is left out with a warning: one application's mistake never
+takes the others away.
 
 Python's standard library only: cisco-apps-update runs with the system's Python, before anything is installed.
 """

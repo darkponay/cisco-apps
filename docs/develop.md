@@ -1,0 +1,116 @@
+# Work on Cisco Apps
+
+Cisco Apps is a Python application (3.11 or later): Starlette and Jinja2 for the pages, httpx for CUCM, SQLite for the
+data. To create an application of your own: [Create an application](developers/README.md).
+
+## Run the tests
+
+From the repository's folder:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e '.[test]'
+.venv/bin/pytest
+```
+
+On Windows, the same with `.venv\Scripts\` in place of `.venv/bin/`.
+
+The tests need no server and no CUCM. They have their own:
+
+| File | What it stands for |
+|---|---|
+| `tests/fakes.py` | CUCM (AXL and UDS), and the service connected to it |
+| `tests/fake_host.py` | a server on which `cisco-apps-install` installs: its folders, its systemd, its applications |
+| `tests/idle_js_sim.js` | a browser, for the script of the inactivity box |
+
+Some tests need a program. Without it they are skipped, and pytest says so:
+
+| Program | Tests |
+|---|---|
+| `bash` | the installer's functions (`tests/test_install.py`) and a part of `tests/test_software_install.py` |
+| `openssl` | the certificates |
+| `node` | the script of the inactivity box |
+
+`tests/test_software_install.py` makes repositories of its own with `git`. A few tests need Linux: Unix sockets, file
+modes, locks.
+
+## The code
+
+| File | What it does |
+|---|---|
+| `src/ciscoapps/` | the service: the login page, the pages, the applications' private sockets |
+| `src/ciscoapps/config.py`, `store.py` | the settings, and the database |
+| `src/ciscoapps/server.py` | the service's state: the settings in use, the administrators read from CUCM |
+| `src/ciscoapps/private.py` | what an application asks: who is logged in, which CUCM, which certificate |
+| `src/ciscoapps/products.py`, `installed.py` | the product files, and the applications installed |
+| `src/ciscoapps/cli.py` | the command `cisco-apps` |
+| `src/ciscoapps/cucm/` | the requests to CUCM. `soap.py` keeps a refused password from being sent again |
+| `src/ciscoapps/web/` | the pages. `sessions.py` holds the sessions and the count of wrong passwords |
+| `src/ciscoapps/web/templates/help/` | the online help, a file per topic. The table of contents is in `web/onlinehelp.py` |
+| `client/` | `ciscoapps_client`, the library that each application installs |
+| `bin/cisco-apps-update` | CUCM's images, the private sockets, the level |
+| `bin/cisco-apps-install` | the installations, the copies and the way back |
+| `deploy/` | the installer, the systemd units, the Apache files |
+| `share/products/` | the presets: the names and the order of the present applications |
+| `share/index.html`, `root.css` | the page shown while the service is stopped |
+| `docs/developers/` | what the developers of applications read, with a complete [example](developers/example/README.md) |
+
+`bin/cisco-apps-update` and `bin/cisco-apps-install` use Python's standard library only: they run before the Python
+environment exists, or while it is replaced.
+
+**The database.** `MIGRATIONS` in `store.py` holds one entry for each version of the tables. Add an entry at the end.
+Never change one that was published.
+
+**The version** is in `src/ciscoapps/__init__.py` and in `client/pyproject.toml`. The tests compare it with
+[Commands](use.md#commands) and with the README's Status.
+
+**The level** says what the applications may rely on. When to raise it, and how to add a preset, a Debian package, a
+module of Apache or an image of CUCM:
+[Changing Cisco Apps for an application](developers/contract.md#changing-cisco-apps-for-an-application). The levels
+until now: [Levels](developers/contract.md#levels).
+
+**The documents.** `tests/test_docs_layout.py` checks their titles, their order and their links. The same file is in
+every application. Comments and messages of the code name a document so: `docs/setup.md, "Upgrade"`. The test checks
+that this section exists.
+
+## Try a change
+
+**The service alone**, on your computer, with a new database:
+
+```bash
+printf 'host = "svc.example.net"\n' > /tmp/settings.toml
+.venv/bin/cisco-apps --settings-file /tmp/settings.toml --database /tmp/test.db serve \
+    --listen 127.0.0.1:8091 --apps-dir /tmp/apps.d --presets share/products
+curl http://127.0.0.1:8091/health
+```
+
+The pages answer only to requests that Apache marks as HTTPS, with the header `X-Cisco-Apps-Https: 1`. The tests send
+it. These options of `serve` are for tests only, and the command's help does not show them.
+
+**The installer**, on any Debian 13: `bash deploy/install.sh --dry-run` changes nothing.
+
+**A version that is not published**, on a test server, as root:
+
+```bash
+cisco-apps-install --folder /root/cisco-apps
+```
+
+It does what an installation from a link does, with the copy and the way back. It takes an application's folder too.
+
+**A release** is a tag of the form `v1.2.0`, with the same version in the code: see
+[The repository and its link](developers/contract.md#the-repository-and-its-link).
+
+## Not tested
+
+- **The uninstallation of Cisco Apps.** The commands of [Set up](setup.md#cisco-apps-itself) come from reading the
+  installer. They were not run.
+- **Another CUCM than version 15.** An older AXL version can be chosen, but no test on an older CUCM is recorded here.
+- **The reduced AXL role**, "Standard AXL Read Only API Access". It is not known if CUCM lets it read the groups. The
+  pages say so when CUCM refuses.
+- **CUCM's exact answer for an account without an AXL role**, 401 or 403. Both are refused, so nobody gets in by
+  mistake. The message may then say "wrong password".
+- **The "Enhanced Security Credential Policy".** What is written about it follows from its limits (3 wrong passwords
+  in 15 minutes) and from the code. It was not tried.
+- **A server behind a proxy.** The way of [Network](reference.md#network) comes from reading the code.
+- **Very large repositories.** The page gives 18 seconds to read a link. The present applications need much less; the
+  time of a big one is not known.

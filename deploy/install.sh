@@ -14,17 +14,17 @@
 # (--publisher; --publisher "" for none). When this system's authorities do not trust the publisher's
 # certificate, it shows its SHA-256 fingerprint and asks whether to accept it.
 #
-# The first time, run it from a clone of the repository in /opt/cisco-apps/src (README.md, "Install on Debian
-# 13"): the code is used where it is. Then cisco-apps-install, which this script puts on the host, runs it: it
-# installs and upgrades the applications, cisco-apps included, from their repositories' links, on the pages
-# (Software Upgrades > Install/Upgrade) or on the server's command line (README.md, "The applications").
+# The first time, run it from a clone of the repository in /opt/cisco-apps/src (docs/setup.md, "Install"): the
+# code is used where it is. Then cisco-apps-install, which this script puts on the host, runs it: it installs and
+# upgrades the applications, cisco-apps included, from their repositories' links, on the pages (Software
+# Upgrades > Install/Upgrade) or on the server's command line (docs/setup.md, "The applications").
 # From a copy elsewhere (path/to/cisco-apps: what cisco-apps-install does), it copies that copy to
 # /opt/cisco-apps/src; alone (not in a copy of the repository), it clones --repo (default: the public GitHub
 # repository) into /opt/cisco-apps/src, or updates that clone. Each time:
 #   - it warns when two snippets of a site proxy to the same backend host through different sockets
 #     (one application would answer for the other), and stops before any change while an
 #     application's snippet sets its HTTPS marker header and its snippets do not remove the one
-#     clients send (README.md, "For applications");
+#     clients send (docs/developers/contract.md, "Apache");
 #   - the product files of /etc/cisco-apps.d/ (the installed applications') are left as they are;
 #   - a site file of Apache that differs from cisco-apps' is shown, and replaced (kept as .bak) only if
 #     you say so; without a terminal, it is kept. cisco-apps' own two snippets are replaced (kept as
@@ -68,12 +68,12 @@ SITE=""                                  # the host's sites: $SITE (80) and $SIT
                                          # its first label (svc.example.net: svc); set by find_host
 EXAMPLE_HOST_RE='svc\.example\.net'      # the host name written in deploy/apache/*.conf
 EXAMPLE_SITE_RE='\bsvc\b'                # and its sites' name, there too (svc.d/, svc-ssl.conf...)
-# The applications' Debian packages (README.md, "For applications": levels 3 and 5), all of them, however
+# The applications' Debian packages (docs/developers/contract.md, "Levels": 3 and 5), all of them, however
 # this script is run: the applications' installers install none. ssl-cert: Debian's self-signed
 # certificate for this host's name, until a real one. git: cisco-apps-install fetches every application
 # (cisco-apps too) from its public GitHub repository. ca-certificates: HTTPS to GitHub,
 # PyPI, and CUCM / Unity Connection / Stalwart when no CA is pasted. curl: the health and redirect
-# checks the READMEs give. sudo: the "sudo -u <app> <app> ..." commands the applications print and
+# checks the documents give. sudo: the "sudo -u <app> <app> ..." commands the applications print and
 # document (their command line names the actor from SUDO_USER); Debian's sudo lets the members of
 # group sudo become root, and this script adds nobody to it.
 # From build-essential on (level 5): the compiler and the libraries Cisco STM's Asterisk is built with.
@@ -233,8 +233,8 @@ find_host() {
 # by the URL after "|" only, and finds them by the longest prefix of a request's URL: two snippets
 # of one site whose URLs have the same scheme and host (http://localhost/ and http://localhost/ui/,
 # say) with different sockets share the socket of one of them, and one application answers for
-# both. Hence each application's own host name in that URL (README.md, "For applications"). Each site is read on its
-# own (its workers are its own); a warning only, before anything is changed: the snippets are the
+# both. Hence each application's own host name in that URL (docs/developers/contract.md, "Apache"). Each site is
+# read on its own (its workers are its own); a warning only, before anything is changed: the snippets are the
 # applications' to fix.
 backends() {
     say "The applications' backends"
@@ -293,7 +293,7 @@ backends() {
 # The applications' HTTPS markers. An application tells its service that a request came over HTTPS
 # with a request header of its own (Cisco PDM: X-Cisco-Pdm-Https), set in its snippet of $SITE-ssl.d.
 # The host's sites do not remove that header from clients' requests: each application's snippets do,
-# at their top, in both folders (README.md, "For applications"). Without that, a client could say its
+# at their top, in both folders (docs/developers/contract.md, "Apache"). Without that, a client could say its
 # plain HTTP request came over HTTPS: checked before anything is changed.
 markers() {
     say "The applications' HTTPS markers"
@@ -369,7 +369,7 @@ packages() {
 }
 
 # git clone and git pull keep root's umask (027 or 077 on a hardened system): the files they write,
-# and the folders git makes on the way (/opt/cisco-apps, for the README's clone), would be root's
+# and the folders git makes on the way (/opt/cisco-apps, for the first clone), would be root's
 # alone. cisco-apps-update must stay readable by any user (--check: its docstring), and share/ next
 # to it: after each of them, the code is made readable by all, as a copy is. X: the folders, and the
 # files git made executable (git status stays clean).
@@ -382,9 +382,10 @@ copy_code() {
             run chmod -R u=rwX,go=rX "$SRC"
         elif [ -e "$SRC" ]; then
             [ "$DRY_RUN" = 1 ] ||
-                die "$SRC is there but is not a git clone: see README.md, \"Upgrade\", or run $SRC/deploy/install.sh"
+                die "$SRC is there but is not a git clone: see docs/setup.md, \"Upgrade\"," \
+                    "or run $SRC/deploy/install.sh"
             warn "$SRC is there but is not a git clone: without --dry-run, it stops here"
-            note "see README.md, \"Upgrade\", or run $SRC/deploy/install.sh"
+            note "see docs/setup.md, \"Upgrade\", or run $SRC/deploy/install.sh"
         else
             run install -d -m 755 "$PREFIX"
             run git clone "$REPO_URL" "$SRC"
@@ -396,8 +397,8 @@ copy_code() {
     # Never copied onto itself: it would lose its .git.
     if [ "$CHECKOUT" -ef "$SRC" ]; then
         note "running from $SRC: the code is already there"
-        note "(to upgrade it: README.md, \"Upgrade\")"
-        # The README's clone: made by hand, with root's umask, and $PREFIX with it (see above).
+        note "(to upgrade it: docs/setup.md, \"Upgrade\")"
+        # The first clone (docs/setup.md, "Install"): made by hand, with root's umask, and $PREFIX with it (see above).
         run install -d -m 755 "$PREFIX"
         run chmod -R u=rwX,go=rX "$SRC"
         return
@@ -818,7 +819,7 @@ main() {
     say "Done"
     note "Next: open https://$HOST/, finish the setup if it is not done yet, then install the applications you want in"
     note "Cisco Apps Administration, Software Upgrades > Install/Upgrade: it asks for the link of each one's repository"
-    note "(README.md, \"The applications\")"
+    note "(docs/setup.md, \"The applications\")"
 }
 
 main

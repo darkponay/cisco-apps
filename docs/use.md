@@ -1,0 +1,229 @@
+# Use Cisco Apps
+
+What is common to every application of the server is done here: logging in, choosing who may, the connection to CUCM,
+the installations. What belongs to one application is on that application's own pages.
+
+## The pages
+
+`https://svc.example.net/` is the login page. "Cisco Apps Administration", `https://svc.example.net/cisco-apps/`, has
+these pages:
+
+| Menu | What it is for |
+|---|---|
+| **System > Administrators** | who may log in, and through which group |
+| **System > Installed Applications** | the applications, their versions, and whether they run |
+| **System > CUCM Settings** | the publisher, the AXL account, its password, CUCM's certificate |
+| **System > Administrator Access** | the CUCM groups and accounts that may log in |
+| **System > General Settings** | the time zone of the times shown, in every application |
+| **Software Upgrades > Install/Upgrade** | installing or upgrading an application, or Cisco Apps |
+| **Help > Contents**, **Help > This Page** | the online help, in a window of its own |
+| **About** (also **Help > About**) | the version, when CUCM was last read, your previous login |
+
+The pages look like CUCM's and work like them. The **Navigation** menu, at the top right, leads to the other
+applications and to Cisco Unified CM Administration: choose one, then **Go**. The **Status** box says what the last
+action did.
+
+## The login
+
+One login opens every application of the server. **Logout**, in any of them, closes them all.
+
+**To log in:**
+
+1. Open `https://svc.example.net/`, by this exact name.
+2. **Navigation**: choose the application to open. The server's address alone chooses Cisco Apps Administration. An
+   application's own address, such as `https://svc.example.net/pdm/`, chooses that application.
+3. **Username** and **Password**: those of your CUCM account. The user ID is written in full, as CUCM shows it.
+4. Click **Login**.
+
+**Who may log in.** The members of the CUCM groups chosen in **System > Administrator Access** ("Standard CCM Super
+Users" by default), and the accounts named there. They can be application users or end users of CUCM. Whoever may log
+in may use every application: there is no right per application.
+
+**How the password is checked.** By CUCM, once, at each login. It is neither stored nor logged.
+
+| Account | Checked with | What it needs in CUCM |
+|---|---|---|
+| Application user | AXL | an AXL role, for example "Standard AXL API Access" |
+| End user | User Data Services (UDS) | the role "Standard CCM End Users" |
+
+For an end user synchronized from LDAP, CUCM asks the directory. The directory's own rules for wrong passwords then
+apply.
+
+**Wrong passwords.** After 3 wrong passwords for an account, the login page sends nothing more to CUCM for it, until 30
+minutes have passed since the last one. The limit is 2 for the AXL account, and 10 for one client address. The count is
+the same for all the applications. A login that succeeds clears the account's count. A restart of Cisco Apps does not.
+
+This is meant to leave your account usable: CUCM locks an account, whoever tries, by its credential policy.
+
+| Policy of the account in CUCM | It locks after | For |
+|---|---|---|
+| "Default Credential Policy" | 5 wrong passwords in 30 minutes | 30 minutes |
+| "Enhanced Security Credential Policy" | 3 wrong passwords in 15 minutes | until an administrator unlocks it |
+
+So with the "Enhanced Security Credential Policy", 3 wrong passwords on this login page do lock the account in CUCM.
+
+**The session.** It is the same one for all the applications.
+
+- It ends after 30 minutes without a click, and after 8 hours in any case.
+- Five minutes before the end, a box says "Your Session is about to expire." **Continue** extends the session, **Sign
+  Out** closes it.
+- A restart of Cisco Apps ends every session. A restart of an application ends none.
+
+**When CUCM does not answer**, nobody can log in: no password can be checked. Open sessions go on for 15 minutes, with
+the last list of administrators read. Then the pages say that the rights cannot be checked.
+
+**When Cisco Apps does not run**, `https://svc.example.net/` says so, and nobody can open the pages of any
+application. The applications' work goes on: the phones' directories, the trunks, the voice messages.
+
+What the login page can answer, and what to do: [Nobody can log in](troubleshoot.md#nobody-can-log-in).
+
+## Administrators
+
+CUCM decides who is an administrator. No list is kept here.
+
+**To see who may log in:** open **System > Administrators**. It shows each account, the group that lets it in, and how
+its password is checked.
+
+**To add somebody:**
+
+1. In Cisco Unified CM Administration, open **User Management > User Settings > Access Control Group**.
+2. Add the account to one of the groups chosen here, for example "Standard CCM Super Users".
+3. An end user also needs the role "Standard CCM End Users"; an application user, an AXL role.
+
+There is no need to wait for the next read: a login with a user ID that is not in the list makes Cisco Apps read the
+groups again. If this first try is refused, try again 10 seconds later.
+
+**To remove somebody:** take the account out of the group in CUCM. It loses access to every application at its next
+click after the next read, one minute later by default.
+
+**To let another CUCM group in**, or a single account:
+
+1. Open **System > Administrator Access**.
+2. Write the group's exact name in "Administration Groups", or the user ID in "Administrator Accounts": one per line.
+3. Click **Save**. The groups are read in CUCM first. Nothing is saved if nobody could log in any more. You are warned
+   if you would lose your own access.
+
+A group of its own, for example `Cisco Apps Administrators`, lets people in without making them CUCM administrators.
+
+**To check one account** without the login page, on the server:
+
+```bash
+sudo -u cisco-apps cisco-apps admins              # who may log in, with a WARNING where a role is missing
+sudo -u cisco-apps cisco-apps admins test bjones  # asks for the password, and has CUCM check it once
+```
+
+The second command counts as one login: a wrong password counts in CUCM.
+
+## The connection to CUCM
+
+Everything is in **System > CUCM Settings**. **Test Connection** tests the values on the page and saves nothing.
+**Save** tests them too, and saves nothing if they do not work. A saved change is in service at once here, and within
+30 seconds in every application. Nobody is logged out.
+
+**To change the password of the AXL account:**
+
+1. Change it in Cisco Unified CM Administration.
+2. At once, type the new one in "AXL Account Password", then click **Save**.
+
+Do not wait between the two. As soon as CUCM refuses the old password, Cisco Apps, Cisco PDM and Cisco PRC each stop
+after one try. That is already three wrong passwords, enough to lock the account with the "Enhanced Security
+Credential Policy". To avoid it, make a second account with the same group, and save it here in place of the first.
+
+**To use another publisher or another account:** type the new value, and the password again. A saved password is never
+sent to another address, or for another account. Cisco PDM restarts by itself for another publisher.
+
+**When nobody can log in any more** (the password was changed in CUCM, and nobody saved it here):
+
+1. On the server: `sudo -u cisco-apps cisco-apps setup-code`. It prints a code, and the address to open.
+2. The setup wizard opens with the present settings. Correct them, then **Finish**.
+
+### CUCM's certificate
+
+Cisco Apps and the applications always check CUCM's certificate. There are two ways to trust it:
+
+- **"CUCM Certificate" is empty**: it must be signed by an authority that this server trusts. This is best when a public
+  authority signed it, such as Let's Encrypt. Its renewals then need nothing.
+- **A certificate is pasted there**: CUCM's own (self-signed), or the one of the authority that signed it. It is then
+  the only one trusted.
+
+**Use the Certificate Presented by CUCM** reads the one that the publisher presents on port 8443. It leaves the field
+empty if this server trusts it already. Else it puts it in the field: compare its SHA-256 with the "tomcat"
+certificate in **Cisco Unified OS Administration > Security > Certificate Management** before you save.
+
+**Before CUCM's certificate is renewed:**
+
+- By Cisco CLM on this server: nothing to do. It gives the new certificate to Cisco Apps, which trusts it too. The
+  page shows it under "Also Trusted".
+- In another way, with an empty field: nothing to do, if the same kind of authority signs it.
+- In another way, with CUCM's own certificate in the field: the connection stops at the renewal, and nobody can log
+  in. Paste the new certificate below the old one before, or use `setup-code` after.
+
+### After an upgrade of CUCM
+
+1. Fetch its images again, on the server as root: `cisco-apps-update --images`. Browsers keep the old ones for a day
+   at most.
+2. "AXL Version" may stay as it is: CUCM also answers older versions. Change it to the new one, then **Test
+   Connection**.
+
+## The installations
+
+**To install or upgrade** an application, or Cisco Apps: [The applications](setup.md#the-applications) and
+[Upgrade](setup.md#upgrade).
+
+**To see the last installation again:** **System > Installed Applications**, then **Related Links: Installation
+Status**. All of them, with who asked: `journalctl -t cisco-apps-install` on the server.
+
+**To forbid installations from the pages**, on the server as root:
+
+```bash
+systemctl disable --now cisco-apps-install.socket
+```
+
+The page then answers "The installer of this server does not answer". The command `cisco-apps-install` goes on
+working, and the upgrades of Cisco Apps leave this as it is. To allow them again:
+`systemctl enable --now cisco-apps-install.socket`.
+
+**To install from another GitHub account:** see [What is accepted](reference.md#what-is-accepted).
+
+## Commands
+
+On the server. The service's commands run as the user `cisco-apps`:
+
+```bash
+sudo -u cisco-apps cisco-apps setup-code        # a one-time code that opens the setup wizard, for one hour
+sudo -u cisco-apps cisco-apps settings          # every setting, and where it comes from (never the password)
+sudo -u cisco-apps cisco-apps check             # test CUCM and the database
+sudo -u cisco-apps cisco-apps admins            # who may log in, and how each password is checked
+sudo -u cisco-apps cisco-apps admins test USER  # check one password with CUCM, as the login page does (asks for it)
+```
+
+- No command changes a setting: they are changed on the pages.
+- `setup-code --minutes 15` gives the code another life than an hour (1 to 1440 minutes).
+- As root, they refuse ("run cisco-apps as the owner of /var/lib/cisco-apps"): a file of the database that belongs to
+  root could stop the service.
+- `-v`, before the command, shows more messages.
+
+The installation of applications, as root:
+
+```bash
+cisco-apps-install LINK            # say what is at this link, ask, then install or upgrade it
+cisco-apps-install LINK --yes      # the same without asking
+cisco-apps-install --folder PATH   # the same from a folder of this server, before a version is published
+cisco-apps-install --show LINK     # what is at this link, in JSON; installs nothing (any user may run it)
+```
+
+- It ends with 0 only when the installation is complete.
+- Once it has started, Ctrl+C or a lost connection does not stop it: "(the installation goes on)".
+
+The server's preparation, as root for the two that write (the first two):
+
+```bash
+cisco-apps-update               # fetch the missing images of CUCM, make the applications' private sockets
+cisco-apps-update --images      # fetch all of CUCM's images again
+cisco-apps-update --check       # check the applications' product files and the images; writes nothing
+cisco-apps-update --require 7   # exit status 0 if this cisco-apps gives level 7 or later (for installers)
+cisco-apps-update --site        # svc: the name of the Apache sites
+cisco-apps-update --host        # svc.example.net
+cisco-apps-update --probe NAME  # "trusted" or "untrusted", then the SHA-256 of NAME's certificate (port 8443)
+cisco-apps-update --version     # cisco-apps 1.2.0 (level 7)
+```
