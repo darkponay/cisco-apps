@@ -202,6 +202,9 @@ for the installation. In any order:
 | STM | SIP Trunk Manager | `https://github.com/darkponay/voice-stm` |
 | Voice Apps itself (see [Upgrade](#upgrade)) | Voice Apps | `https://github.com/darkponay/voice-apps` |
 
+PKM (Programmable Key Manager) is not in this table, as its link is refused here. It has
+[its own installation](https://github.com/darkponay/voice-pkm/blob/main/docs/setup.md).
+
 **On the pages**:
 
 1. Log in to Voice Apps Administration, then **Software Upgrades > Install/Upgrade**.
