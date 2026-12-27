@@ -196,6 +196,18 @@ pixels that this document gives. It is the size on the screen.
 
 ## The frame
 
+![CUCM Settings of Voice Apps Administration, with the numbers 1 to 7 on the parts of the page](../images/page-parts.png)
+
+| | Part | |
+|---|---|---|
+| 1 | [Header](#header) | the product, **Navigation**, the user, About, Logout |
+| 2 | [Menu bar](#menu-bar) | from System to Help |
+| 3 | [Title bar](#title-bar-and-related-links) | the page's title, Related Links |
+| 4 | [Toolbar](#toolbar) | the buttons, with their icons |
+| 5 | [Status box](#status-box) | “Status: Ready”, or the result of the last action |
+| 6 | Groups | the fields: here three groups |
+| 7 | [Bottom of the page](#bottom-of-the-page) | the same buttons, then the notes |
+
 ### The skeleton
 
 CUCM's elements, from the top of the page to the end. `#` is an id, `.` is a class.
@@ -313,7 +325,11 @@ The kit draws it, and its script opens it. Its sizes are in [Colors, sizes, icon
 
 ## Find and List page
 
-Title: `Find and List <Objects>`, in the plural. The content, in order:
+Title: `Find and List <Objects>`, in the plural.
+
+![Find and List Trunks of STM, with the numbers 1 to 5 on the parts of the list](../images/list-parts.png)
+
+The content, in order:
 
 1. **Status box.** After a search: “{0} records found”, with 0 too.
 2. **Title row** (`cuesTableTitleBg`). At the left the object's name, usually in the plural, and which rows are shown:
@@ -650,7 +666,7 @@ CUCM writes an error in red only on the few pages that ask for it. Our mistakes 
 ### Icons
 
 Every icon has its word beside it. The files are in the folder of the theme, `/ccmadmin/themes/VtgBlaf/`, unless said
-otherwise. “Kept” means that Voice Apps fetches the file (level 8). “In the kit” is the name to give to a `Button`, a
+otherwise. “Kept” means that Voice Apps fetches the file. “In the kit” is the name to give to a `Button`, a
 `Cell` or a `Fact`: `Button("Save", "save", ...)`.
 
 | Action or use | File | Kept | In the kit |

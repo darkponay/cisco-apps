@@ -72,12 +72,15 @@ Never change one that was published.
 
 **The level** says what the applications may rely on. When to raise it, and how to add a preset, a Debian package, a
 module of Apache or an image of CUCM:
-[Changing Voice Apps for an application](developers/contract.md#changing-voice-apps-for-an-application). The levels
-until now: [Levels](developers/contract.md#levels).
+[Changing Voice Apps for an application](developers/contract.md#changing-voice-apps-for-an-application). What the
+present level gives: [Levels](developers/contract.md#levels).
 
 **The documents.** `tests/test_docs_layout.py` checks their titles, their order and their links. The same file is in
 every application. Comments and messages of the code name a document so: `docs/setup.md, "Upgrade"`. The test checks
 that this section exists.
+
+**The pictures** are in `docs/images/`. They show the real pages on made-up servers, with drawings of our own in place
+of CUCM's icons: Cisco's images are never in a repository. After a change of a page, take its picture again.
 
 ## Try a change
 

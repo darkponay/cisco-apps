@@ -69,6 +69,10 @@ Who does what:
 | CUCM's images (logo, icons) | Nothing: the library's pages use them |
 | The installation from a link, the copy before an upgrade, the way back | `deploy/install.sh`, which puts the files in place |
 
+This is the page of the example, drawn by Voice Apps' library from a title, a button and one field:
+
+![Hello, Greeting Configuration: one required field, Save, and the message Update successful](../images/hello.png)
+
 **Voice Apps does not change** when you add an application. It finds yours by its files, and all their names come from
 one name, `voice-xyz`.
 

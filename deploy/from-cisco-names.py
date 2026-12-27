@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Moves a server from the old names (Cisco Apps, cisco-apps, cisco-pdm...) to the new ones (Voice Apps, voice-apps,
-voice-pdm...). Once per server, as root, before the first installation under the new names (docs/setup.md, "Upgrade"):
+voice-pdm...). Once per server, as root, before the first installation under the new names:
 
     python3 deploy/from-cisco-names.py --check    say what is found and what would be done, change nothing
     python3 deploy/from-cisco-names.py            the same, ask, then do it
@@ -10,6 +10,12 @@ voice-pdm...). Once per server, as root, before the first installation under the
 It stops the applications, gives their system users, settings and databases the new names, and takes away their old
 services and Apache files. The new versions are then installed as usual: they find the settings and the databases in
 their places. It installs nothing. Cut in the middle, it is run again: each step looks at what is still to be done.
+
+Take a snapshot of the server first: it is the simplest way back. Until each application is installed again, it is
+stopped: the phones have no directories, and with STM no call goes to the provider or comes from it.
+
+To change by hand afterwards: bookmarks of /cisco-apps/ (now /voice-apps/), mail rules on CLM's messages (their subject
+begins with "CLM:"), and the scripts and the monitoring that use an old name (it lists the files where it found one).
 
 It only knows the six names below: any other cisco-... of the server is left alone. It never changes the content of a
 database (names typed by the administrators, accounts in CUCM), but for what PDM keeps about its own place."""

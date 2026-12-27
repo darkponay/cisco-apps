@@ -213,7 +213,8 @@ service is stopped.
 | `svc-ssl` | 443 | the login page, Voice Apps' pages, and the applications |
 
 - Each application adds a file to `svc.d/` and one to `svc-ssl.d/`. It never changes the two sites. Your own additions
-  belong in a file of your own in these folders: the installers replace theirs.
+  belong in a file of your own in these folders: the installers replace theirs. Apache reads the files in alphabetical
+  order: to be read after the applications', yours needs a name such as `zz-local.conf`.
 - A site file that you changed is kept at upgrades. The installer shows the difference when it is run by hand.
 - The certificate is named in `svc-ssl.conf`, by `SSLCertificateFile` and `SSLCertificateKeyFile`. Add HSTS (the header
   `Strict-Transport-Security`) only once the server has a certificate that the browsers trust: with a self-signed one,

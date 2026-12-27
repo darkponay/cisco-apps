@@ -13,6 +13,8 @@ Voice Apps has all of that once, for one Debian server. It is installed first. T
 the links of their repositories. It is for the network administrator who runs CUCM and wants to add these
 applications to it.
 
+![Installed Applications: the five applications, their versions, and their services running](docs/images/installed-applications.png)
+
 ## What it does
 
 - **One login page**, `https://svc.example.net/`, with the look of CUCM's. One login opens every application, and one

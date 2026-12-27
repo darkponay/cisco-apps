@@ -146,13 +146,19 @@ installs, step by step: [reference](reference.md#what-the-installer-does).
 
    ([CUCM's certificate](use.md#cucms-certificate) says more.)
 5. Click **Test Connection**. The page must say "Connection to CUCM successful". Then **Next**.
+
+   ![Voice Apps Setup, step 2 of 4: the publisher, the AXL account, and the answer to Test Connection](images/setup-cucm.png)
+
 6. **Administrators**: the CUCM groups whose members may log in, one per line. Add single accounts under
    "Administrator Accounts" if you need to. Click **Read from CUCM**: the page lists who will be able to log in. Check
    that you are in the list, then **Next**.
+
+   ![Voice Apps Setup, step 3 of 4: a CUCM group, and the two accounts that it lets in](images/setup-administrators.png)
+
 7. **Finish**: read the summary, then click **Finish**. "Setup Complete" is shown. Nothing was saved before this.
 8. Click **Log In**, and log in with your CUCM account. "Voice Apps Administration" opens.
 
-**Back** opens the step before, and what you did stays. **Cancel** ends the setup: nothing is saved.
+**Back**, in steps 3 and 4, opens the step before, and what you did stays. **Cancel** ends the setup: nothing is saved.
 
 Then set the time zone of the pages, if it is not the server's: **System > General Settings**.
 
@@ -201,10 +207,15 @@ for the installation. In any order:
 1. Log in to Voice Apps Administration, then **Software Upgrades > Install/Upgrade**.
 2. Paste the link, then **Next**. The page says what is there: the application, its version, the version installed
    now, the commit, and what restarts. Nothing is changed yet.
+
+   ![Software Installation/Upgrade: Phone Directories Manager 0.3.0, not on this server yet, and the Install button](images/install-found.png)
+
 3. Click **Install**. "Installation Status" opens and follows the installation, with its log. You may leave the page:
    the installation goes on.
 4. Wait for "Installation successful: Phone Directories Manager 0.3.0 is installed and running." (with the application's
    own name and version), then **Finish**.
+
+   ![Installation Status: the installation is complete, with its duration and its log](images/installation-status.png)
 
 An application takes a few minutes. The first installation of STM compiles Asterisk: up to an hour on a small server.
 
@@ -262,59 +273,6 @@ The same as the installation, with the same link, for an application and for Voi
   `bash /opt/voice-apps/src/deploy/install.sh` on the server.
 
 Do not use `git pull` in `/opt/voice-apps/src`. After an upgrade this folder is a copy, not a clone.
-
-### From the old names
-
-Before version 1.3.0, Voice Apps was called Cisco Apps (`cisco-apps`), and the applications Cisco PDM (`cisco-pdm`),
-Cisco UMB, Cisco PRC, Cisco CLM and Cisco STM. A server installed under these names is moved once, on the server's
-command line. The pages cannot do it.
-
-The applications are stopped from step 2 until each one is installed again: count a few minutes for Voice Apps, then for
-each application. Meanwhile the phones have no directories. With STM, the calls in progress are cut, and no call goes to
-the provider or comes from it. Nothing changes in CUCM. The settings, the passwords and the databases are kept.
-
-1. If the server is a virtual machine, take a snapshot: it is the simplest way back. Then, as root, get the new version
-   and see what will be done. Nothing changes yet.
-
-   ```bash
-   git clone https://github.com/darkponay/voice-apps.git /opt/voice-apps/src
-   python3 /opt/voice-apps/src/deploy/from-cisco-names.py --check
-   ```
-
-   It stops here if the menu of this server has an application that it does not know: that one would stop working.
-   Uninstall it first, and install its version that has the new names at the end. It also shows your own files that use
-   an old name.
-
-2. Move. It asks before it begins. If it is cut in the middle, run it again.
-
-   ```bash
-   python3 /opt/voice-apps/src/deploy/from-cisco-names.py
-   ```
-
-3. Install the new versions with the commands that it shows: Voice Apps, then each application.
-
-   ```bash
-   bash /opt/voice-apps/src/deploy/install.sh
-   voice-apps-install https://github.com/darkponay/voice-pdm
-   ```
-
-4. Log in, and look at each application. Then remove what is left of the old names. The copies hold passwords.
-
-   ```bash
-   python3 /opt/voice-apps/src/deploy/from-cisco-names.py --clean
-   ```
-
-What to change yourself:
-
-- Your own aliases, scripts and monitoring: `cisco-pdm` is now `voice-pdm`, for the command, the service and the system
-  user. The script shows the files where it found an old name.
-- Mail rules on CLM's messages: their subject begins with "CLM:", no longer with "Cisco CLM:".
-- Bookmarks: `/cisco-apps/` is now `/voice-apps/`. `/pdm`, `/umb`, `/prc`, `/clm` and `/stm` do not change.
-- Your own Apache files in `/etc/apache2/svc.d/` or `svc-ssl.d/` that must be read after the applications' files: their
-  names must come after `voice-` in the alphabet. The script renames them: `local.conf` becomes `zz-local.conf`. It only
-  names those that begin with `cisco-` or `voice-`: they may belong to another application.
-
-The log of before the move stays under the old names: `journalctl -u cisco-pdm`.
 
 ## Uninstall
 

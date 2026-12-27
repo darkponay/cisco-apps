@@ -583,8 +583,8 @@ def test_the_documents_give_this_version_and_level():
     command = "voice-apps-update --version     # voice-apps "
     assert f"{command}{cau.VERSION} (level {cau.LEVEL})\n" in document("docs/use.md")
     contract = document("docs/developers/contract.md")
-    assert re.search(rf"^\*\*Level {cau.LEVEL}\*\* \(voice-apps [0-9.]+\): level {cau.LEVEL - 1},", contract, re.M)
-    assert f"\n**Level {cau.LEVEL + 1}**" not in contract
+    assert f"Voice Apps gives level {cau.LEVEL}, and your application asks for it." in contract
+    assert re.findall(r"^Level (\d+) gives:$", contract, re.M) == [str(cau.LEVEL)]
     assert f"\n> Voice Apps {cau.VERSION}. It gives level {cau.LEVEL} to the applications " in document("README.md")
     assert "git clone https://github.com/darkponay/voice-apps.git /opt/voice-apps/src\n" in document("docs/setup.md")
 

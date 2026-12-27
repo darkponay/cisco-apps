@@ -26,6 +26,8 @@ action did.
 **Help > This Page** says what each field takes, and its default. On **Administrator Access** and **General Settings**,
 **Set to Default** puts the defaults on the page. Nothing is saved before you click **Save**.
 
+The pictures in these documents show made-up data, with simple icons in place of CUCM's.
+
 ## The login
 
 One login opens every application of the server. **Logout**, in any of them, closes them all.
@@ -37,6 +39,8 @@ One login opens every application of the server. **Logout**, in any of them, clo
    application's own address, such as `https://svc.example.net/pdm/`, chooses that application.
 3. **Username** and **Password**: those of your CUCM account. The user ID is written in full, as CUCM shows it.
 4. Click **Login**.
+
+![The login page: Navigation at the top right, Username and Password under it](images/login.png)
 
 **Who may log in.** The members of the CUCM groups chosen in **System > Administrator Access** ("Standard CCM Super
 Users" by default), and the accounts named there. They can be application users or end users of CUCM. Whoever may log
@@ -86,6 +90,8 @@ CUCM decides who is an administrator. No list is kept here.
 
 **To see who may log in:** open **System > Administrators**. It shows each account, the group that lets it in, and how
 its password is checked.
+
+![Find and List Administrators: four accounts, and the group that lets each one in](images/administrators.png)
 
 **To add somebody:**
 

@@ -514,14 +514,6 @@ def test_the_installer_stops_on_a_server_with_the_old_names(tmp_path):
     (tmp_path / "cisco-apps").mkdir()
     done = bash(tmp_path, f'OLD_NAMES=("{posix(tmp_path)}/none" "{posix(tmp_path)}/cisco-apps"); old_names; echo went on')
     assert done.returncode == 1 and "went on" not in done.stdout
-    assert "from-cisco-names.py" in done.stderr + done.stdout and "From the old names" in done.stderr + done.stdout
+    assert f"{SCRIPT.name} --check says what it will do" in done.stderr + done.stdout
     done = bash(tmp_path, f'OLD_NAMES=("{posix(tmp_path)}/none"); old_names; echo went on')
     assert done.returncode == 0 and "went on" in done.stdout
-
-
-def test_the_commands_of_the_documentation_are_these():
-    setup = (ROOT / "docs" / "setup.md").read_text(encoding="utf-8").split("### From the old names", 1)[1].split("\n## ", 1)[0]
-    for words in ("deploy/from-cisco-names.py --check\n", "deploy/from-cisco-names.py\n", "deploy/from-cisco-names.py --clean\n",
-                  "bash /opt/voice-apps/src/deploy/install.sh\n", "voice-apps-install https://github.com/darkponay/voice-pdm\n"):
-        assert words in setup
-    assert SCRIPT.name in (ROOT / "deploy" / "install.sh").read_text(encoding="utf-8")

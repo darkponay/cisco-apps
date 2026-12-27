@@ -341,7 +341,7 @@ old_names() {
     local path
     for path in "${OLD_NAMES[@]}"; do
         [ ! -e "$path" ] || die "$path: this server still has the names of before (cisco-apps, cisco-pdm...). Move it" \
-            "first: python3 $CHECKOUT/deploy/from-cisco-names.py (docs/setup.md, \"From the old names\")"
+            "first: python3 $CHECKOUT/deploy/from-cisco-names.py --check says what it will do, and changes nothing"
     done
 }
 

@@ -99,10 +99,10 @@ Nothing else of the file is read. Python on the server is 3.11 or later.
 |---|---|---|
 | The file is there. Its mode does not matter | before | `This repository is not an application of this server: it has no deploy/install.sh.` |
 | It holds the line `VOICE_APPS_LEVEL=8`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
-| The level is 6 or more: 6 is the first one with the shared login | before | `<name> 1.2.3 does not use this server's login: a newer version is needed.` |
+| The level is 6 or more | before | `<name> 1.2.3 does not use this server's login: a newer version is needed.` |
 | The level is the server's or less | before | `<name> 1.2.3 needs voice-apps level 9: upgrade Voice Apps first.` |
 
-The first such line counts. What each level gives: [Levels](#levels).
+The first such line counts. What the level gives: [Levels](#levels).
 
 ### How it is run
 
@@ -126,7 +126,7 @@ removed a Python environment without `bin/pip`, and moved a `.git` out of `/opt/
 
 | Command | What it does |
 |---|---|
-| `voice-apps-update --require 8` | Ends with 0 when Voice Apps gives this level. Else with 1 and `error: this voice-apps gives level 7, level 8 is needed: update voice-apps` |
+| `voice-apps-update --require 8` | Ends with 0 when Voice Apps gives this level. Else with 1 and a reason. For `--require 9`: `error: this voice-apps gives level 8, level 9 is needed: update voice-apps` |
 | `voice-apps-update --site` | Prints `<site>`, the name of Apache's two sites. Never work it out yourself |
 | `voice-apps-update --host` | Prints the server's name: `svc.example.net` |
 | `voice-apps-update` | Makes the private socket's folder, fetches CUCM's missing images. Run it after writing the product file |
@@ -535,7 +535,6 @@ there.
 - Each file is checked before it is kept: a GIF, a JPEG or an ICO by its first bytes, 128 KB at most.
 - CUCM's certificate is checked too: by the server's authorities, or by the fingerprint accepted at the installation of
   Voice Apps.
-- Level 8 gives them all. At level 7 there are 26 or fewer: `Next24.gif` for example may be missing.
 - You need another image: see [Changing Voice Apps](#changing-voice-apps-for-an-application).
 
 ## The shared login
@@ -730,8 +729,8 @@ The rest of the module: `common_templates()`, `public_origin(url)`, `csp_path(pa
 
 ### voiceapps_client.pages
 
-The *kit*: it draws the pages from what you give it, as CUCM's own. It came with level 8. How to use it is in
-[pages.md](pages.md#the-kit). Here is what it asks of your class, and what it adds to it.
+The *kit*: it draws the pages from what you give it, as CUCM's own. How to use it is in [pages.md](pages.md#the-kit).
+Here is what it asks of your class, and what it adds to it.
 
 What your class gives:
 
@@ -776,8 +775,8 @@ The modules beside it are `forms`, `lists`, `texts`, `onlinehelp`, and `reading`
 
 With the kit, there is nothing to include: its page `voiceapps/page.html` has all of this.
 
-An application that draws its pages itself, as those of level 7 did, needs a Jinja2 environment with `autoescape`, whose
-loader has its templates and `common_templates()`. It includes these three:
+An application that draws its pages itself needs a Jinja2 environment with `autoescape`, whose loader has its
+templates and `common_templates()`. It includes these three:
 
 | Template | Where to include it |
 |---|---|
@@ -825,40 +824,25 @@ It differs from the real one in two things:
 
 ## Levels
 
-The level says what an application may rely on. It is raised when Voice Apps gives something more, and nothing of a
-level goes away (but the old names, at level 8). `voice-apps-update --version` prints it. A new application asks for
-level 8.
+The level says what an application may rely on. Voice Apps gives level 8, and your application asks for it. The level is
+raised when Voice Apps gives something more, and nothing of a level goes away. `voice-apps-update --version` prints it.
 
-**Level 1**: the Debian packages `python3` (3.11 or later), `python3-venv`, `apache2` and `ssl-cert`; Apache's modules
-and its two sites, each with the folder of the applications' files; CUCM's images; the product files and
-`voice-apps-update`; the presets of PDM and UMB.
+Level 8 gives:
 
-**Level 2** (voice-apps 0.2.2): level 1, and the preset of PRC.
-
-**Level 3** (voice-apps 0.3.0): level 2, and the Debian packages `git` (the repositories), `ca-certificates` (HTTPS to
-GitHub, PyPI and CUCM), `curl` and `sudo` (the commands of the documents). An application's installer then installs no
-package.
-
-**Level 4** (voice-apps 0.4.0): level 3, and the preset of CLM.
-
-**Level 5** (voice-apps 0.5.0): level 4, the preset of STM, and the Debian packages that compile its Asterisk:
-`build-essential`, `pkg-config`, `patch`, `bzip2`, `libedit-dev`, `libjansson-dev`, `libsqlite3-dev`, `libssl-dev`,
-`libsrtp2-dev`, `libxml2-dev`, `uuid-dev`. They take about 400 MB.
-
-**Level 6** (voice-apps 1.0.0): level 5, the shared login and CUCM's settings: the service `voice-apps`, a private
-socket for each application, and the library `voiceapps_client`. An application that asks for a lower level is refused.
-
-**Level 7** (voice-apps 1.1.0): level 6, and the library's common pages, `voiceapps_client.web`: the same header,
-**Navigation** menu, **Logout** and inactivity box in every application.
-
-**Level 8** (voice-apps 1.3.0): level 7, and the library's page kit, `voiceapps_client.pages`, with its style sheet and
-its script: menus, forms, lists, questions and online help drawn as CUCM's. Also the images of CUCM that it uses: 43 in
-all.
-
-All the names changed with level 8: "voice" took the place of "cisco". The lines above have the new ones. They are the
-names of the repositories, the services and the folders (`voice-xyz`), the library `voiceapps_client`, the header
-`X-Voice-Xyz-Https`, the Apache variable `voice_apps_login`, the line `VOICE_APPS_LEVEL=` and the address
-`/voice-apps/`. An application written for an earlier level must take the new names: the old ones are no longer known.
+- **Debian packages**, so that an application's installer installs none: `python3` (3.11 or later), `python3-venv`,
+  `apache2`, `ssl-cert`, `git` (the repositories), `ca-certificates` (HTTPS to GitHub, PyPI and CUCM), `curl` and
+  `sudo` (the commands of the documents); and those that compile STM's Asterisk, about 400 MB: `build-essential`,
+  `pkg-config`, `patch`, `bzip2`, `libedit-dev`, `libjansson-dev`, `libsqlite3-dev`, `libssl-dev`, `libsrtp2-dev`,
+  `libxml2-dev`, `uuid-dev`;
+- **Apache**: its modules, and the two sites, each with the folder of the applications' files;
+- **the product files** and `voice-apps-update`, with the presets of PDM, UMB, PRC, CLM and STM;
+- **the shared login and CUCM's settings**: the service `voice-apps`, a private socket for each application, and the
+  library `voiceapps_client`;
+- **the common pages**, `voiceapps_client.web`: the same header, **Navigation** menu, **Logout** and inactivity box in
+  every application;
+- **the page kit**, `voiceapps_client.pages`, with its style sheet and its script: menus, forms, lists, questions and
+  online help drawn as CUCM's;
+- **CUCM's images** that the pages use: [43 of them](#cucms-images).
 
 ## What Voice Apps does not do for you
 
@@ -898,7 +882,7 @@ Each of the first five raises the level, so that your installer can ask for it:
 
 1. add 1 to `LEVEL` in `src/voiceapps/__init__.py`, with its line in the comment above it;
 2. change the version in the same file, and in `client/pyproject.toml`;
-3. add the level to [Levels](#levels), in the same form: the tests read it;
+3. write the new level, and what it adds, in [Levels](#levels): the tests read its number;
 4. change the level and the version expected in `tests/test_update.py`;
 5. write the new level in your `VOICE_APPS_LEVEL=` line.
 

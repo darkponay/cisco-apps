@@ -101,7 +101,7 @@ it. To unlock an account in CUCM: its page in **User Management**, **Edit Creden
 | "The attempted action was a violation of security protocols and will not be allowed. ...", or "Form refused (expired page)." | The page is from an earlier session | Open the page again from the menu |
 | "The request is too large." | A pasted text is too long | Paste the certificates only |
 | "The form is not complete." | What was sent does not come from this page as it is now, for example after an upgrade | Open the page again from the menu |
-| "The requested page does not exist." | A wrong address, or a page of an older version | Use the menus |
+| "The requested page does not exist." | The address is not one of Voice Apps': a mistyped one, for example | Use the menus |
 | "An error has occurred" | A fault in Voice Apps | `journalctl -u voice-apps -n 50` has the reason |
 | "Last Successful CUCM Read: none yet (the reads fail: see System > CUCM Settings)" on **About** | CUCM was never read since the service started | [CUCM](#cucm) |
 
@@ -282,6 +282,8 @@ Nothing was changed.
 ### The installation failed
 
 "Installation Status" says why, and what runs now. Its log has the rest.
+
+![Installation Status: the upgrade failed because PDM did not start, and the version before was put back](images/installation-failed.png)
 
 | What you see | What runs now | What to do |
 |---|---|---|
