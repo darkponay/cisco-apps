@@ -41,16 +41,6 @@ Each one is optional, and works without the others.
 
 How to install them: [The applications](docs/setup.md#the-applications).
 
-One more is installed on its own, without Voice Apps:
-
-| Application | What it does | Repository |
-|---|---|---|
-| Programmable Key Manager (PKM) | PKM turns line keys of a Cisco IP phone into programmable keys: their light and icon show a state, and a press sends an HTTP request. | `https://github.com/darkponay/voice-pkm` |
-
-PKM is early software, for tests with one phone. It does not use the login of Voice Apps, and it is not in the
-**Navigation** menu. How to install it:
-[its own document](https://github.com/darkponay/voice-pkm/blob/main/docs/setup.md).
-
 ## What it does not do
 
 - It has no accounts of its own, and it keeps no administrator's password. Without CUCM, nobody can log in.
