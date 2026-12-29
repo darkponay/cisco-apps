@@ -62,7 +62,6 @@ INSTALLS=/var/lib/voice-apps-install            # its last installation: what th
 BACKUPS=/var/backups/voice-apps                 # what it puts back when a new version does not run
 ETC=/etc/voice-apps
 SETTINGS=$ETC/voice-apps.toml
-OLD_NAMES=(/etc/cisco-apps /var/lib/cisco-apps /usr/local/sbin/cisco-apps-update)   # the last goes when all is moved
 OWNERS=$ETC/install.toml                 # whose repositories it installs from
 APACHE=/etc/apache2
 SITE=""                                  # the host's sites: $SITE (80) and $SITE-ssl (443), named after
@@ -334,16 +333,6 @@ CHECKOUT=$(cd "$HERE/.." && pwd)
 # elsewhere); clone: git clone/pull --repo into $SRC.
 FROM=clone
 CODE=$SRC       # where the files below are read from (bin/, share/, deploy/...)
-
-# Before 1.3.0, voice-apps and its applications had other names. Beside them, this script would make a second, empty
-# installation: no settings, no database.
-old_names() {
-    local path
-    for path in "${OLD_NAMES[@]}"; do
-        [ ! -e "$path" ] || die "$path: this server still has the names of before (cisco-apps, cisco-pdm...). Move it" \
-            "first: python3 $CHECKOUT/deploy/from-cisco-names.py --check says what it will do, and changes nothing"
-    done
-}
 
 find_code() {
     if [ -f "$CHECKOUT/bin/voice-apps-update" ] && [ -f "$CHECKOUT/share/index.html" ]; then
@@ -807,7 +796,6 @@ installer() {
 
 main() {
     check_system
-    old_names
     find_code
     find_host
     backends
