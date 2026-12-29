@@ -124,7 +124,7 @@ class Found:
     def restarts(self) -> list[tuple[str, str]]:
         """What the installation restarts, and what stops meanwhile."""
         if self.app == OWN:
-            text = "Every administrator is logged out of every application. Log in again to see how the installation ended."
+            text = "Everybody is logged out of every application. Log in again to see how the installation ended."
             return [("Voice Apps Administration", text),
                     ("Apache", "All the applications are unreachable for a few seconds.")]
         new = self.change == "new"

@@ -22,7 +22,7 @@ MAX_PEM = 64 * 1024  # a pasted CA certificate (or chain)
 # The settings the pages set.
 PAGE_SETTINGS = (
     "cucm.publisher", "cucm.api_user", "cucm.axl_version", "cucm.ca_pem",
-    "web.admin_groups", "web.admin_users", "web.admin_refresh_seconds", "web.timezone",
+    "web.admin_groups", "web.admin_users", "web.admin_refresh_seconds", "web.user_groups", "web.user_apps", "web.timezone",
 )
 # CUCM's new certificate, given by the application that renewed it (private.py): trusted too, whatever cucm.ca_pem says.
 RENEWED = "cucm.renewed_pem"
@@ -33,6 +33,7 @@ SHARED_SETTINGS = frozenset(k for k in SETTINGS if k.startswith("cucm.")) | {"we
 
 CUCM_MENU = "System > CUCM Settings"
 ACCESS_MENU = "System > Administrator Access"
+USERS_MENU = "System > User Access"
 GENERAL_MENU = "System > General Settings"
 
 
@@ -51,11 +52,15 @@ class CucmConfig:
 
 @dataclass(frozen=True)
 class WebConfig:
-    # Who may log in: the members of these CUCM access control groups, and the CUCM accounts listed in admin_users.
+    # The administrators: the members of these CUCM access control groups, and the CUCM accounts listed in admin_users.
     # Read from CUCM every admin_refresh_seconds with Voice Apps' own AXL account.
     admin_groups: tuple[str, ...] = DEFAULT_ADMIN_GROUPS
     admin_users: tuple[str, ...] = ()
     admin_refresh_seconds: int = 60
+    # The users: the active end users of these groups, read as often. They may open the applications of user_apps (their
+    # names, as "voice-pdm") that have pages for users.
+    user_groups: tuple[str, ...] = ()
+    user_apps: tuple[str, ...] = ()
     timezone: str = ""  # of the times shown on the pages (IANA name); empty: the server's
 
 
@@ -76,6 +81,8 @@ def setting_menu(key: str) -> str:
     """The menu entry that sets a PAGE_SETTINGS key."""
     if key.startswith("cucm."):
         return CUCM_MENU
+    if key.startswith("web.user_"):
+        return USERS_MENU
     return GENERAL_MENU if key == "web.timezone" else ACCESS_MENU
 
 
@@ -149,6 +156,8 @@ def build(values: Mapping[str, Any]) -> Config:
         admin_groups=_names(values, "web.admin_groups", DEFAULT_ADMIN_GROUPS),
         admin_users=_names(values, "web.admin_users", ()),
         admin_refresh_seconds=refresh,
+        user_groups=_names(values, "web.user_groups", ()),
+        user_apps=_names(values, "web.user_apps", ()),
         timezone=_timezone(values),
     )
     if not web.admin_groups and not web.admin_users:

@@ -23,7 +23,7 @@ import httpx
 
 from voiceapps.config import Config
 from voiceapps.cucm import soap
-from voiceapps.cucm.admins import Admins, load_admins
+from voiceapps.cucm.admins import Accounts, load_admins
 from voiceapps.cucm.axl import AxlClient
 from voiceapps.cucm.logins import valid_password
 from voiceapps.plural import plural
@@ -79,9 +79,9 @@ def check_throttled(user: str, minutes: int) -> str:
                   "and it is also a login account).", minutes).format(user=user, minutes=minutes)
 
 
-# The administrators' notes (cucm/admins.py, in English for the logs), as the pages say them.
+# The notes of the lists (cucm/admins.py, in English for the logs), as the pages say them.
 _NOTES = (
-    (re.compile(r"^web\.admin_groups: CUCM has no access control group '(.*)': nobody can log in through it$"),
+    (re.compile(r"^web\.(?:admin|user)_groups: CUCM has no access control group '(.*)': nobody can log in through it$"),
      "CUCM has no access control group “{name}”: nobody can log in through it."),
     (re.compile(r"^web\.admin_users: '(.*)' is not an active CUCM user$"),
      "“{name}” is not an active CUCM user."),
@@ -91,7 +91,7 @@ _NOTES = (
 
 
 def admin_note(note: str) -> str:
-    """One of the admin list's notes, as the page words it."""
+    """A note of the administrators' list, or of the users', as the page words it."""
     for pattern, text in _NOTES:
         match = pattern.match(note)
         if match:
@@ -139,7 +139,7 @@ class CheckResult:
     text: str  # what the page says
     field: str | None = None  # the setting to correct ("password": the password field)
     version: str | None = None  # CUCM's, when AXL answered
-    admins: Admins | None = None
+    admins: Accounts | None = None
     refused: bool = False  # CUCM refused the password (counted by the throttle)
     authenticated: bool = False  # CUCM accepted the password (even if a role is missing)
     busy: bool = False
@@ -166,7 +166,7 @@ def _verify_failure(exc: BaseException) -> str | None:
 
 
 def explain(exc: BaseException, stage: str, params: CucmParams) -> CheckResult:
-    """What a failed test says: `stage` is "axl" (getCCMVersion) or "admins"."""
+    """What a failed test says: `stage` is "axl" (getCCMVersion) or "admins" (the lists of who may log in)."""
     host = params.publisher
     reason = (str(exc) or type(exc).__name__)[:300]
     user = params.api_user

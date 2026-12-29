@@ -234,7 +234,7 @@ def test_a_repository_without_a_release_installs_its_branch(admin):
 
 def test_what_voice_apps_and_asterisk_restart(admin):
     page, _line = shown(admin, app="voice-apps", name="Voice Apps")
-    assert page.values["Voice Apps Administration"].startswith("Every administrator is logged out of every application.")
+    assert page.values["Voice Apps Administration"].startswith("Everybody is logged out of every application.")
     page, _line = shown(admin, app="voice-stm", name="STM")
     said = page.values["Asterisk"]
     assert said.startswith("Only when its version changed.") and "cuts the calls in progress" in said

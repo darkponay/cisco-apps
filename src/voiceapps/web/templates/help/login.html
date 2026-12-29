@@ -1,13 +1,18 @@
 <h2>Login and Sessions</h2>
-<p>The server's own address opens the login page. Only administrators log in, with the account they use on Cisco Unified CM
-Administration. The password is never checked here: it is sent to CUCM, once, and only for an account that is in the list of
-administrators (see <a href="{{ help_url }}/administrators">Administrators</a>).</p>
+<p>The server's own address opens the login page. Two kinds of accounts log in, with their CUCM user ID and password:</p>
+<ul>
+  <li>the <a href="{{ help_url }}/administrators">administrators</a>, who may do everything in every application;</li>
+  <li>the users, if <a href="{{ help_url }}/user-access">User Access</a> names a group for them: they open only the applications
+    ticked there, and see only what belongs to their own phones.</li>
+</ul>
+<p>The password is never checked here: it is sent to CUCM, once, and only for an account that is one of them.</p>
 
 <h3>Login page</h3>
 <dl>
   <dt>Navigation</dt>
   <dd>The application to open. Go shows its login page: an application that still has a login page of its own opens that one.
-    The server's address alone chooses Voice Apps Administration; an application's own address, that application.</dd>
+    The server's address alone chooses Voice Apps Administration; an application's own address, that application. A user who
+    chose an application that is not open to users gets the first one that is.</dd>
   <dt>Username</dt>
   <dd>Your CUCM user ID, in full, as on Cisco Unified CM Administration (for an end user synchronized from LDAP, as CUCM
     shows it in its User ID field).</dd>
@@ -17,12 +22,12 @@ administrators (see <a href="{{ help_url }}/administrators">Administrators</a>).
   <dt>Login / Reset</dt>
   <dd>Login opens the application chosen in Navigation; Reset empties the fields.</dd>
 </dl>
-<p>A wrong password, an account that is not an administrator and a missing role all get the same answer, so the page does
-not tell who is an administrator.</p>
+<p>A wrong password, an account that may not log in and a missing role all get the same answer, so the page does not tell who
+is an administrator, or a user.</p>
 
 <h3>One login for the applications</h3>
-<p>Once logged in, you go from one application to another with Navigation, without logging in again. Logout, in any of them,
-logs you out of all of them.</p>
+<p>Once logged in, you go from one application to another with Navigation, without logging in again: for a user, Navigation
+lists only the applications that are open to users. Logout, in any of them, logs you out of all of them.</p>
 
 <h3>Failed logins</h3>
 <p>After {{ user_failures }} refused passwords for an account ({{ api_user_failures }} for the AXL account) or
@@ -40,8 +45,9 @@ it, until an administrator of CUCM unlocks it.</p>
   <li>As in CUCM, a box appears 5 minutes before the end of an idle session: "Your Session is about to expire." Continue
     keeps the session (unlike CUCM's, it really extends it); Sign Out logs out. Without an answer, the page goes to the
     login page, which says the session has expired.</li>
-  <li>An administrator removed from the administration groups in CUCM loses access at the next click after the list is read
-    again. When the list cannot be read from CUCM for 15 minutes, nobody can log in.</li>
+  <li>Somebody removed from the groups in CUCM loses access at the next click after the lists are read again. An administrator
+    who is only in a user group from now on goes on as a user. When the administrators cannot be read from CUCM for 15
+    minutes, nobody can log in; when only the users cannot be read, the administrators still can.</li>
 </ul>
 
 <h3>When nobody can log in</h3>
@@ -53,4 +59,5 @@ For the other cases, see <a href="{{ help_url }}/troubleshooting">Troubleshootin
 <ul>
   <li><a href="{{ help_url }}/administrators">Administrators</a></li>
   <li><a href="{{ help_url }}/access">Administrator Access</a></li>
+  <li><a href="{{ help_url }}/user-access">User Access</a></li>
 </ul>

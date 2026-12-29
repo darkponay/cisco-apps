@@ -19,7 +19,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
-from voiceapps_client import COOKIE, Session, forms, lists, pages, texts
+from voiceapps_client import COOKIE, USER, Session, forms, lists, pages, texts
 from voiceapps_client.forms import Cell, Fact, Field, Grid, Group, Row
 from voiceapps_client.lists import Column, ListRow
 from voiceapps_client.onlinehelp import Help, Section, Topic
@@ -1195,6 +1195,53 @@ def test_the_help_describes_each_field(trial):
     assert "This is a required field." in rows["name"].text and rows["name"].first(class_="ci-required")
     assert "Default: True" in rows["renew"].text and "Default: Disabled" in rows["service"].text
     assert "Allowed values: One, Eight, Nine" in rows["rate"].text and "Default" not in rows["rate"].text
+
+
+def test_a_user_sees_only_the_help_that_is_for_users(trial):
+    trial.fake.opened_to_users = True
+    for topic, users in ((None, False), ("trunks", True)):
+        trial.views.help = Help("Trial Help", (Section("System Menu", (Topic("trunks", "SIP Trunks", users=users),)), Section(
+            "Troubleshooting", (Topic("troubleshooting", "Troubleshooting"),))))
+        trial.log_in(role=USER)
+        contents = trial.open("/trial/help/")
+        assert {a.text for a in contents.root.first("main").all("a")} == ({"SIP Trunks"} if users else set())
+        assert trial.get("/ui/help/trunks").status_code == (200 if users else 404)
+        refused = trial.get("/ui/help/troubleshooting")
+        assert refused.status_code == 404 and "Troubleshooting" not in refused.text
+        session = asyncio.run(trial.views.apps.session(trial.cookies[COOKIE]))
+        menu = trial.views._kit_context(session, "trunks")["menus"][-1]
+        assert [entry.word for entry in menu.entries] == (["Contents", "This Page", "About"] if users else ["About"])
+        trial.log_in()  # an administrator sees all of it
+        assert {a.text for a in trial.open("/trial/help/").root.first("main").all("a")} == {"SIP Trunks", "Troubleshooting"}
+
+
+def test_a_user_gets_a_page_that_says_it_is_for_administrators(trial):
+    trial.fake.opened_to_users = True
+    trial.log_in(role=USER)
+    page = trial.open("/trial/page")
+    assert page.status_code == 403 and "This page is for administrators only." in page.root.text and not page.menus
+    assert page.link("click here") == f"{BASE}/about"
+    assert re.findall(r'<option value="([^"]+)"', trial.get("/ui/page").text) == ["voice-trial"]  # the user's own menu
+    # No administrator came since the application started: a wrong address has no menu to show, nor an empty one.
+    fresh = Browser(Views(trial.fake.client()))
+    assert "appNav" not in fresh.get("/ui/nothing").text
+
+
+def test_the_refusal_of_a_closed_application_leads_to_the_open_ones(trial):
+    shown(trial, groups=[])  # an administrator came before: their menu is not this user's
+    assert "voice-apps" in [app.key for app in trial.views.apps.menu]
+    trial.fake.opened_to_users = False
+    trial.log_in(role=USER)
+    page = trial.open("/trial/page")
+    assert page.status_code == 503 and "Your account may not use" in page.root.text
+    assert page.link("click here") == f"{SITE}/?app=voice-trial"
+    assert "appNav" not in trial.get("/ui/page").text  # nothing is open to them here
+    trial.fake.rights_unknown = "The administrators cannot be read."  # said to anybody: the whole menu
+    assert "voice-apps" in re.findall(r'<option value="([^"]+)"', trial.get("/ui/page").text)
+    trial.fake.rights_unknown = None
+    trial.fake.down = True  # nothing answers at that address either
+    page = trial.open("/trial/page")
+    assert page.status_code == 503 and page.link("click here") == f"{BASE}/about"
 
 
 def test_an_application_without_help_has_only_about(trial):

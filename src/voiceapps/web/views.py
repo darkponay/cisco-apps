@@ -1,8 +1,8 @@
 """The pages (HTTPS, behind Apache): the host's login page, and Voice Apps Administration.
 
     GET  /                        the login page, with the application to open (?app=voice-pdm); logged in: that application
-    POST /                        log in with a CUCM administrator's account, then to the application chosen; or its
-                                  “Go” button: to the application's login page
+    POST /                        log in with a CUCM account, then to the application chosen (a user: to one that is open
+                                  to users); or its “Go” button: to the application's login page
     /voice-apps/...               Voice Apps Administration:
       about                       “About”: its home page, as CUCM's
       logout, go                  “Logout”; the "Navigation" and "Related Links" menus (fixed targets)
@@ -11,7 +11,7 @@
       applications                “Installed Applications”
       systems, systems/...        “Connected Systems”: Home Assistant... for all the applications (web/systems.py)
       software, software/...      Software Upgrades > Install/Upgrade, “Installation Status” (web/software.py)
-      settings/<page>             CUCM Settings, Administrator Access, General Settings (web/settings.py)
+      settings/<page>             CUCM Settings, Administrator Access, User Access, General Settings (web/settings.py)
       setup, setup/...            the setup wizard, opened by a one-time code (web/setup.py)
       help/, help/<topic>         the online help (web/onlinehelp.py)
       voiceapps.css, voiceapps.js, idle.js     the pages' style sheet and scripts, all of them the library's
@@ -28,12 +28,13 @@ addresses; every page works without them.
 Apache adds "X-Voice-Apps-Https: 1" on its HTTPS site only; requests without it are refused, so these pages are never
 served over plain HTTP.
 
-Who may log in is CUCM's decision (cucm/admins.py). The login sends the password to CUCM only for an administrator, once:
-by AXL for an application user (cucm/logins.py), by UDS for an end user. Every request checks the session's account
-against the administrators again (web/access.py).
+Who may log in is CUCM's decision (cucm/admins.py): the administrators, and the users of the groups set on User Access. The
+login sends the password to CUCM only for one of them, once: by AXL for an application user (cucm/logins.py), by UDS for an
+end user. Every request checks the session's account against the two lists again (web/access.py). Voice Apps'
+Administration is for administrators only: every page asks _guard(), which refuses a user.
 
-Every form posts a token of the session, and the browser's Origin must be this site. Administrators' passwords are never
-stored or logged. The password of CUCM's AXL account is kept in the database, and never shown back, logged or put in a URL.
+Every form posts a token of the session, and the browser's Origin must be this site. The passwords typed are never stored
+or logged. The password of CUCM's AXL account is kept in the database, and never shown back, logged or put in a URL.
 """
 
 from __future__ import annotations
@@ -56,10 +57,11 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import jinja2
+from starlette.background import BackgroundTask
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
-from voiceapps_client import lists, texts
+from voiceapps_client import USER, lists, texts
 from voiceapps_client.forms import Cell, Fact, Group
 from voiceapps_client.lists import Column, ListRow
 from voiceapps_client.pages import FORM_SIZE, Button, Entry, Menu, PageKit
@@ -121,15 +123,18 @@ RELATED = {"admins": "/admins", "applications": "/applications", "systems": SYST
 APPLICATION_COLUMNS = tuple(Column(key, word, sort=False) for key, word in (
     ("name", "Name"), ("address", "Address"), ("version", "Version"), ("service", "Service"), ("login", "Login")))
 
-# Login messages. A wrong password, an account that is not an administrator and a missing role get the same answer, so
-# the page does not tell who is an administrator.
+# Login messages. A wrong password, an account that may not log in and a missing role get the same answer, so the page does
+# not tell who is an administrator, or a user.
 LOGIN_EMPTY = "Enter your username and your password."
 LOGIN_REFUSED = "Wrong username or password, or account not authorized."
 LOGIN_BUSY = "A check is already in progress. Try again in a few seconds."
 LOGIN_CHECK_DOWN = "The password check by CUCM is unavailable. Try again later."
-LOGIN_LIST_DOWN = ("The list of administrators could not be read from CUCM: no login possible for now. Try again "
-                   "later.")
-SESSION_ENDED = "Your account is no longer an administrator in CUCM: the session is closed."
+LOGIN_LIST_DOWN = "The accounts could not be read from CUCM: no login possible for now. Try again later."
+# Added to a refusal, everybody's, while the users alone cannot be read: said to those who are not administrators only, it
+# would tell who is one.
+LOGIN_USERS_DOWN = "The users could not be read from CUCM: only administrators can log in for now."
+NOTHING_OPEN = "Your account is accepted, but no application is open to users yet. Ask your administrator."
+SESSION_ENDED = "Your account may no longer log in here (its groups in CUCM changed): the session is closed."
 SESSION_EXPIRED = "Your session has expired. Please log in again."
 SESSION_RESTARTED = "Voice Apps was restarted. Please log in again."
 OWN_LOGIN = "{name} has its own login page: click Go."
@@ -330,7 +335,7 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
 
     def notices(self, session: Session) -> Iterable[tuple[str, str]]:
         """On every page, while CUCM refuses Voice Apps' own password."""
-        notice = access.cucm_notice(self.state)
+        notice = access.cucm_notice(self.state, administrator=True)
         return [("warning", notice)] if notice else []
 
     def help_context(self, topic: str) -> dict[str, Any]:
@@ -340,16 +345,20 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
 
     # ----- who may see a page --------------------------------------------------------
 
-    async def _guard(self, request: Request, *, post: bool,
-                     refresh: bool = True) -> tuple[Session | None, Response | None]:
+    async def _guard(self, request: Request, *, post: bool, refresh: bool = True,
+                     users: bool = False) -> tuple[Session | None, Response | None]:
         """The checks of every page: the session, or the response to send instead. refresh=False: a page that loads itself
-        again is no use of the session."""
+        again is no use of the session. `users` is the kit's (its help is for users too, in an application that has pages
+        for them): no page here is for users, whatever it says."""
         if not self._https(request):
             return None, self._refuse(403, "HTTPS only.")
         if self.state.setup_mode:  # nobody can log in yet
             return None, self._redirect(SETUP_PATH)
-        found = access.check(self.state, request.cookies.get(COOKIE, ""), OWN, refresh=refresh)
+        found = access.check(self.state, request.cookies.get(COOKIE, ""), OWN_PAGES, refresh=refresh)
         if isinstance(found, access.Refused):
+            if found.not_yours:  # the way back is the server's address: this application's home page is refused too
+                return None, self.refusal(request, 403, found.text, home=f"{self.site}/",
+                                          navigation=access.menu(self.state, USER))
             if found.text:
                 return None, self._say_no(request, 503, found.text)
             return None, self._forget(request, self._goto(found.login))
@@ -412,9 +421,10 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
             log.warning("refused a keep-alive for %s (Origin %r, or an expired page)", quiet.userid,
                         request.headers.get("origin"))
             return self._refuse(403, "Refused (wrong origin or expired page).")
-        found = access.check(self.state, cookie, OWN)
+        found = access.check(self.state, cookie, OWN_PAGES)
         if isinstance(found, access.Refused):
-            return self._refuse(503, found.text) if found.text else self._session_over(request, found.login)
+            return (self._refuse(403 if found.not_yours else 503, found.text) if found.text
+                    else self._session_over(request, found.login))
         return JSONResponse(self._seconds_left(self.state.sessions.peek(found.id)), headers=self._headers)
 
     # ----- the login page --------------------------------------------------------------
@@ -446,11 +456,11 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
             own_login=[p.name for p in self.state.installed.products() if not p.shared_login])
 
     async def login(self, request: Request) -> Response:
-        """The login page. The password goes to CUCM only for an account in the administrators' list, exactly once, with
-        the check of its kind (AXL for an application user, UDS for an end user), never both and never again. Every
-        refusal (wrong password, not an administrator, missing role) gets the same answer, no earlier than
+        """The login page. The password goes to CUCM only for an account in one of the two lists (administrators, users),
+        exactly once, with the check of its kind (AXL for an application user, UDS for an end user), never both and never
+        again. Every refusal (wrong password, account in no list, missing role) gets the same answer, no earlier than
         MIN_REFUSAL_SECONDS after the request arrived, and is counted against the typed account and the client address:
-        the page does not tell who is an administrator, and Voice Apps stops before CUCM (or AD) would lock the account."""
+        the page does not tell who is in a list, and Voice Apps stops before CUCM (or AD) would lock the account."""
         if not self._https(request):
             return self._refuse(403, "HTTPS only.")
         if self.state.setup_mode:
@@ -471,12 +481,12 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
         ip = self._ip(request)
 
         def again(status: int, error: str) -> Response:
-            return self._login_page(app, status, error=error, username=typed, invalid=error == LOGIN_REFUSED)
+            return self._login_page(app, status, error=error, username=typed, invalid=error.startswith(LOGIN_REFUSED))
 
         if not typed or not password:
             return again(400, LOGIN_EMPTY)
-        # One attempt at a time per typed name, administrator or not: the marker comes from the typed text only, so it
-        # cannot tell an administrator's name from another.
+        # One attempt at a time per typed name, whoever it is: the marker comes from the typed text only, so it cannot
+        # tell an account's name from another.
         flight = typed.casefold()
         if flight in self._logging_in or self.throttle.busy(ip):
             log.info("login from %s while a check is in progress", ip)
@@ -505,7 +515,14 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
                     "<body></body></html>")
             return HTMLResponse(page, headers=self._headers)
         if left is not None:
-            return self._open(app)
+            session = self.state.sessions.get(cookie, refresh=False)
+            account = self.state.account(session.userid, session.kind)
+            # Unknown, or none any more: the application says so, or ends the session.
+            to = access.way_in(self.state, account.role if account else session.role, app)
+            if to is not None:
+                return self._open(to)
+            self.state.sessions.end(cookie)
+            return self._forget(request, self._login_page(app, notice=NOTHING_OPEN))
         if request.query_params.get("ended") == "1":
             return self._login_page(app, notice=SESSION_ENDED)
         # A session idle for so long is older than this service: until then, one that is not known was lost by its restart.
@@ -515,31 +532,40 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
     async def _login_attempt(self, app: Product, typed: str, password: str, ip: str, arrived: float, again,
                              address: str) -> Response:
         """The rest of login(), with the typed name marked as in progress. Every refusal is padded while it still holds
-        its place in the per-address count of checks in progress, administrator or not, so neither the timing nor a 429
-        for a concurrent attempt tells who is one."""
+        its place in the per-address count of checks in progress, whoever it is, so neither the timing nor a 429 for a
+        concurrent attempt tells who is in a list."""
         state, clients = self.state, self.state.clients
-        admin = state.find_admin(typed)
-        if admin is None and valid_userid(typed):
-            # Someone added to the group a moment ago need not wait for the next read;
-            # but the answer must not come later than a refusal would.
+        account = state.find(typed)
+        if not account and valid_userid(typed):
+            # An administrator added to the group a moment ago need not wait for the next read; but the answer must not
+            # come later than a refusal would. A user waits for it: they may be thousands.
             remaining = arrived + MIN_REFUSAL_SECONDS - self.throttle.now()
             if remaining > 0:
                 try:
                     await asyncio.wait_for(asyncio.shield(state.reload_admins()), remaining)
                 except TimeoutError:
                     pass  # the read goes on; this attempt uses the list as it is
-            admin = state.find_admin(typed)
-        if admin is STALE or clients is None:
-            log.error("login from %s refused: the administrators could not be read from CUCM (nothing sent)", ip)
+            account = state.find(typed)
+        if state.admins_unknown or clients is None:
+            log.error("login from %s refused: the accounts could not be read from CUCM (nothing sent)", ip)
             notice = access.cucm_notice(state)
             await self._pad(arrived)
             return again(503, LOGIN_LIST_DOWN + (f" {notice}" if notice else ""))
-        # The throttle's key: CUCM's spelling for an administrator, else what was typed.
-        key = admin.userid if admin is not None else typed
-        api_user = admin is not None and admin.key == state.cfg.cucm.api_user.casefold()
+        # The users alone cannot be read: who is not an administrator is refused as somebody unknown, and every refusal
+        # says why, an administrator's too.
+        unread = state.users_unknown
+        refused = LOGIN_REFUSED + (f" {LOGIN_USERS_DOWN}" if unread else "")
+        if state.cfg.web.user_groups and not unread:
+            # The users' tries while they could not be read, with the right password perhaps, count no more. Those of the
+            # other names do: a name still blocked now may be an administrator's or nobody's.
+            self.throttle.forgive(lambda name: state.users.get(name) is not None)
+        account = account or None  # STALE: not an administrator
+        # The throttle's key: CUCM's spelling for an account of the lists, else what was typed.
+        key = account.userid if account is not None else typed
+        api_user = account is not None and account.key == state.cfg.cucm.api_user.casefold()
         wait = self.throttle.wait(key, ip, limit=API_USER_FAILURES if api_user else USER_FAILURES)
         if wait > 0:
-            log.warning("login throttled from %s%s", ip, f" for {admin.userid}" if admin is not None else "")
+            log.warning("login throttled from %s%s", ip, f" for {account.userid}" if account is not None else "")
             await self._pad(arrived)
             minutes = math.ceil(wait / 60)
             return again(429, plural(
@@ -547,19 +573,19 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
                 "Too many attempts. Try again in {n} minutes: Voice Apps stops before CUCM locks the account.", minutes,
             ).format(n=minutes))
 
-        sendable = admin is not None and valid_userid(admin.userid) and valid_password(password)
+        sendable = account is not None and valid_userid(account.userid) and valid_password(password)
         self.throttle.start(ip)
         pending = True
         started = self.throttle.now()
-        outcome, error, display_name = None, None, admin.display_name if admin is not None else ""
+        outcome, error, display_name = None, None, account.display_name if account is not None else ""
         try:
             if sendable:
                 try:
-                    if admin.kind == APPLICATION:
-                        outcome = (await clients.axl_login.check(admin.userid, password)).outcome
+                    if account.kind == APPLICATION:
+                        outcome = (await clients.axl_login.check(account.userid, password)).outcome
                     else:
                         try:
-                            user = await clients.uds.authenticate(admin.userid, password)
+                            user = await clients.uds.authenticate(account.userid, password)
                         except UdsNoAccess:
                             outcome = NO_ROLE
                         else:
@@ -575,14 +601,19 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
                 if api_user:
                     self.throttle.succeeded(sent_key(key))
                 await self._remember_failures(key, cleared=True)
-                session = state.sessions.create(admin.userid, display_name or admin.userid, admin.kind)
-                session.previous_login = await self._record_login(admin.userid, address)
-                via = ", ".join(account_values(admin)["group"])
-                log.info("login %s (%s, %s, %s) from %s, to %s", admin.userid, admin.kind, via, admin.check, ip, app.key)
-                if app.key == OWN and await self._installation_of(admin.userid):
+                to = access.way_in(state, account.role, app)
+                if to is None:
+                    log.info("login %s (user) from %s: no application is open to users", account.userid, ip)
+                    return self._login_page(app, 403, notice=NOTHING_OPEN, username=typed)
+                session = state.sessions.create(account.userid, display_name or account.userid, account.kind, account.role)
+                session.previous_login = await self._record_login(account.userid, address)
+                via = ", ".join(account_values(account)["group"])
+                log.info("login %s (%s, %s, %s, %s) from %s, to %s", account.userid, account.role, account.kind, via,
+                         account.check, ip, to.key)
+                if to.key == OWN and await self._installation_of(account.userid):
                     response = self._redirect(STATUS_PATH)
                 else:
-                    response = self._open(app)
+                    response = self._open(to)
                 response.set_cookie(COOKIE, session.id, path="/", secure=True, httponly=True, samesite="strict")
                 return response
             if error is None:
@@ -597,28 +628,38 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
                 if api_user:  # the API account's password reached CUCM: the live tests' count too
                     self.throttle.failed_user(sent_key(key), started=started)
                 await self._remember_failures(key)
-            log.error("login check failed for %s from %s: %s", admin.userid, ip, error)
+            log.error("login check failed for %s from %s: %s", account.userid, ip, error)
             return again(503, LOGIN_CHECK_DOWN)
-        self.throttle.failed(key, ip, started=started if sendable else None)
+        if not unread:
+            self.throttle.failed(key, ip, started=started if sendable else None)
+        elif account is not None:
+            # While the users cannot be read, nobody's failures are counted for the address: the users' would keep the
+            # administrators behind the same address out, and the administrators' alone would tell who they are.
+            self.throttle.failed_user(key, started=started if sendable else None)
+        else:
+            self.throttle.failed_unsent(key)
         if sendable and api_user:  # the API account's password reached CUCM: the live tests' count too
             self.throttle.failed_user(sent_key(key), started=started)
-        if sendable:  # CUCM checked it: kept across a restart (a name only typed is never stored)
-            await self._remember_failures(key)
         if not sendable:
             # Nothing was sent. The typed text is not logged: it may be a password typed in the wrong field.
-            reason = "not an administrator's account" if admin is None else f"{admin.userid}: a value CUCM cannot take"
+            reason = "an account that may not log in" if account is None else f"{account.userid}: a value CUCM cannot take"
             log.warning("login refused from %s: %s (password not sent)", ip, reason)
         elif outcome == NO_ROLE:
-            role = "an AXL role" if admin.kind == APPLICATION else '"Standard CCM End Users"'
+            role = "an AXL role" if account.kind == APPLICATION else '"Standard CCM End Users"'
             log.warning("login of %s from %s: password accepted, but CUCM refuses the check (no %s)",
-                        admin.userid, ip, role)
+                        account.userid, ip, role)
         else:
-            log.warning("login refused for %s from %s: CUCM refused the password", admin.userid, ip)
-        return again(401, LOGIN_REFUSED)
+            log.warning("login refused for %s from %s: CUCM refused the password", account.userid, ip)
+        answer = again(401, refused)
+        if sendable:
+            # CUCM checked it: kept across a restart (a name only typed is never stored). Written once the answer is sent:
+            # the time it takes would tell that the account is in a list.
+            answer.background = BackgroundTask(self._remember_failures, key)
+        return answer
 
     async def _remember_failures(self, userid: str, *, cleared: bool = False) -> None:
-        """Store an administrator's failure streak (or its end), so that a restart does not clear it. A database error
-        is logged: the login itself goes on."""
+        """Store an account's failure streak (or its end), so that a restart does not clear it. A database error is
+        logged: the login itself goes on."""
         store = self.state.store
         try:
             if cleared:

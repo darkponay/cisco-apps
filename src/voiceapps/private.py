@@ -5,11 +5,14 @@
 is in the application's group too. JSON over HTTP; the applications use it through the library kept in client/
 (docs/developers/contract.md, "The private socket").
 
-    POST /session          {"cookie", "refresh"}: whose session is this cookie?
-                           200 {"user", "kind", "name", "csrf", "idle_left", "max_left", "previous_login", "timezone",
-                                "apps", "settings"}
+    POST /session          {"cookie", "refresh", "roles"}: whose session is this cookie? "roles": true from an application
+                           that tells a user from an administrator; without it, a user's session is never given
+                           200 {"user", "kind", "name", "role", "csrf", "idle_left", "max_left", "previous_login",
+                                "timezone", "apps", "settings"}; "role": "administrator" or "user"
                            401 {"login"}: none any more; "login" is the page to send the browser to
-                           503 {"text"}: the administrators cannot be read from CUCM; "text" is what the page says
+                           503 {"text"}: the rights cannot be checked, or this application is not open to this user;
+                           "text" is what the page says, and the session goes on. In the last case also "apps": what is
+                           open to this user
     POST /logout           {"cookie", "csrf"}: end the session, in every application
                            200 {"login"}: ended, or none any more; 403 {"error"}: not this session's form token
     GET  /settings         {"version", "cucm": {"publisher", "axl_version", "ca_pem", "renewed_pem"}, "timezone"}, and
@@ -53,6 +56,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from uvicorn.protocols.http.h11_impl import H11Protocol
+from voiceapps_client import USER
 
 from voiceapps import certinfo
 from voiceapps.config import MAX_PEM, RENEWED
@@ -150,10 +154,12 @@ class Private:
 
     async def session(self, request: Request, product: Product) -> Response:
         body = await _json(request)
-        found = access.check(self.state, str(body.get("cookie") or ""), self.key, refresh=body.get("refresh") is not False)
+        found = access.check(self.state, str(body.get("cookie") or ""), product, refresh=body.get("refresh") is not False,
+                             roles=body.get("roles") is True)
         if isinstance(found, access.Refused):
             if found.text:
-                return JSONResponse({"text": found.text}, status_code=503)
+                menu = {"apps": access.menu(self.state, USER)} if found.not_yours else {}
+                return JSONResponse({"text": found.text, **menu}, status_code=503)
             return JSONResponse({"login": found.login}, status_code=401)
         left = self.state.sessions.peek(found.id)
         idle, absolute = left if left is not None else (0.0, 0.0)
@@ -161,12 +167,13 @@ class Private:
             "user": found.userid,
             "kind": found.kind,
             "name": found.display_name,
+            "role": found.role,
             "csrf": self._csrf(found),
             "idle_left": max(0, int(idle)),
             "max_left": max(0, int(absolute)),
             "previous_login": found.previous_login,
             "timezone": self.state.cfg.web.timezone,
-            "apps": access.menu(self.state),  # the Navigation menu, as on voice-apps' own pages
+            "apps": access.menu(self.state, found.role),  # this person's Navigation menu
             "settings": self._version(product),
         })
 

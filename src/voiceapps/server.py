@@ -1,8 +1,10 @@
-"""The running service: the settings in service, the administrators and the sessions kept in memory, the pages over HTTP,
-and the applications' private sockets (private.py).
+"""The running service: the settings in service, the administrators, the users and the sessions kept in memory, the pages
+over HTTP, and the applications' private sockets (private.py).
 
-One background job reads who is an administrator in CUCM, every web.admin_refresh_seconds. It keeps the last good list if
-a read fails. If CUCM refuses the password, it pauses (soap.AuthGuard: one request again every 35 minutes), so that Voice
+One background job reads in CUCM, every web.admin_refresh_seconds, who is an administrator, then who is a user. The two
+lists are never merged, and each has its own age and its own problem: the administrators are read first and put in service
+at once, so that nothing that goes wrong with the users ever keeps an administrator out. The last good list is kept if a
+read fails. If CUCM refuses the password, it pauses (soap.AuthGuard: one request again every 35 minutes), so that Voice
 Apps never locks its account.
 
 Settings apply as soon as they are saved, without a restart (State.apply): a restart would log everyone out of every
@@ -28,7 +30,7 @@ from starlette.routing import Route
 from voiceapps import config as config_mod
 from voiceapps.config import Config, ConfigError
 from voiceapps.cucm import soap
-from voiceapps.cucm.admins import ADMIN_MAX_AGE, STALE, Admin, Admins, Stale, changes, load_admins
+from voiceapps.cucm.admins import ADMIN_MAX_AGE, STALE, Account, Accounts, Stale, changes, load_admins, load_users
 from voiceapps.cucm.axl import AxlClient
 from voiceapps.cucm.logins import AxlLogin
 from voiceapps.cucm.risport import RisClient
@@ -95,15 +97,18 @@ class State:
         self.sessions = SessionStore()
         self.cfg = config_mod.build(store.settings())
         self.clients: Clients | None = None
-        self.admins: Admins | None = None
+        self.admins: Accounts | None = None
+        self.users: Accounts | None = None  # None: not read yet, or no user group is set
         self.problem: str | None = None  # why the administrators cannot be read now
+        self.users_problem: str | None = None  # why the users cannot
         self.paused = False  # CUCM refuses the password: nothing is sent before the pause is over
         self._connect = connect
         self._password: str | None = None  # the one self.clients was made with
         self._admins_lock = asyncio.Lock()
+        self._users_lock = asyncio.Lock()  # its own: a login waits for the administrators, never for thousands of users
         self._admins_tried_at = -float("inf")  # end of the last read attempt, job or on demand (monotonic)
         self._wake = asyncio.Event()
-        self._logged: tuple[tuple[str, object], float] | None = None  # the failure last logged, and when
+        self._logged: dict[str, tuple[tuple[str, object], float]] = {}  # of each list: the failure last logged, and when
         self._closing: set[asyncio.Task] = set()
         self._reconnect()
 
@@ -129,27 +134,34 @@ class State:
             self.readings.connect(clients.axl, clients.ris, self.cfg.cucm.publisher)
         else:
             self.readings.connect(None, None, "")
-        self.problem, self.paused = None, False
+        self.problem, self.users_problem, self.paused = None, None, False
         return old
 
-    async def apply(self, admins: Admins | None = None) -> None:
-        """Put the saved settings in service. `admins`: the administrators, as just read in CUCM with these settings."""
+    async def apply(self, admins: Accounts | None = None, users: Accounts | None = None) -> None:
+        """Put the saved settings in service. `admins`, `users`: who they are, as just read in CUCM with these settings."""
         cfg = config_mod.build(self.store.settings())
         moved = cfg.cucm != self.cfg.cucm or self.store.secret(CUCM_PASSWORD) != self._password
+        if cfg.web.user_groups != self.cfg.web.user_groups or cfg.cucm.publisher != self.cfg.cucm.publisher:
+            self.users, self.users_problem = None, None  # those of other groups, or of another CUCM
         self.cfg = cfg
         if moved:
             old = self._reconnect()
-            self.admins = None if self.clients is None else self.admins
+            if self.clients is None:
+                self.admins = self.users = None
             if old is not None:
                 task = asyncio.create_task(self._close(old))
                 self._closing.add(task)
                 task.add_done_callback(self._closing.discard)
         if admins is not None:
             self._set_admins(admins)
+        if users is not None:
+            self._set_users(users)
         self._wake.set()
 
     async def _close(self, clients: Clients) -> None:
-        async with self._admins_lock:  # a read still running with them ends first
+        # A read still running with them ends first. The users' lock before the other: a login that waits for the
+        # administrators must not wait for thousands of users.
+        async with self._users_lock, self._admins_lock:
             await clients.axl.aclose()
             await clients.ris.aclose()
 
@@ -160,7 +172,7 @@ class State:
             raise SecretError("CUCM's password is not set")
         return password
 
-    # ----- the administrators ----------------------------------------------------
+    # ----- who may log in ---------------------------------------------------------
 
     async def _read_admins(self) -> None:
         """One read in CUCM (self._admins_lock held). Its result is dropped if the settings changed meanwhile."""
@@ -174,7 +186,7 @@ class State:
         if clients is self.clients and web == self.cfg.web:
             self._set_admins(admins)
 
-    def _set_admins(self, admins: Admins) -> None:
+    def _set_admins(self, admins: Accounts) -> None:
         old = self.admins
         if old is None:
             names = ", ".join(f"{a.userid} ({a.kind})" for a in admins) or "nobody"
@@ -190,24 +202,60 @@ class State:
             log.warning("administrators: %d accounts may log in: is web.admin_groups right?", len(admins))
         self.admins = admins
 
-    def admin(self, userid: str, kind: str, app: str) -> Admin | Stale | None:
-        """The administrator with this user ID and kind, None if the account may not use `app` (an application's name,
-        or "voice-apps"), or STALE when the list was never read or is older than ADMIN_MAX_AGE. Today, every
-        administrator may use every application: a limit per application belongs here."""
-        found = self.find_admin(userid)
-        if found is STALE or found is None or found.kind != kind:
-            return found if found is STALE else None
-        return found
+    async def _read_users(self) -> None:
+        """One read in CUCM of the user groups' members (self._users_lock held). Without a group, CUCM is asked nothing."""
+        clients, groups = self.clients, self.cfg.web.user_groups
+        if clients is None or not groups:
+            return
+        users = await load_users(clients.axl, groups)
+        if clients is self.clients and groups == self.cfg.web.user_groups:
+            self._set_users(users)
 
-    def find_admin(self, typed: str) -> Admin | Stale | None:
-        """The administrator a login name designates (its full CUCM user ID), None if it is not one, or STALE."""
-        if self.admins is None or time.monotonic() - self.admins.loaded_at > ADMIN_MAX_AGE:
+    def _set_users(self, users: Accounts) -> None:
+        old = self.users
+        if old is None or len(old) != len(users):  # how many, not who: there may be thousands
+            log.info("users: %d active end user(s) in the user groups", len(users))
+        for note in users.notes:
+            if old is None or note not in old.notes:
+                log.warning("users: %s", note)
+        self.users = users
+
+    @staticmethod
+    def _too_old(accounts: Accounts | None) -> bool:
+        return accounts is None or time.monotonic() - accounts.loaded_at > ADMIN_MAX_AGE
+
+    @property
+    def admins_unknown(self) -> bool:
+        """Who is an administrator cannot be told now: nobody gets in."""
+        return self._too_old(self.admins)
+
+    @property
+    def users_unknown(self) -> bool:
+        """There are user groups, and who is in them cannot be told now: administrators work as usual."""
+        return bool(self.cfg.web.user_groups) and self._too_old(self.users)
+
+    def find(self, typed: str) -> Account | Stale | None:
+        """The account that a login name designates (its full CUCM user ID): an administrator, else a user (Account.role).
+        None: neither. STALE: nobody can tell, as the list that would say it was never read, or is older than
+        ADMIN_MAX_AGE."""
+        if self.admins_unknown:
             return STALE
-        return self.admins.get(typed)
+        found = self.admins.get(typed)
+        if found is not None or not self.cfg.web.user_groups:
+            return found
+        return STALE if self.users_unknown else self.users.get(typed)
+
+    def account(self, userid: str, kind: str) -> Account | Stale | None:
+        """The same for a session's account: with this user ID, and of this kind."""
+        found = self.find(userid)
+        return found if found is STALE or found is None or found.kind == kind else None
 
     def admins_age(self) -> float | None:
         """Seconds since the administrators were read, None if never."""
         return None if self.admins is None else time.monotonic() - self.admins.loaded_at
+
+    def users_age(self) -> float | None:
+        return None if self.users is None else time.monotonic() - self.users.loaded_at
 
     def cucm_retry_at(self) -> float | None:
         """While CUCM refuses Voice Apps' own password: when one request will try again (time.time() scale)."""
@@ -230,7 +278,7 @@ class State:
     # ----- the background job ------------------------------------------------------
 
     async def run(self) -> None:
-        """Read the administrators again and again, until cancelled; at once when the settings change."""
+        """Read the administrators and the users again and again, until cancelled; at once when the settings change."""
         while True:
             self._wake.clear()
             wait = await self._read_once()
@@ -238,7 +286,7 @@ class State:
                 await asyncio.wait_for(self._wake.wait(), wait)
 
     async def _read_once(self) -> float | None:
-        """One read; returns the seconds before the next one (None: not before the settings change)."""
+        """One read of each; returns the seconds before the next one (None: not before the settings change)."""
         clients = self.clients
         if clients is None:
             return None
@@ -250,21 +298,40 @@ class State:
                 return 0
             self.problem = str(exc) or type(exc).__name__
             self.paused = isinstance(exc, SecretRefused)
-            self._log_failure(exc)
+            self._log_failure("administrators", exc)
             return max(getattr(exc, "retry_in", None) or RETRY_SECONDS, 1.0) if self.paused else RETRY_SECONDS
         if self.problem is not None:
             log.info("administrators: CUCM can be read again")
-        self.problem, self.paused, self._logged = None, False, None
+        self.problem, self.paused = None, False
+        self._logged.pop("administrators", None)
+        await self._read_users_once(clients)
         return self.cfg.web.admin_refresh_seconds
 
-    def _log_failure(self, exc: Exception) -> None:
+    async def _read_users_once(self, clients: Clients) -> None:
+        """One read of the users. A failure is theirs only: the last good list is kept, and the next round tries again."""
+        groups = self.cfg.web.user_groups
+        try:
+            async with self._users_lock:
+                await self._read_users()
+        except Exception as exc:  # noqa: BLE001 - whatever it is, the administrators go on
+            if clients is self.clients and groups == self.cfg.web.user_groups:
+                self.users_problem = str(exc) or type(exc).__name__
+                self._log_failure("users", exc)
+            return
+        if self.users_problem is not None:
+            log.info("users: CUCM can be read again")
+        self.users_problem = None
+        self._logged.pop("users", None)
+
+    def _log_failure(self, who: str, exc: Exception) -> None:
         """Logged when it starts, when it changes, then once an hour. The same failure is told by its class and status,
         not its text: texts carry numbers that change at every try."""
         key = (type(exc).__name__, getattr(exc, "status", None))
         now = time.monotonic()
-        if self._logged is None or self._logged[0] != key or now - self._logged[1] >= LOG_REPEAT_SECONDS:
-            log.warning("administrators: reading CUCM failed%s: %s", " (paused)" if self.paused else "", exc)
-            self._logged = (key, now)
+        last = self._logged.get(who)
+        if last is None or last[0] != key or now - last[1] >= LOG_REPEAT_SECONDS:
+            log.warning("%s: reading CUCM failed%s: %s", who, " (paused)" if self.paused else "", exc)
+            self._logged[who] = (key, now)
 
     async def aclose(self) -> None:
         await self.readings.aclose()
@@ -274,12 +341,18 @@ class State:
         await asyncio.to_thread(self.store.close)
 
     def health(self) -> dict[str, object]:
-        age = self.admins_age()
+        age, users_age = self.admins_age(), self.users_age()
+        users = {} if not self.cfg.web.user_groups else {
+            "users": None if self.users is None else len(self.users),
+            "users read (seconds ago)": None if users_age is None else round(users_age),
+            "users' reading": self.problem or self.users_problem or "ok",  # not tried while the administrators fail
+        }
         return {
             "ready": not self.setup_mode and self.problem is None and self.admins is not None,
             "setup_mode": self.setup_mode,
             "administrators": None if self.admins is None else len(self.admins),
             "administrators read (seconds ago)": None if age is None else round(age),
+            **users,
             "cucm": self.problem or "ok",
             "phones for the applications": self.readings.health(),
             "applications": [p.key for p in self.installed.products()],

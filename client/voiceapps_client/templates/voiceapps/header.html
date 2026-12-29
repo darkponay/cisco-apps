@@ -15,6 +15,7 @@
   <div class="hdr-end">
     <div class="hdr-nav">
       <a class="hdr-link hdr-skip" href="#navskip">Skip to Content</a>
+      {%- if navigation %}
       <form method="get" action="{{ site }}/voice-apps/go" class="hdr-jump">
         <label for="appNav">Navigation</label>
         <select id="appNav" name="to">
@@ -24,6 +25,7 @@
         </select>
         <button type="submit">Go</button>
       </form>
+      {%- endif %}
     </div>
     <div class="hdr-user">
       {%- if session %}

@@ -1,17 +1,24 @@
 {% import "voiceapps/fields.html" as kit with context %}
 <h2>Administrator Access</h2>
-<p>System > Administrator Access sets who may log in to the applications of this server. The page works as every settings
-page: see <a href="{{ help_url }}/cucm-settings">CUCM Settings</a>.</p>
+<p>System > Administrator Access sets who the administrators are: they have every right in every application of this server.
+For people who should only see what is theirs, use <a href="{{ help_url }}/user-access">User Access</a>. The page works as
+every settings page: see <a href="{{ help_url }}/cucm-settings">CUCM Settings</a>.</p>
 
 <h3>Fields</h3>
 {{ kit.descriptions([fields["web.admin_groups"], fields["web.admin_users"], fields["web.admin_refresh_seconds"]]) }}
 
 <h3>Save</h3>
-<p>A change of the groups or accounts is read in CUCM before it is saved: it is refused if nobody could log in any more, and
-you are warned if your own account would no longer be an administrator.</p>
+<p>A change of the groups or accounts is read in CUCM before it is saved, and it is refused if nobody could log in any more.
+The page then lists the accounts and asks you to click Save again in two cases:</p>
+<ul>
+  <li>an account that is not an administrator now would become one: check that nobody is in the list by mistake, for example
+    because a group holds all the users;</li>
+  <li>your own account would no longer be an administrator.</li>
+</ul>
 
 <h3>Related Topics</h3>
 <ul>
   <li><a href="{{ help_url }}/administrators">Administrators</a></li>
+  <li><a href="{{ help_url }}/user-access">User Access</a></li>
   <li><a href="{{ help_url }}/login">Login and Sessions</a></li>
 </ul>

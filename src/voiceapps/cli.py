@@ -7,8 +7,8 @@
                                           service (exit status 0, else 1)
     voice-apps check                      test CUCM (AXL, UDS, the administrators) and the database
     voice-apps phones                     CUCM's phones, their users and addresses, as the applications get them
-    voice-apps admins                     who may log in to the applications
-    voice-apps admins test axluser        check one administrator's password with CUCM, as the login page does
+    voice-apps admins                     who may log in to the applications: the administrators, and how many users
+    voice-apps admins test axluser        what an account may do, then its password with CUCM, as the login page does
     voice-apps serve                      the service (voice-apps.service runs it)
 
 The settings are changed on the pages only: no command changes one.
@@ -35,9 +35,29 @@ import httpx
 
 import voiceapps
 from voiceapps import config as config_mod
-from voiceapps.config import ACCESS_MENU, CUCM_MENU, GENERAL_MENU, PAGE_SETTINGS, Config, ConfigError, setting_menu
+from voiceapps.config import (
+    ACCESS_MENU,
+    CUCM_MENU,
+    GENERAL_MENU,
+    PAGE_SETTINGS,
+    USERS_MENU,
+    Config,
+    ConfigError,
+    setting_menu,
+)
 from voiceapps.cucm import soap
-from voiceapps.cucm.admins import APPLICATION, END, KIND_NAMES, Admins, admin_roles, load_admins, role_warning
+from voiceapps.cucm.admins import (
+    APPLICATION,
+    END,
+    KIND_NAMES,
+    Account,
+    Accounts,
+    admin_roles,
+    load_admins,
+    load_users,
+    name_problem,
+    role_warning,
+)
 from voiceapps.cucm.logins import ACCEPTED, INVALID, NO_ROLE, REFUSED, valid_password
 from voiceapps.cucm.phones import read_app_users, read_lines, read_locales, read_phones, read_users
 from voiceapps.cucm.risport import MAX_NAMES, RANK
@@ -50,6 +70,7 @@ from voiceapps.readings import Readings
 from voiceapps.secrets import SecretError
 from voiceapps.server import CUCM_PASSWORD, Clients, State, connect, create_app, setup_needs
 from voiceapps.store import Store, StoreError
+from voiceapps.web.access import open_to_users
 
 log = logging.getLogger("voiceapps")
 
@@ -109,8 +130,13 @@ class Context:
     def setup_where(self) -> str:
         return f"open {self.url}/voice-apps/setup with a code from \"voice-apps setup-code\""
 
-    async def admins(self) -> Admins:
+    async def admins(self) -> Accounts:
         return await load_admins(self.clients.axl, self.cfg.web.admin_groups, self.cfg.web.admin_users)
+
+    async def users(self) -> Accounts:
+        """The users; none, and CUCM is not asked, without a group."""
+        groups = self.cfg.web.user_groups
+        return await load_users(self.clients.axl, groups) if groups else Accounts({}, 0)
 
     async def aclose(self) -> None:
         if self._clients is not None:
@@ -213,7 +239,7 @@ async def cmd_settings(args: argparse.Namespace, ctx: Context) -> int:
     cfg, info = ctx.cfg, ctx.store.setting_info()
     print(f"Host file  {ctx.settings_file}: {ctx.host.host}")
     print(f"Database   {ctx.database}")
-    for menu in (CUCM_MENU, ACCESS_MENU, GENERAL_MENU):
+    for menu in (CUCM_MENU, ACCESS_MENU, USERS_MENU, GENERAL_MENU):
         print(f"\n{menu}")
         for key in PAGE_SETTINGS:
             if setting_menu(key) == menu:
@@ -245,7 +271,9 @@ async def cmd_check(args: argparse.Namespace, ctx: Context) -> int:
     print(f"UDS            {uds.base}/  OK, version {await uds.version()} (end users' logins)")
     admins = await ctx.admins()
     print(f'Administrators {len(admins)} account(s) may log in (see "voice-apps admins")')
-    for note in admins.notes:
+    users = await ctx.users()
+    print(f"Users          {f'{len(users)} active end user(s) may log in' if ctx.cfg.web.user_groups else 'none'} ({USERS_MENU})")
+    for note in (*admins.notes, *users.notes):
         print(f"               WARNING: {note}")
     return 0
 
@@ -332,9 +360,31 @@ async def cmd_admins(args: argparse.Namespace, ctx: Context) -> int:
             print(f"    WARNING: {UNCHECKABLE_ID}")
         if admin.key == ctx.cfg.cucm.api_user.casefold():
             print("    NOTE: also the applications' own AXL account")
-    for note in admins.notes:
+    users = await ctx.users()
+    if web.user_groups:  # how many: there may be thousands; "admins test" looks one up
+        print(f"\nUsers     {len(users)} active end user(s) in: {', '.join(web.user_groups)}   ({USERS_MENU})")
+        print(f"          {_opened(args, ctx)}")
+    for note in (*admins.notes, *users.notes):
         print(f"WARNING: {note}")
     return 0
+
+
+def _opened(args: argparse.Namespace, ctx: Context) -> str:
+    """What the users may open, as a line says it."""
+    state = State(ctx.store, ctx.url, installed=Installed(Path(args.apps_dir), Path(args.presets)))
+    names = ", ".join(p.name for p in open_to_users(state))
+    return f"open to users: {names}" if names else "no application is open to users: they cannot log in"
+
+
+async def _role_missing(ctx: Context, account: Account, typed: str) -> str | None:
+    """What the roles in CUCM let one fear for this account's password check."""
+    if name_problem(typed) is not None:
+        return None
+    try:
+        roles = await admin_roles(ctx.clients.axl, Accounts({account.key: account}, 0), (), (typed,))
+    except (soap.CucmError, httpx.HTTPError) as exc:
+        return f"its roles could not be read: {exc}"
+    return role_warning(account, roles.get(account.key, ()))
 
 
 LOCKOUT_WARNINGS = {
@@ -352,12 +402,21 @@ LOCKOUT_WARNINGS = {
 
 
 async def cmd_admins_test(args: argparse.Namespace, ctx: Context) -> int:
-    """Check one administrator's password with CUCM, exactly as the login page does: with the check of its kind, once."""
+    """What one account may do, and why; then its password with CUCM, exactly as the login page does: with the check of its
+    kind, once."""
     admin = (await ctx.admins()).get(args.userid)
-    if admin is None:
-        print(f'{args.userid}: not an administrator (see "voice-apps admins"). The login page refuses it without asking '
-              "CUCM, so no password is asked here either.", file=sys.stderr)
-        return 1
+    if admin is not None:
+        via = [*admin.groups, *(["Administrator Accounts"] if admin.named else [])]
+        print(f"{admin.userid}: administrator, through: {', '.join(via)}")
+    else:
+        admin = (await ctx.users()).get(args.userid)
+        if admin is None:
+            print(f"{args.userid}: neither an administrator ({ACCESS_MENU}) nor a user ({USERS_MENU}). The login page refuses "
+                  "it without asking CUCM, so no password is asked here either.", file=sys.stderr)
+            return 1
+        print(f"{admin.userid}: user, not an administrator, through: {', '.join(admin.groups)}; {_opened(args, ctx)}")
+    if warning := await _role_missing(ctx, admin, args.userid):
+        print(f"WARNING: {warning}")
     if not valid_userid(admin.userid):
         print(f"{admin.userid}: {UNCHECKABLE_ID}. Nothing asked, nothing sent.", file=sys.stderr)
         return 1
@@ -455,17 +514,23 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("check", help="test CUCM and the database").set_defaults(func=cmd_check)
     sub.add_parser("phones", help="CUCM's phones, as the applications get them").set_defaults(func=cmd_phones)
     a = sub.add_parser("admins", help="who may log in (read from CUCM)")
+    _where_products(a)
     a.set_defaults(func=cmd_admins)
     p = a.add_subparsers(dest="action").add_parser(
-        "test", help="check one administrator's password with CUCM, as the login page does (asks for it)")
+        "test", help="what one account may do, and its password with CUCM, as the login page does (asks for it)")
     p.add_argument("userid")
     p.set_defaults(func=cmd_admins_test)
     p = sub.add_parser("serve", help="run the service")
     p.add_argument("--listen", default="", help=argparse.SUPPRESS)
-    p.add_argument("--apps-dir", default=str(APPS_DIR), help=argparse.SUPPRESS)
-    p.add_argument("--presets", default=str(PRESETS), help=argparse.SUPPRESS)
+    _where_products(p)
     p.set_defaults(func=None)
     return parser
+
+
+def _where_products(parser: argparse.ArgumentParser) -> None:
+    """Where the installed applications' product files are; others are for a test."""
+    parser.add_argument("--apps-dir", default=str(APPS_DIR), help=argparse.SUPPRESS)
+    parser.add_argument("--presets", default=str(PRESETS), help=argparse.SUPPRESS)
 
 
 async def _run(args: argparse.Namespace, ctx: Context) -> int:

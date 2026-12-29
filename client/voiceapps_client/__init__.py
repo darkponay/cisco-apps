@@ -39,10 +39,14 @@ import httpx
 
 from voiceapps_client.systems import System
 
-__all__ = ["COOKIE", "App", "VoiceApps", "LoginNeeded", "Refused", "Session", "Settings", "Unavailable"]
+__all__ = ["ADMINISTRATOR", "COOKIE", "USER", "App", "VoiceApps", "LoginNeeded", "Refused", "Session", "Settings",
+           "Unavailable"]
 
 log = logging.getLogger(__name__)
 
+# Who is logged in (Session.role). An administrator may do everything, in every application. A user opens the applications
+# that have pages for users (users = true in the product file) and that were opened to them, and sees only what is theirs.
+ADMINISTRATOR, USER = "administrator", "user"
 COOKIE = "__Host-voice-apps"  # the login's cookie: every page of the host gets it
 SOCKET = "/run/voice-apps.d/{key}/apps.sock"
 WATCH_SECONDS = 30  # a change of the settings is noticed after this long at most (at once with a page open)
@@ -62,7 +66,10 @@ class LoginNeeded(Exception):
 
 
 class Unavailable(Exception):
-    """Nobody's rights can be checked now, or voice-apps does not answer: its text is for the page (HTTP 503)."""
+    """Nobody's rights can be checked now, voice-apps does not answer, or the application is not open to this user: its text
+    is for the page (HTTP 503)."""
+
+    apps: tuple[App, ...] | None = None  # in the last case: the "Navigation" menu of this user
 
 
 class Refused(Exception):
@@ -90,12 +97,17 @@ class Session:
     max_left: int = 0  # ... whatever happens
     previous_login: tuple[str, str] | None = None  # (ISO time, address)
     timezone: str = ""
-    apps: tuple[App, ...] = ()
+    apps: tuple[App, ...] = ()  # the "Navigation" menu of this person
+    role: str = ADMINISTRATOR  # or USER: it may change from one request to the next
     # This application's own, lost when it restarts:
     flash: list[tuple[str, str]] = field(default_factory=list)  # (kind, text) shown on the next page
     lists: dict[str, dict[str, str]] = field(default_factory=dict)  # each list's last search and sort
     forms: list[str] = field(default_factory=list, repr=False)  # the single-use form tokens not used yet
     seen: float = field(default=0.0, repr=False)
+
+    @property
+    def administrator(self) -> bool:
+        return self.role == ADMINISTRATOR
 
     def check_csrf(self, token: str | None) -> bool:
         return bool(token) and secrets.compare_digest(str(token).encode(), self.csrf.encode())
@@ -171,7 +183,7 @@ class VoiceApps:
         self._sessions: dict[str, Session] = {}  # by the cookie's digest
         self._version: int | None = None  # the settings' last one seen
         self.login_path = f"/?app={key}"  # the host's login page, with this application chosen
-        self.menu: tuple[App, ...] = ()  # the "Navigation" menu, as last answered
+        self.menu: tuple[App, ...] = ()  # the whole "Navigation" menu, as last answered for an administrator
         self.answering: bool | None = None  # did voice-apps answer the last time? None: not asked yet
         self._changed = asyncio.Event()
 
@@ -208,12 +220,17 @@ class VoiceApps:
         """Whose session this cookie is. refresh=False: only asks (the inactivity box), no use of the session. Raises
         LoginNeeded or Unavailable."""
         key = hashlib.sha256((cookie or "").encode()).hexdigest()
-        response = await self._ask("POST", "/session", {"cookie": cookie or "", "refresh": refresh})
+        # "roles": this library tells an administrator from a user (without it, voice-apps gives administrators only).
+        response = await self._ask("POST", "/session", {"cookie": cookie or "", "refresh": refresh, "roles": True})
         if response.status_code == 401:
             self._sessions.pop(key, None)
             raise LoginNeeded(response.json()["login"])
         if response.status_code == 503:
-            raise Unavailable(response.json()["text"])
+            data = response.json()
+            problem = Unavailable(data["text"])
+            if "apps" in data:
+                problem.apps = tuple(App(a["key"], a["name"], a["url"]) for a in data["apps"])
+            raise problem
         if response.status_code != 200:
             raise self._down(RuntimeError(f"HTTP {response.status_code}"))
         data = response.json()
@@ -222,9 +239,11 @@ class VoiceApps:
             "idle_left": data["idle_left"], "max_left": data["max_left"], "timezone": data["timezone"],
             "previous_login": tuple(data["previous_login"]) if data["previous_login"] else None,
             "apps": tuple(App(a["key"], a["name"], a["url"]) for a in data["apps"]),
+            "role": data.get("role", ADMINISTRATOR),  # voice-apps before level 12 knew administrators only
             "seen": time.monotonic(),
         }
-        self.menu = now["apps"]
+        if now["role"] == ADMINISTRATOR:
+            self.menu = now["apps"]
         session = self._sessions.get(key)
         if session is None:
             self._forget()

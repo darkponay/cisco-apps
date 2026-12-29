@@ -20,6 +20,8 @@ applications to it.
 - **One login page**, `https://svc.example.net/`, with the look of CUCM's. One login opens every application, and one
   logout closes them all.
 - **CUCM's own accounts**: you log in with your CUCM user ID and password. You choose which CUCM groups may log in.
+- **Administrators and users**: an administrator has every right. A CUCM end user can also log in, to the applications
+  made for that, and sees only what belongs to their own phones.
 - **One CUCM configuration**, on the pages of Voice Apps Administration: the publisher, its certificate, the CUCM
   account, who may log in, the time zone. The applications get it from there, a change too.
 - **The systems beside CUCM**, such as Home Assistant: their addresses and their tokens are set once, for the
@@ -45,8 +47,8 @@ How to install them: [The applications](docs/setup.md#the-applications).
 
 ## What it does not do
 
-- It has no accounts of its own, and it keeps no administrator's password. Without CUCM, nobody can log in.
-- It gives no right per application: whoever may log in may use every application.
+- It has no accounts of its own, and it keeps nobody's password. Without CUCM, nobody can log in.
+- It gives no right per application to an administrator: each one may use every application.
 - It changes nothing in CUCM: it only reads it.
 - It contains no image of Cisco's. It copies them from your own CUCM publisher.
 - It does not order or renew the certificate of its own web server.
@@ -64,7 +66,7 @@ administrator's browser ── HTTPS ── Apache ── Voice Apps (login page
 ```
 
 - Voice Apps is a small service, behind Apache. Each application is another one, with its own system user and database.
-- At each click, an application asks Voice Apps who is logged in. An account removed from the administrators in CUCM
+- At each click, an application asks Voice Apps who is logged in. An account removed from its group in CUCM
   loses its access within minutes.
 - CUCM checks each password, at each login.
 - When Voice Apps is stopped, nobody can open the pages, but the applications go on with their work: the phones'
@@ -85,5 +87,5 @@ The pages have their own help: **Help > Contents**, and **Help > This Page**.
 
 ## Status
 
-> Voice Apps 1.5.0. It gives level 11 to the applications ([what a level is](docs/developers/contract.md#levels)).
+> Voice Apps 1.6.0. It gives level 12 to the applications ([what a level is](docs/developers/contract.md#levels)).
 > For Debian 13. See [what was not tested](docs/develop.md#not-tested).

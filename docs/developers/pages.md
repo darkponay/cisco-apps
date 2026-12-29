@@ -135,7 +135,8 @@ address.
 
 ### The online help
 
-A topic is a template of yours, `help/<topic>.html`, with its text only. `kit.descriptions([...])`, a macro of
+A topic is a template of yours, `help/<topic>.html`, with its text only. In an application with pages for users,
+`Topic(..., users=True)` marks those that a user sees. `kit.descriptions([...])`, a macro of
 `voiceapps/fields.html`, writes the description of each field, with its limits and its default, from its `Field`.
 
 ## How CUCM builds a page

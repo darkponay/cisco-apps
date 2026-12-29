@@ -7,14 +7,31 @@
   <dd>The page does not say which of them it is. If the password is right, ask somebody who is logged in to look for the
     account in <a href="{{ help_url }}/administrators">System > Administrators</a>. It is there: it may be locked in CUCM, its
     password may have expired, or it lacks a role ("Standard CCM End Users" for an end user, an AXL role for an application
-    user). It is not there: see Administrator Access below.</dd>
+    user). It is not there: see Administrator Access below. For a user, see The Users below.</dd>
   <dt>"Too many attempts. Try again in ... minutes: Voice Apps stops before CUCM locks the account."</dt>
   <dd>Nothing more is sent to CUCM until then. Wait: even the right password is refused meanwhile. See
     <a href="{{ help_url }}/login">Login and Sessions</a>.</dd>
-  <dt>"The list of administrators could not be read from CUCM: no login possible for now."</dt>
+  <dt>"The accounts could not be read from CUCM: no login possible for now."</dt>
   <dd>CUCM does not answer, or it refuses the AXL account. The login works again once CUCM can be read. If you are still logged
     in, use Test Connection in <a href="{{ help_url }}/cucm-settings">System > CUCM Settings</a>. If nobody is, the server's
     command line is needed (see below).</dd>
+</dl>
+
+<h3>The users</h3>
+<dl>
+  <dt>A user cannot log in, with the right password</dt>
+  <dd>In CUCM, check that the end user is active, in one of the groups of
+    <a href="{{ help_url }}/user-access">System > User Access</a>, and has the role "Standard CCM End Users". On the server,
+    <code>sudo -u voice-apps voice-apps admins test</code> with the user ID says "user", with a warning when the role is
+    missing. If it says "neither", the end user is in none of the groups, or is not active.</dd>
+  <dt>"The users could not be read from CUCM: only administrators can log in for now."</dt>
+  <dd>The reason is on User Access. The administrators work as usual, and the users can log in again once CUCM answers.</dd>
+  <dt>"Your account is accepted, but no application is open to users yet."</dt>
+  <dd>Tick an application in <a href="{{ help_url }}/user-access">System > User Access</a>. None to choose: no application
+    installed on this server has pages for users.</dd>
+  <dt>"Your account may not use .... Your applications are at ..."</dt>
+  <dd>The account is a user's, and this application is for administrators, or it is not ticked. The address leads to what is
+    open to users.</dd>
 </dl>
 
 <h3>The connection to CUCM</h3>

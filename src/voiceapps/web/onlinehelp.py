@@ -23,6 +23,7 @@ HELP = Help("Voice Apps Administration Online Help", (
         Topic("cucm-settings", "CUCM Settings"),
         Topic("systems", "Connected Systems"),
         Topic("access", "Administrator Access"),
+        Topic("user-access", "User Access"),
         Topic("general", "General Settings"),
     )),
     Section("Software Upgrades Menu", (Topic("software", "Install/Upgrade"),)),

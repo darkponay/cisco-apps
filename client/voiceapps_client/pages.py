@@ -36,6 +36,10 @@ The mixin works beside CommonPages (its class comes first), or in Voice Apps its
 base, site, app_name, _headers, _https(), _guard(), _redirect(), _refuse(), common_context(). Without CommonPages, the class
 also gives _zone(), and puts kit_scripts and kit_calls in its Content-Security-Policy itself.
 
+An application that has pages for users who are not administrators (users = true in its product file) says it on each of
+them: _guard(..., users=True). Every other page refuses them. menus(session) and the marks of the help's topics
+(onlinehelp.Topic) then show them what is theirs only.
+
 Every `to` (of a button, a menu, a value) is a page of the application, under `base`; or a whole https:// address.
 """
 
@@ -221,7 +225,7 @@ class PageKit:
     # ----- what an application gives -------------------------------------------------------------------------------
 
     def menus(self, session: Any) -> Sequence[Menu]:
-        """The menus, without Help."""
+        """The menus, without Help. For a user (session.administrator is False): only the pages that are for users."""
         return ()
 
     def targets(self) -> Mapping[str, str]:
@@ -320,14 +324,18 @@ class PageKit:
 
     def _kit_context(self, session: Any, topic: str = "") -> dict[str, Any]:
         """What the frame needs."""
-        menus = []
+        menus, online = [], self._help_of(session)
         if session is not None:
             helping = [Entry("Contents", f"{HELP_PATH}/", "HelpSystem"),
-                       Entry("This Page", f"{HELP_PATH}/{topic if topic in self.help.topics else ''}", "HelpSystem"),
-                       ] if self.help.sections else []
+                       Entry("This Page", f"{HELP_PATH}/{topic if topic in online.topics else ''}", "HelpSystem"),
+                       ] if online.sections else []
             menus = [*self.menus(session), Menu("Help", [*helping, Entry("About", "/about")])]
         return {"sheets": self._sheets, "script": self._script, "static": self.base + self._static, "menus": menus,
-                "topic": topic, "has_help": bool(self.help.sections), "home": f"{self.base}/about"}
+                "topic": topic, "has_help": bool(online.sections), "home": f"{self.base}/about"}
+
+    def _help_of(self, session: Any) -> Help:
+        """The online help that this person sees."""
+        return self.help if session is None or session.administrator else self.help.for_users()
 
     def question(self, session: Any, *, title: str, question: str, button: Button, path: str, back: str, topic: str = "",
                  legend: str = "", facts: Sequence[Fact] = (), groups: Sequence[Group] = (),
@@ -361,7 +369,7 @@ class PageKit:
         form = await request.form(max_files=max_files, max_fields=max_fields, max_part_size=max_part_size)
         if not session.check_csrf(str(form.get("csrf") or "")):
             log.warning("refused a form of an earlier session for %s (%s)", session.userid, request.url.path)
-            return None, self.refusal(request, 403, VIOLATION)
+            return None, self.refusal(request, 403, VIOLATION, navigation=getattr(session, "apps", None))
         token = str(form.get("form") or "")
         if not (token in session.forms if keep_token else session.use_form(token)):
             log.info("%s sent an already used form (%s)", session.userid, request.url.path)
@@ -396,19 +404,26 @@ class PageKit:
             return wanted == "document"
         return "text/html" in request.headers.get("accept", "")
 
-    def refusal(self, request: Request, status: int, text: str = "", *, heading: str = "") -> Response:
-        """A refused or wrong address: a page with a heading, a sentence and a link; one line of text for a program."""
+    def refusal(self, request: Request, status: int, text: str = "", *, heading: str = "", home: str = "",
+                navigation: Any = None) -> Response:
+        """A refused or wrong address: a page with a heading, a sentence and a link; one line of text for a program.
+        `home`: the whole address of the link, instead of the application's home page. `navigation`: the Navigation menu of
+        the person refused, instead of the whole one."""
         heading = heading or HEADINGS.get(status, HEADINGS[500])
         if request.method == "HEAD" or not self.wants_page(request) or not self._https(request):
             return self._refuse(status, text or heading)
         context = {**self.common_context(None), **self._kit_context(None), "title": heading, "text": text, "messages": [],
                    "notices": [], "holder": None, "buttons": [], "enter": [], "posting": [], "related": [], "live": None}
+        if home:
+            context["home"] = home
+        if navigation is not None:
+            context["navigation"] = navigation
         return HTMLResponse(self._env.get_template("voiceapps/refused.html").render(context), status_code=status,
                             headers=self._headers)
 
-    def _say_no(self, request: Request, status: int, text: str) -> Response:
+    def _say_no(self, request: Request, status: int, text: str, *, home: str = "", navigation: Any = None) -> Response:
         """_guard's refusals (CommonPages)."""
-        return self.refusal(request, status, text)
+        return self.refusal(request, status, text, home=home, navigation=navigation)
 
     async def http_error(self, request: Request, exc: HTTPException) -> Response:
         """What Starlette answers by itself: a path that no route has, a method that its route does not take, a form with
@@ -445,21 +460,22 @@ class PageKit:
 
     async def help_contents(self, request: Request) -> Response:
         """Help > Contents."""
-        session, refused = await self._guard(request, post=False)
+        session, refused = await self._guard(request, post=False, users=True)
         return refused if refused is not None else self._help(session, None)
 
     async def help_topic(self, request: Request) -> Response:
-        """One topic; Help > This Page opens the page's own."""
-        session, refused = await self._guard(request, post=False)
+        """One topic; Help > This Page opens the page's own. A topic that is not for users does not exist for them."""
+        session, refused = await self._guard(request, post=False, users=True)
         if refused is not None:
             return refused
-        topic = self.help.topics.get(request.path_params["topic"])
+        topic = self._help_of(session).topics.get(request.path_params["topic"])
         return self._help(session, topic, 200 if topic else 404)
 
     def _help(self, session: Any, topic: Topic | None, status: int = 200) -> Response:
         html = self._env.get_template("voiceapps/help.html").render(
             base=self.base, site=self.site, sheets=self._sheets, static=self.base + self._static, app_name=self.app_name,
-            apps_help=f"{self.site}/voice-apps/help", help_url=self.base + HELP_PATH, help=self.help, session=session,
+            apps_help=f"{self.site}/voice-apps/help", help_url=self.base + HELP_PATH, help=self._help_of(session),
+            session=session,
             topic=topic.id if topic else "", content=f"help/{topic.id}.html" if topic else "", missing=status == 404,
             title=topic.title if topic else "Contents" if status == 200 else "Topic Not Found",
             **(self.help_context(topic.id) if topic else {}))

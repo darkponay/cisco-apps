@@ -297,7 +297,7 @@ def test_who_would_lose_access_is_warned_first(admin):
     accounts = warned.groups["Accounts That Will Be Able to Log In"].text
     assert APP_USER in accounts and END_USER not in accounts
     assert admin.state.cfg.web.admin_users == ()
-    assert ("confirm_lockout", "1") in warned.form()[2]
+    assert "confirmed" in dict(warned.form()[2])  # for this list only: test_user_access.py
     assert warned.press(admin.browser, "Save", headers=ORIGIN).status_code == 303
     assert admin.browser.get("/voice-apps/about").headers["location"] == SITE + "/?app=voice-apps&ended=1"
 

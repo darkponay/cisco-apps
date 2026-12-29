@@ -55,6 +55,14 @@ class Installed:
     def get(self, key: str | None) -> Product | None:
         return next((p for p in self.products() if p.key == key), None)
 
+    def left_out(self) -> set[str]:
+        """The applications whose product file is there and cannot be used now (products() says why in the log)."""
+        try:
+            files = {path.stem for path in self.folder.glob("*.toml")}
+        except OSError:
+            return set()
+        return files - {p.key for p in self.products()}
+
     # ----- the page “Installed Applications” (in a worker thread: it runs a command) -----
 
     def version(self, key: str) -> str:

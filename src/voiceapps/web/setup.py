@@ -41,7 +41,7 @@ from voiceapps_client.web import SMALL_BODY
 
 from voiceapps import config as config_mod
 from voiceapps.config import RENEWED, ConfigError
-from voiceapps.cucm.admins import Admins
+from voiceapps.cucm.admins import Accounts
 from voiceapps.store import StoreError
 from voiceapps.web import certs, fields
 from voiceapps.web.cucmcheck import CERT_KNOWN, CucmParams, params_of
@@ -132,7 +132,7 @@ class Wizard:
     password: str | None = field(default=None, repr=False)
     password_for: tuple | None = None
     access: dict[str, Any] | None = None  # ACCESS_KEYS, read live: someone can log in
-    admins: Admins | None = None
+    admins: Accounts | None = None
     notes: list[str] = field(default_factory=list)
 
     def values(self, keys: tuple[str, ...], step: dict[str, Any] | None) -> dict[str, Any]:

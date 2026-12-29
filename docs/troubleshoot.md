@@ -21,8 +21,8 @@ curl --unix-socket /run/voice-apps/http.sock http://localhost/health   # its sta
 journalctl -u voice-apps -n 50 --no-pager    # its log, the last lines
 ```
 
-`check` shows one line for each thing it tests. All is well when it ends with "Administrators ... account(s) may log
-in", without "WARNING". When it stops with `error:`, look for that text in [CUCM](#cucm). If this text is "HTTP 401",
+`check` shows one line for each thing it tests. All is well when it ends with the lines "Administrators ... account(s)
+may log in" and "Users ...", without "WARNING". When it stops with `error:`, look for that text in [CUCM](#cucm). If this text is "HTTP 401",
 do not run it again: each run sends the refused password once more, and CUCM may lock the account.
 
 In the answer of `/health`:
@@ -33,6 +33,7 @@ In the answer of `/health`:
 | `setup_mode` | `true`: CUCM is not set up yet. Do the [first setup](setup.md#first-setup) |
 | `administrators` | how many accounts may log in; `null`: the list was not read yet |
 | `administrators read (seconds ago)` | how old the list is. Above 900 (15 minutes), nobody can log in |
+| `users`, `users read (seconds ago)`, `users' reading` | the same for the users, and `ok` or why they cannot be read. Only when **System > User Access** names a group. `ready` does not depend on them: the administrators work without them |
 | `cucm` | `ok`, or why CUCM cannot be read |
 | `phones for the applications` | what the applications asked Voice Apps to read of CUCM's phones, how long ago, and the `problems` of the last try. Empty when none ever asked. When none asks any more, the times only grow: that is no fault |
 | `applications` | the applications of the **Navigation** menu |
@@ -75,15 +76,17 @@ In the answer of `/health`:
 | What you see | Why | What to do |
 |---|---|---|
 | "Enter your username and your password." | A field is empty | Fill in both |
-| "Wrong username or password, or account not authorized." | One of these. The page does not say which, on purpose: a wrong password; an account that CUCM has locked, or whose password has expired; an account that is not an administrator here; an end user without the role "Standard CCM End Users"; an application user without an AXL role; an ID that exists in CUCM both as application user and as end user; a user ID with "/", ":" or "\\" | `sudo -u voice-apps voice-apps admins`: is the account there, and with a WARNING? Then `sudo -u voice-apps voice-apps admins test bjones` says what CUCM answers. It counts as one login |
+| "Wrong username or password, or account not authorized." | One of these. The page does not say which, on purpose: a wrong password; an account that CUCM has locked, or whose password has expired; an account that is neither an administrator nor a user here; an end user without the role "Standard CCM End Users"; an application user without an AXL role; an ID that exists in CUCM both as application user and as end user; a user ID with "/", ":" or "\\" | `sudo -u voice-apps voice-apps admins test bjones` says whether this account is an administrator, a user or neither, and warns when a role is missing. Then it asks for the password and says what CUCM answers: this counts as one login. An empty password sends nothing |
 | "Too many attempts. Try again in ... minutes: Voice Apps stops before CUCM locks the account." | 3 wrong passwords for this account (2 for the AXL account), or 10 from this address. Nothing more is sent to CUCM | Wait. Every try before the end is refused, even with the right password, but it does not lengthen the wait |
 | "A check is already in progress. Try again in a few seconds." | The same user ID is being checked, or several logins from your address, or many at once | Wait a few seconds |
-| "The password check by CUCM is unavailable. Try again later." | The list of administrators is there, but CUCM did not answer for the password: AXL for an application user, UDS for an end user | `sudo -u voice-apps voice-apps check`: its lines "AXL" and "UDS". Is the publisher in service? Is port 8443 open? |
-| "The list of administrators could not be read from CUCM: no login possible for now. Try again later." | The list was not read for 15 minutes, or not yet since the service started | `sudo -u voice-apps voice-apps check`, then [CUCM](#cucm). When CUCM answers again, the login works within a minute |
-| The same, followed by "CUCM refuses the password of Voice Apps' account ... (locked?)" | The AXL account is locked in CUCM, or its password changed there | Unlock it, or open the setup wizard and type the new password: [CUCM refuses the AXL account](#cucm-refuses-the-axl-account) |
+| "The password check by CUCM is unavailable. Try again later." | The account is known, but CUCM did not answer for the password: AXL for an application user, UDS for an end user | `sudo -u voice-apps voice-apps check`: its lines "AXL" and "UDS". Is the publisher in service? Is port 8443 open? |
+| "The accounts could not be read from CUCM: no login possible for now. Try again later." | The administrators were not read for 15 minutes, or not yet since the service started | `sudo -u voice-apps voice-apps check`, then [CUCM](#cucm). When CUCM answers again, the login works within a minute |
+| The same, followed by "CUCM refuses Voice Apps' own account; next try at ..." | The AXL account is locked in CUCM, or its password changed there | Unlock it, or open the setup wizard and type the new password: [CUCM refuses the AXL account](#cucm-refuses-the-axl-account) |
 | "Your session has expired. Please log in again." | 30 minutes without a click, or 8 hours in all | Log in again |
 | "Voice Apps was restarted. Please log in again." | Its restart ends every session | Log in again |
-| "Your account is no longer an administrator in CUCM: the session is closed." | The account left the groups chosen, or was deleted or made inactive in CUCM | Put it back in the group in CUCM |
+| "The users could not be read from CUCM: only administrators can log in for now." after any refusal | The administrators were read, the users were not for 15 minutes | **System > User Access** says why, and so does `journalctl -u voice-apps`. When CUCM gives them again, they can log in |
+| "Your account is accepted, but no application is open to users yet. Ask your administrator." | The password is right, and the account is a user's, but no application is ticked for users | Tick one in **System > User Access**. "None to choose" there: no application of this server has pages for users |
+| "Your account may no longer log in here (its groups in CUCM changed): the session is closed." | The account left the groups chosen, or was deleted or made inactive in CUCM | Put it back in the group in CUCM |
 | "... has its own login page: click Go." | That application does not use this login | Click **Go** |
 
 **CUCM has locked your account?** It depends on its credential policy in CUCM. With the "Enhanced Security Credential
@@ -96,7 +99,9 @@ it. To unlock an account in CUCM: its page in **User Management**, **Edit Creden
 
 | What you see | Why | What to do |
 |---|---|---|
-| "The rights cannot be checked: the list of administrators could not be read from CUCM for 15 minutes. Try again later." | CUCM does not answer any more. Your session is still there | [CUCM](#cucm). The page works again as soon as CUCM is read |
+| "Your rights cannot be checked: CUCM could not be read for 15 minutes. Try again later." | CUCM does not answer any more. Your session is still there | [CUCM](#cucm). The page works again as soon as CUCM is read |
+| "Your account may not use .... Your applications are at ..." | The account is a user's. This application is for administrators, or it is not ticked in **System > User Access** | Open the address given. Else tick the application, or make the account an [administrator](use.md#administrators) |
+| "This page is for administrators only." in an application | The same, for one page of an application that is open to users | Use the application's menus |
 | "CUCM refuses the password of Voice Apps' account ... (locked?): Voice Apps no longer reads CUCM and will try again at ..." (a warning on every page) | The AXL account is locked in CUCM, or its password changed | [CUCM refuses the AXL account](#cucm-refuses-the-axl-account) |
 | "This form was already sent, or its page is too old: nothing was done again. Check the page as it is now, then try again if needed." | A double click, or a page left open for long | Look at the page, then do it again if needed |
 | "The attempted action was a violation of security protocols and will not be allowed. ...", or "Form refused (expired page)." | The page is from an earlier session | Open the page again from the menu |
@@ -132,9 +137,9 @@ At `https://svc.example.net/voice-apps/setup`. Nothing is saved before **Finish*
 
 ## CUCM
 
-These messages come from the setup wizard, **System > CUCM Settings**, **System > Administrator Access** and
-`voice-apps check` (in shorter words there). "Nothing was kept." or "Nothing was saved." after them means that the
-settings before are still in use.
+These messages come from the setup wizard, **System > CUCM Settings**, **System > Administrator Access**, **System >
+User Access** and `voice-apps check` (in shorter words there). "Nothing was kept." or "Nothing was saved." after them
+means that the settings before are still in use.
 
 ### The connection
 
@@ -250,8 +255,12 @@ After "Update failed.", nothing was saved.
 | "The CUCM publisher and the AXL account must stay set." | One of them is not in the database | Set it in **System > CUCM Settings** |
 | "The administration groups and accounts are both empty: nobody could log in." | As it says | Write a group or an account |
 | "Nobody could log in: no active CUCM account is in these groups or among these accounts." | A wrong name, or an empty group | Compare the name with CUCM's |
-| "With these settings, your account ... is no longer an administrator: your session ends and you cannot log in again. ..." | You are not in the new groups. Nothing is saved yet | Add yourself, or click **Save** again if this is what you want |
-| "CUCM cannot be read now. Try again in a moment.", or "CUCM is not answering yet: the groups are still being read. Try again in a moment." | A change of the administrators is read in CUCM before it is saved | Try again, then [CUCM](#cucm) |
+| "With these settings, your account ... is no longer an administrator: you lose Voice Apps Administration, and cannot come back to it by yourself. ..." | You are not in the new groups. Nothing is saved yet | Add yourself, or click **Save** again if this is what you want |
+| "With these settings, ... accounts become administrators, with every right in every application: ..." | The new groups or accounts let somebody in who is not an administrator now. Nothing is saved yet | Check each name. Click **Save** again if they are right. People who should see only what is theirs belong in [Users](use.md#users) |
+| "CUCM has no access control group “...”." under "User Groups" | The name is not exactly CUCM's | Copy the name from CUCM |
+| "The users could not be read from CUCM (...). The last list read stays in use for 15 minutes.", then "... Nobody but the administrators can log in for now." | The reason is between the parentheses. The administrators work as usual | [The connection](#the-connection). It is read again by itself |
+| "... is open to users, but its product file cannot be used now: nobody can open it. It stays ticked." | The application was not installed to the end, or its file in `/etc/voice-apps.d` has a mistake | `voice-apps-update` says what is wrong in the file. Install the application again |
+| "CUCM cannot be read now. Try again in a moment.", or "CUCM is not answering yet: the groups are still being read. Try again in a moment." | A change of the groups is read in CUCM before it is saved | Try again, then [CUCM](#cucm) |
 | "The settings could not be saved (database)." | The disk is full, or the database cannot be written | `df -h /var/lib`, `journalctl -u voice-apps -n 20` |
 | A saved change is not in an application | Applications learn it within 30 seconds | Wait. Then: that application's log |
 
@@ -390,10 +399,10 @@ Lines of the service worth knowing:
 
 | Line | Meaning |
 |---|---|
-| `login bjones (end, Standard CCM Super Users, UDS) from 192.0.2.10, to voice-pdm` | who logged in, through which group, from where, to which application |
+| `login bjones (administrator, end, Standard CCM Super Users, UDS) from 192.0.2.10, to voice-pdm` | who logged in, as administrator or as user, through which group, from where, to which application |
 | `login refused for bjones from 192.0.2.10: CUCM refused the password` | a wrong password, or a locked account |
 | `login of bjones from 192.0.2.10: password accepted, but CUCM refuses the check (no "Standard CCM End Users")` | a role is missing |
-| `login refused from 192.0.2.10: not an administrator's account (password not sent)` | the name typed is not in the list |
+| `login refused from 192.0.2.10: an account that may not log in (password not sent)` | the name typed is neither an administrator's nor a user's |
 | `login throttled from 192.0.2.10` | too many wrong passwords: nothing was sent |
 | `administrators: added ...; removed ...` | the groups changed in CUCM |
 | `administrators: reading CUCM failed: ...` | CUCM cannot be read. Said once, then every hour |
@@ -401,5 +410,5 @@ Lines of the service worth knowing:
 | `administrators: CUCM can be read again` | the end of the trouble |
 | `bjones saved “CUCM Settings”: ...` | which settings were changed, and by whom |
 
-Never in the log: a password, a setup code, a name typed that is not an administrator's (it may be a password typed in
-the wrong field).
+Never in the log: a password, a setup code, a name typed that is neither an administrator's nor a user's (it may be a
+password typed in the wrong field).

@@ -1,6 +1,7 @@
 <h2>Administrators</h2>
-<p>System > Administrators lists who may log in to the applications of this server, as last read from CUCM. The page is
-read-only: CUCM's access control groups decide, and no list is kept here. Every administrator may use every application.</p>
+<p>System > Administrators lists the administrators of this server's applications, as last read from CUCM. The page is
+read-only: CUCM's access control groups decide, and no list is kept here. Every administrator may use every application.
+The users, who see only what is theirs, are not in this list: see <a href="{{ help_url }}/user-access">User Access</a>.</p>
 
 <h3>Who is an administrator</h3>
 <p>Every 60 seconds by default (Administrator Refresh), these are read with the AXL account:</p>
@@ -11,7 +12,8 @@ read-only: CUCM's access control groups decide, and no list is kept here. Every 
 </ul>
 <p>Both are set on <a href="{{ help_url }}/access">Administrator Access</a>. To add or remove an administrator, change their
 groups in Cisco Unified CM Administration (User Management > User Settings > Access Control Group): someone removed from
-the group loses access at their next click after the next read. If the list cannot be read for 15 minutes, nobody can log
+the group loses access at their next click after the next read. If they are also in a group of
+<a href="{{ help_url }}/user-access">User Access</a>, they go on as a user. If the list cannot be read for 15 minutes, nobody can log
 in, and open sessions are told that the rights cannot be checked until CUCM answers again.</p>
 
 <h3>The list</h3>
@@ -34,5 +36,6 @@ log out.</p>
 <h3>Related Topics</h3>
 <ul>
   <li><a href="{{ help_url }}/access">Administrator Access</a></li>
+  <li><a href="{{ help_url }}/user-access">User Access</a></li>
   <li><a href="{{ help_url }}/login">Login and Sessions</a></li>
 </ul>

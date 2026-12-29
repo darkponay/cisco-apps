@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from voiceapps_client import forms
@@ -22,6 +23,7 @@ from voiceapps.cucm.admins import MAX_NAME, MAX_REFRESH_SECONDS, name_problem
 
 AXL_VERSION_RE = re.compile(r"^[0-9]{1,2}\.[0-9]{1,2}$")
 CA = "cucm.ca_pem"
+USER_APPS = "web.user_apps"  # its choices are the applications installed now: with_apps()
 FETCH = "Use the Certificate Presented by CUCM"  # the button beside the certificate
 DEFAULTS = Config()
 
@@ -59,8 +61,15 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
           help="CUCM accounts that administer the applications whatever their groups, one per line."),
     Field("web.admin_refresh_seconds", "Administrator Refresh", "int", required=True, size=6, low=30,
           high=MAX_REFRESH_SECONDS, unit="seconds", default=DEFAULTS.web.admin_refresh_seconds,
-          help="The interval between two readings of the administrators in CUCM. Someone removed from the groups in CUCM loses "
-               "access within this time."),
+          help="The interval between two readings in CUCM of the administrators, and of the users of User Access. Someone "
+               "removed from the groups in CUCM loses access within this time."),
+    Field("web.user_groups", "User Groups", "lines", size=40, error=LIST_RULE, after="(one per line)",
+          help="The CUCM access control groups whose active end users log in as users, one per line. Empty: only "
+               "administrators log in. Each of them also needs the role \"Standard CCM End Users\" in CUCM, from this group or "
+               "another one: without it, CUCM refuses even the right password."),
+    Field(USER_APPS, "Applications", "checks",
+          help="The applications that users may open. Only those that have pages for users are offered: a user sees there "
+               "what belongs to the phones that they control in CUCM (Controlled Devices)."),
     Field("web.timezone", "Time Zone", size=30, after="(Area/City)", default=DEFAULTS.web.timezone,
           suggested="The server's time zone", error="Type the name of an IANA time zone, like Europe/Paris, or nothing.",
           help="The time zone of the times that the applications show, for example Europe/Paris. Empty: the server's."),
@@ -72,6 +81,11 @@ PASSWORD = Field("password", "AXL Account Password", "password", required=True, 
                  help="That account's password, typed twice. Leave both fields empty to keep the saved one. A new password is "
                       "tested in CUCM before it is saved, and it is never shown again. For another publisher or account, type "
                       "it again. Only the applications that need the account for their own work get it.")
+
+
+def with_apps(choices: Iterable[tuple[str, str]]) -> dict[str, Field]:
+    """The fields, with these applications (name in the settings, name on the pages) to tick for the users."""
+    return {**FIELDS, USER_APPS: replace(FIELDS[USER_APPS], choices=tuple(choices))}
 
 
 def shown(cfg: Config, key: str) -> Any:
@@ -93,11 +107,13 @@ def to_store(key: str, value: Any) -> Any:
     return None if value == shown(DEFAULTS, key) else value
 
 
-def read(keys: Iterable[str], form: Any, *, password: bool = False) -> Typed:
+def read(keys: Iterable[str], form: Any, *, password: bool = False, known: Mapping[str, Field] = FIELDS) -> Typed:
     """The settings `keys` of a posted form, checked; with the password, typed twice (empty: nothing was typed, which the
-    caller judges)."""
-    wanted = [FIELDS[key] for key in keys]
-    return forms.read([*wanted, *([PASSWORD] if password else [])], form, kept=(PASSWORD.key,), check=check)
+    caller judges). `known`: the fields, as with_apps() gives them."""
+    wanted = [known[key] for key in keys]
+    entered = forms.read([*wanted, *([PASSWORD] if password else [])], form, kept=(PASSWORD.key,), check=check)
+    entered.values = {key: list(value) if isinstance(value, tuple) else value for key, value in entered.values.items()}
+    return entered
 
 
 def refused(errors: Mapping[str, str]) -> str:
@@ -107,7 +123,7 @@ def refused(errors: Mapping[str, str]) -> str:
 
 def check(field: Field, value: Any) -> str | None:
     """config.py's rules for one value, in the page's words: why it is refused, None when it is good."""
-    if field.key == PASSWORD.key:
+    if field.key == PASSWORD.key or field.kind == "checks":  # boxes: only what the page offers is ever read
         return None
     if field.key == "cucm.axl_version" and not AXL_VERSION_RE.fullmatch(value):
         return field.error

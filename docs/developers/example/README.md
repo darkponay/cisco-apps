@@ -16,7 +16,7 @@ Not a Cisco product.
 
 ## Install it
 
-The server needs Voice Apps, level 11 or later. In **Voice Apps Administration**, open
+The server needs Voice Apps, level 12 or later. In **Voice Apps Administration**, open
 **Software Upgrades > Install/Upgrade**. Paste the link of the repository, for example
 `https://github.com/your-name/voice-hello`. Click **Next**, then **Install**.
 

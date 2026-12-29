@@ -406,7 +406,7 @@ def test_check_and_admins(command):
 def test_a_password_is_asked_only_for_an_administrator_in_a_terminal(command, monkeypatch):
     set_up(command)
     status, text = command("admins", "test", "clerk")
-    assert status == 1 and "not an administrator" in text
+    assert status == 1 and "clerk: neither an administrator" in text
     monkeypatch.setattr("sys.stdin", type("Pipe", (), {"isatty": lambda self: False})())
     assert "run this command in a terminal" in command("admins", "test", END_USER)[1]
 

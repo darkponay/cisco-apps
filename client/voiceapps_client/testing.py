@@ -3,6 +3,7 @@
     fake = FakeVoiceApps("voice-pdm")
     views = Views(fake.client(), ...)
     browser.cookies.set(COOKIE, fake.log_in("bjones", "Bob Jones"))
+    browser.cookies.set(COOKIE, fake.log_in("asmith", "Anne Smith", role=USER))   # with FakeVoiceApps(..., users=True)
 
 voice-apps' own tests (tests/test_common_pages.py) ask it and the real service the same questions: they answer alike.
 """
@@ -21,10 +22,10 @@ from urllib.parse import urlencode
 
 import httpx
 
-from voiceapps_client import VoiceApps
+from voiceapps_client import ADMINISTRATOR, USER, VoiceApps
 from voiceapps_client.systems import HOME_ASSISTANT, System
 
-PUBLISHER = "cucm-pub.example.test"
+PUBLISHER, HOST = "cucm-pub.example.test", "svc.example.test"
 APPS = (
     {"key": "voice-pdm", "name": "Phone Directories Manager", "url": "/pdm/about"},
     {"key": "voice-umb", "name": "Unified Messaging Bridge", "url": "/umb/about"},
@@ -47,17 +48,20 @@ class FakeLogin:
     max_left: int = MAX_SECONDS
     previous_login: tuple[str, str] | None = None
     uses: int = 0  # requests that counted as a use of the session
+    role: str = ADMINISTRATOR  # or USER; it may change while the session goes on
 
 
 class FakeVoiceApps:
     def __init__(self, key: str, *, password: bool = False, phones: bool = False, systems: bool = False,
-                 timezone: str = "") -> None:
-        """`password`, `phones`, `systems`: the application has the right cucm_password, cucm_phones, connected_systems."""
+                 users: bool = False, timezone: str = "") -> None:
+        """`password`, `phones`, `systems`: the application has the right cucm_password, cucm_phones, connected_systems.
+        `users`: it has pages for users, and an administrator opened it to them (opened_to_users: they may close it)."""
         self.key = key
+        self.opened_to_users = users
         self.logins: dict[str, FakeLogin] = {}
         self.down = False  # the service does not run
-        self.rights_unknown = ""  # the text of its 503: the administrators cannot be read
-        self.not_admin: set[str] = set()  # accounts no longer administrators
+        self.rights_unknown = ""  # the text of its 503: who may log in cannot be read
+        self.not_admin: set[str] = set()  # accounts that may no longer log in at all
         self.version = 1  # the settings'
         self.timezone = timezone
         self.cucm: dict[str, Any] = {"publisher": PUBLISHER, "axl_version": "15.0", "ca_pem": "", "renewed_pem": ""}
@@ -81,7 +85,7 @@ class FakeVoiceApps:
         return VoiceApps(self.key, transport=httpx.MockTransport(self._answer))
 
     def log_in(self, userid: str = "bjones", name: str = "Bob Jones", kind: str = "end", **more: Any) -> str:
-        """Somebody logs in on the common login page. Returns the cookie's value."""
+        """Somebody logs in on the common login page. Returns the cookie's value. `more`: role=USER for a user..."""
         cookie = secrets.token_urlsafe(16)
         self.logins[cookie] = FakeLogin(userid, name, kind, **more)
         return cookie
@@ -180,7 +184,7 @@ class FakeVoiceApps:
         body = json.loads(request.content) if request.content else {}
         path = request.url.path
         if (request.method, path) == ("POST", "/session"):
-            return self._session(str(body.get("cookie") or ""), body.get("refresh") is not False)
+            return self._session(str(body.get("cookie") or ""), body.get("refresh") is not False, body.get("roles") is True)
         if (request.method, path) == ("POST", "/logout"):
             return self._logout(str(body.get("cookie") or ""), str(body.get("csrf") or ""))
         if (request.method, path) == ("GET", "/settings"):
@@ -209,7 +213,7 @@ class FakeVoiceApps:
         del self.logins[cookie]
         return httpx.Response(200, json={"login": self._login()})
 
-    def _session(self, cookie: str, refresh: bool) -> httpx.Response:
+    def _session(self, cookie: str, refresh: bool, roles: bool) -> httpx.Response:
         login = self.logins.get(cookie)
         if login is not None and (login.idle_left <= 0 or login.max_left <= 0):
             del self.logins[cookie]
@@ -224,9 +228,16 @@ class FakeVoiceApps:
         if login.userid in self.not_admin:
             del self.logins[cookie]
             return httpx.Response(401, json={"login": self._login("ended")})
+        menu = list(APPS)
+        if login.role == USER:
+            own = next((app for app in APPS if app["key"] == self.key), {"key": self.key, "name": self.key, "url": "/"})
+            if not (self.opened_to_users and roles):
+                return httpx.Response(503, json={"text": f"Your account may not use {own['name']}. Your applications are at "
+                                                         f"https://{HOST}/.", "apps": []})
+            menu = [own]
         return httpx.Response(200, json={
-            "user": login.userid, "kind": login.kind, "name": login.name,
+            "user": login.userid, "kind": login.kind, "name": login.name, "role": login.role,
             "csrf": self._csrf(login),
             "idle_left": login.idle_left, "max_left": login.max_left, "previous_login": login.previous_login,
-            "timezone": self.timezone, "apps": list(APPS), "settings": self.version,
+            "timezone": self.timezone, "apps": menu, "settings": self.version,
         })

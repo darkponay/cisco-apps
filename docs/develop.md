@@ -40,7 +40,8 @@ modes, locks.
 |---|---|
 | `src/voiceapps/` | the service: the login page, the pages, the applications' private sockets |
 | `src/voiceapps/config.py`, `store.py` | the settings, and the database |
-| `src/voiceapps/server.py` | the service's state: the settings in use, the administrators read from CUCM |
+| `src/voiceapps/server.py` | the service's state: the settings in use, the administrators and the users read from CUCM |
+| `src/voiceapps/web/access.py` | who may open what: every page and every private socket asks it, at each click |
 | `src/voiceapps/private.py` | what an application asks: who is logged in, which CUCM, which certificate, which phones, which connected systems |
 | `src/voiceapps/readings.py` | CUCM's phones, read once for all the applications |
 | `src/voiceapps/products.py`, `installed.py` | the product files, and the applications installed |

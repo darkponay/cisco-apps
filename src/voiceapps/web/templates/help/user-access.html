@@ -1,0 +1,41 @@
+{% import "voiceapps/fields.html" as kit with context %}
+<h2>User Access</h2>
+<p>System > User Access lets CUCM's end users log in without being administrators. A user opens only the applications ticked
+here, and sees there only what belongs to the phones that they control. Nobody is a user until you name a group.</p>
+
+<h3>Administrators and users</h3>
+<ul>
+  <li>An <b>administrator</b> has every right in every application: see
+    <a href="{{ help_url }}/access">Administrator Access</a>. Somebody who is both is an administrator.</li>
+  <li>A <b>user</b> never sees Voice Apps Administration, nor an application that is not ticked, even by typing its address.</li>
+</ul>
+
+<h3>Fields</h3>
+{{ kit.descriptions([fields["web.user_groups"], fields["web.user_apps"]]) }}
+<dl>
+  <dt>Members</dt>
+  <dd>How many active end users are in these groups, as last read in CUCM. They are read as often as the administrators
+    (Administrator Refresh).</dd>
+  <dt>For Administrators Only</dt>
+  <dd>The applications of this server that have no pages for users: they cannot be opened to them.</dd>
+</dl>
+
+<h3>To open an application to users</h3>
+<ol>
+  <li>In CUCM, in User Management > User Settings > Access Control Group, choose the group: "Standard CCM End Users" holds
+    every end user who may open the Self Care Portal; a group of your own holds only those you put in it.</li>
+  <li>Check that its members have the role "Standard CCM End Users". A group of your own does not give it by itself.</li>
+  <li>In CUCM's End User Configuration, check that each user's phones are in Controlled Devices.</li>
+  <li>Here, write the group's name exactly as CUCM shows it, tick the application, and click Save.</li>
+</ol>
+
+<h3>Save</h3>
+<p>New groups are read in CUCM before they are saved: a name that CUCM does not have is refused. A box that is ticked or not,
+and an empty User Groups, need no answer from CUCM. A change counts at the users' next click.</p>
+
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="{{ help_url }}/access">Administrator Access</a></li>
+  <li><a href="{{ help_url }}/login">Login and Sessions</a></li>
+  <li><a href="{{ help_url }}/troubleshooting">Troubleshooting</a></li>
+</ul>

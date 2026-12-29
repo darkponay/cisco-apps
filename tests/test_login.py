@@ -50,7 +50,7 @@ def test_the_login_page_is_cucms_with_the_application_chosen_in_navigation(web):
     names = [option.attrs["value"] for option in read(page).root.first(id="appNav").all("option")]
     assert names == ["voice-pdm", "voice-clm", "voice-old", "voice-apps", "ccmadmin"]
     assert said(page) == [] and read(page).groups == {}  # nothing to say: no box
-    assert "One login opens all the applications of this server, except Old Administration." in text_of(page)
+    assert "One login opens all the applications that you may use on this server, except Old Administration." in text_of(page)
     assert "Phone directories." not in page.text and "Phone directories." in web.browser.get("/?app=voice-pdm").text
     chosen = web.browser.get("/?app=voice-clm")
     assert selected(chosen) == "voice-clm" and "<title>CLM Administration</title>" in chosen.text
@@ -212,7 +212,7 @@ def test_removed_in_cucm_ends_the_session_everywhere(web):
     asyncio.run(web.read_admins())
     gone = web.browser.get("/voice-apps/about")
     assert gone.status_code == 303 and gone.headers["location"] == SITE + "/?app=voice-apps&ended=1"
-    assert "no longer an administrator" in web.browser.get("/?app=voice-apps&ended=1").text
+    assert "Your account may no longer log in here" in web.browser.get("/?app=voice-apps&ended=1").text
     assert not web.state.sessions._sessions
 
 

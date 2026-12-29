@@ -23,7 +23,7 @@
         </select>
         <button type="submit" name="go" value="1" form="{{ navigation_form }}" formnovalidate>Go</button>
       </div>
-      {%- else %}
+      {%- elif navigation %}
       <form id="navJump" method="get" action="{{ site }}/voice-apps/go">
         <label for="appNav">Navigation</label>
         <select id="appNav" class="cuesHeaderNavLink" name="to">

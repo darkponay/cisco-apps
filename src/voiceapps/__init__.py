@@ -1,6 +1,6 @@
 """Voice Apps: the foundation of a host of applications for CUCM, with their common login and CUCM settings."""
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 
 # What an application may rely on, raised when that changes (docs/developers/contract.md, "Levels"):
 # 1  Apache with proxy, proxy_http, headers, setenvif, ssl and alias; the host's sites with their .d folders, named by
@@ -20,4 +20,6 @@ __version__ = "1.5.0"
 # 10 which CUCM those phones are of: `publisher` in voiceapps_client.phones.
 # 11 the connected systems (Home Assistant...), set once for all the applications: the right connected_systems, `systems`
 #    in the settings, voiceapps_client.systems.
-LEVEL = 11
+# 12 the users who are not administrators: `users` in the product file, `role` in the session, `users` in the library's
+#    _guard and in the topics of the online help.
+LEVEL = 12

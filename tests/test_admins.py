@@ -70,11 +70,11 @@ def test_sql_names_are_lower_cased_quoted_and_checked_again():
 
 
 def test_queries_are_paged_ordered_by_a_unique_key_and_never_formatted():
-    for query in (adm.APP_ADMINS_SQL, adm.END_ADMINS_SQL, adm.APP_NAMED_SQL, adm.END_NAMED_SQL, adm.GROUPS_SQL,
+    for query in (adm.APP_ADMINS_SQL, adm.END_MEMBERS_SQL, adm.APP_NAMED_SQL, adm.END_NAMED_SQL, adm.GROUPS_SQL,
                   adm.APP_ROLES_SQL, adm.END_ROLES_SQL):
         assert "SELECT {paging}" in query
         assert "pkid" in query.strip().splitlines()[-1] and "ORDER BY" in query
-    assert "eu.status = 1" in adm.END_ADMINS_SQL and "eu.status = 1" in adm.END_NAMED_SQL  # active users only
+    assert "eu.status = 1" in adm.END_MEMBERS_SQL and "eu.status = 1" in adm.END_NAMED_SQL  # active users only
     filled = adm._sql(adm.APP_ADMINS_SQL, "{groups}", [SUPER])
     assert "{paging}" in filled and "IN ('standard ccm super users')" in filled
 
@@ -218,14 +218,14 @@ async def read(state):
 
 
 def test_state_admin_is_stale_until_read_and_after_max_age(state, monkeypatch):
-    assert state.admin("axluser", "application", "voice-pdm") is adm.STALE and not adm.STALE  # never read: nobody
+    assert state.account("axluser", "application") is adm.STALE and not adm.STALE  # never read: nobody
     asyncio.run(read(state))
-    assert state.admin("axluser", "application", "voice-pdm").kind == "application"
-    assert state.admin("axluser", "end", "voice-pdm") is None  # same ID, other kind: not that admin
-    assert state.admin("nobody", "end", "voice-pdm") is None and state.find_admin("nobody") is None
+    assert state.account("axluser", "application").kind == "application"
+    assert state.account("axluser", "end") is None  # same ID, other kind: not that admin
+    assert state.account("nobody", "end") is None and state.find("nobody") is None
     clock = state.admins.loaded_at
     monkeypatch.setattr("voiceapps.server.time.monotonic", lambda: clock + ADMIN_MAX_AGE + 1)
-    assert state.admin("axluser", "application", "voice-pdm") is adm.STALE and state.find_admin("axluser") is adm.STALE
+    assert state.account("axluser", "application") is adm.STALE and state.find("axluser") is adm.STALE
 
 
 def test_a_failed_read_keeps_the_last_list(state):
@@ -255,7 +255,7 @@ def test_callers_arriving_together_share_one_read_and_all_see_its_result(state, 
 
     async def login():
         await state.reload_admins()
-        return state.find_admin("cwhite")
+        return state.find("cwhite")
 
     async def three_at_once():
         return await asyncio.gather(login(), login(), login())

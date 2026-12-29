@@ -17,7 +17,9 @@ column.
 | "CUCM Certificate" | `cucm.ca_pem` | empty: this server's authorities | one or more certificates in PEM format, 64 KB at most |
 | **System > Administrator Access**, "Administration Groups" | `web.admin_groups` | "Standard CCM Super Users" | exact names of CUCM access control groups, one per line, 100 at most |
 | "Administrator Accounts" | `web.admin_users` | empty | CUCM user IDs, one per line, 100 at most |
-| "Administrator Refresh" | `web.admin_refresh_seconds` | 60 | 30 to 300 seconds: the interval between two reads of the administrators in CUCM |
+| "Administrator Refresh" | `web.admin_refresh_seconds` | 60 | 30 to 300 seconds: the interval between two reads of the administrators, and of the users, in CUCM |
+| **System > User Access**, "User Groups" | `web.user_groups` | empty: no users | exact names of CUCM access control groups, one per line, 100 at most |
+| "Applications" | `web.user_apps` | none | the installed applications whose product file says `users = true` |
 | **System > General Settings**, "Time Zone" | `web.timezone` | empty: the server's | an IANA name, such as Europe/Paris |
 
 - A value that is the default is not kept in the database. If a later version has another default, that one then counts.
@@ -78,7 +80,7 @@ owners = ["darkponay"]
 
 ## What is accepted
 
-What is installed runs as root on this server, and whoever may log in may ask for it. So:
+What is installed runs as root on this server, and every administrator may ask for it. So:
 
 - **Only the GitHub accounts of `/etc/voice-apps/install.toml`.** To allow another one, add its name to the list, as
   root: `owners = ["darkponay", "example"]`. It counts at once. Name only accounts that you trust. Remove one that is
@@ -153,7 +155,7 @@ These copies are for a failed upgrade only: they are on the same disk. Your own 
 | `/usr/local/sbin/voice-apps-install` | the command that installs (a file of its own) |
 | `/etc/voice-apps/` | the two [configuration files](#configuration-file) |
 | `/etc/voice-apps.d/<application>.toml` | the installed applications' product files. An application is in the menu while its file is there. [What is in it](developers/contract.md#the-product-file) |
-| `/var/lib/voice-apps/voice-apps.db` | the database: the settings, the AXL account's password, the connected systems with their passwords and tokens, the failed logins, the last login of each administrator. Its folder is the service's alone (mode 700) |
+| `/var/lib/voice-apps/voice-apps.db` | the database: the settings, the AXL account's password, the connected systems with their passwords and tokens, the failed logins, the last login of each account. Its folder is the service's alone (mode 700) |
 | `/var/lib/voice-apps/phones.db` | a copy of what was read of CUCM's phones, end users and application users for the applications: names, descriptions, numbers, languages. It is not in the [copies](#backups-and-the-way-back). With the service stopped, you may delete it: it is made again |
 | `/var/lib/voice-apps-install/state.json`, `log` | the last installation, as the page shows it |
 | `/var/backups/voice-apps/<application>/` | the [copies](#backups-and-the-way-back), root's alone (mode 700) |
@@ -176,8 +178,8 @@ or `.old` at its end.
 
 | From | To | Port | For |
 |---|---|---|---|
-| the administrators' browsers | this server | TCP 443 | every page |
-| the administrators' browsers | this server | TCP 80 | `/` and `/voice-apps/` are sent to HTTPS. The other paths are the applications': phones and servers may use them without HTTPS |
+| the administrators' and the users' browsers | this server | TCP 443 | every page |
+| the same browsers | this server | TCP 80 | `/` and `/voice-apps/` are sent to HTTPS. The other paths are the applications': phones and servers may use them without HTTPS |
 | this server | the CUCM publisher | TCP 8443 | AXL (the groups, application users' passwords, the phones), UDS (end users' passwords), RisPort70 (the phones' addresses), the images |
 | this server | the CUCM publisher | TCP 443 | one image, `ciscologo.gif` |
 | this server | each connected system | the port of its address | **Test Connection**, and the applications that use it |
@@ -252,8 +254,8 @@ The rules that the applications follow there: [Apache](developers/contract.md#ap
 
 ## Passwords and security
 
-- **An administrator's password** goes from the browser to Apache by HTTPS, then to CUCM by HTTPS, once per login. It
-  is not stored, and not in any log.
+- **The password of whoever logs in** goes from the browser to Apache by HTTPS, then to CUCM by HTTPS, once per login.
+  It is not stored, and not in any log.
 - **The AXL account's password** is in the database, as it is: Voice Apps needs it to read CUCM. The database can be
   read by the system user `voice-apps` and by root only. No page and no command shows it. Copies of it: the backup of
   Voice Apps, and the databases of PDM and PRC, which keep the last settings so as to work without Voice Apps.
@@ -264,12 +266,15 @@ The rules that the applications follow there: [Apache](developers/contract.md#ap
   network without encryption.
 - **A connected system whose certificate is not checked** can be replaced by another machine of the network, which then
   gets its token. Give each token as few rights as its use needs.
+- **A user** never gets a page of Voice Apps Administration, nor of an application that is not open to users. Voice Apps
+  checks it at each click. What a user sees inside an application is that application's own work.
+- **A new administrator** is shown on the page, and confirmed by a second click, before the groups are saved.
 - **Every administrator can install software** that runs as root, from the accounts of `install.toml` only. To forbid
   it: [The installations](use.md#the-installations).
 - **A session** is known by a cookie that scripts cannot read and that is sent by HTTPS only. Apache removes it from the
   requests to an application that does not use this login.
 - **The login page says the same** for a wrong password, an unknown account and a missing role, and not before 1.5
-  seconds: it does not tell who is an administrator.
+  seconds: it does not tell who is an administrator, or a user.
 
 How many wrong passwords reach CUCM, and how long a session lasts: [The login](use.md#the-login).
 

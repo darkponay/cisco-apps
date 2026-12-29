@@ -33,7 +33,7 @@ from typing import Any
 
 from voiceapps_client import Refused, Unavailable, VoiceApps
 
-__all__ = ["LISTS", "Address", "Line", "Person", "Phone", "Phones", "Verdict", "parse_ip"]
+__all__ = ["LISTS", "NO_PHONE", "Address", "Line", "Person", "Phone", "Phones", "Verdict", "parse_ip"]
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +50,10 @@ MAX_AGE = 3600.0  # an address that CUCM gave longer ago proves nothing
 FRESH = 60.0  # younger than this, an address is used as it is; else CUCM is asked first
 AGAIN = 10.0  # the same, for a phone that would be refused: it may have moved
 ADDRESS_WAIT = 4.0  # what a phone waits for that, at most
+
+# What a user reads, the same in every application, when of_user() gives nothing: these lists are read every 15 minutes.
+NO_PHONE = ("No phone is among your Controlled Devices in CUCM. Ask your administrator. A phone added there shows here within "
+            "15 minutes.")
 
 LONG_AGO = -1e9  # a monotonic time before the server started
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")

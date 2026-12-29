@@ -44,6 +44,7 @@ WARNING_SECONDS = 5 * 60  # the inactivity box opens this long before the sessio
 IDLE_SCRIPT = "/static/idle.js"
 SESSION_PATH = "/session"
 CSRF_HEADER = "x-csrf-token"
+ADMINISTRATORS_ONLY = "This page is for administrators only."
 SMALL_BODY = 16 * 1024
 
 SECURITY_HEADERS = {
@@ -132,7 +133,8 @@ class CommonPages:
     @property
     def _headers(self) -> dict[str, str]:
         """The pages' security headers. Browsers apply form-action to the redirect of a form too: CUCM's origin (and only
-        it) is added for the Navigation menu. The scripts and the addresses they call, each by its exact URL (not 'self':
+        it) is added for the Navigation menu, as last given for an administrator. The scripts and the addresses they call,
+        each by its exact URL (not 'self':
         the same HTTPS origin serves the other applications). No inline script, no eval."""
         elsewhere = sorted({public_origin(app.url) for app in self.apps.menu if app.url.startswith("https://")})
         csp = SECURITY_HEADERS["Content-Security-Policy"].replace(
@@ -181,10 +183,13 @@ class CommonPages:
         return request.headers.get("origin") == self.origin
 
     async def _guard(self, request: Request, *, post: bool, refresh: bool = True,
-                     ) -> tuple[Session | None, Response | None]:
+                     users: bool = False) -> tuple[Session | None, Response | None]:
         """The checks of every page: the session, or the response to send instead. voice-apps answers at each click: an
-        account removed from the administrators in CUCM loses its access within minutes, and nobody gets in while CUCM's
-        list is too old to decide. refresh=False: the request is no use of the session (a page that reloads itself)."""
+        account removed from its group in CUCM loses its access within minutes, and nobody gets in while CUCM's list is
+        too old to decide. refresh=False: the request is no use of the session (a page that reloads itself).
+
+        users=True: this page is for users too (session.role), and shows or changes only what is theirs. Without it, a user
+        is refused: a page that nobody thought of stays closed."""
         if not self._https(request):
             return None, self._refuse(403, "HTTPS only.")
         foreign = post and not self._same_origin(request)
@@ -193,15 +198,22 @@ class CommonPages:
         except LoginNeeded as need:
             return None, self._to_login(request, need.location)
         except Unavailable as problem:
-            return None, self._say_no(request, 503, str(problem))
+            # The home page would say the same again. The host's address leads a user to what is open to them (while
+            # voice-apps runs).
+            home = "" if self.apps.answering is False else self.site + self.apps.login_path
+            return None, self._say_no(request, 503, str(problem), home=home, navigation=problem.apps)
         if foreign:
             log.warning("refused a form from another site for %s (Origin %r)", session.userid, request.headers.get("origin"))
             return None, self._say_no(request, 403, "Form refused (wrong origin).")
         self._timezone = session.timezone  # the server's, the same for everybody
+        if not (session.administrator or users):
+            log.warning("refused %s to %s, a user: it is for administrators", request.url.path, session.userid)
+            return None, self._say_no(request, 403, ADMINISTRATORS_ONLY, navigation=session.apps)
         return session, None
 
-    def _say_no(self, request: Request, status: int, text: str) -> Response:
-        """The answer to a page that is refused: a line of text; a page, with the kit (voiceapps_client.pages)."""
+    def _say_no(self, request: Request, status: int, text: str, *, home: str = "", navigation: Any = None) -> Response:
+        """The answer to a page that is refused: a line of text; a page, with the kit (voiceapps_client.pages), whose link is
+        `home` and whose Navigation menu is this one."""
         return self._refuse(status, text)
 
     async def home(self, request: Request) -> Response:

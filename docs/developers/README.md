@@ -62,7 +62,7 @@ Who does what:
 | Voice Apps gives | Your application brings |
 |---|---|
 | The server: Debian's packages, Apache and its two sites | Its two Apache files |
-| The login page, the administrators, the sessions | One call at the start of each page |
+| The login page, the administrators, the users, the sessions | One call at the start of each page |
 | The header, **Navigation**, **Logout**, the inactivity box | Nothing |
 | The look of the pages and how they work: menus, forms, lists, questions, online help | What is in them: titles, buttons, fields, rows, words |
 | The settings of CUCM and the time zone, entered once | Its own settings, on its own pages |
@@ -146,7 +146,7 @@ Four of these files tell others about your application. There is nothing else to
 |---|---|---|
 | [pyproject.toml](example/pyproject.toml) | Voice Apps | `name` and `version`, **before** the installation: the page shows them after **Next** |
 | | pip | Everything else, during the installation |
-| [deploy/install.sh](example/deploy/install.sh) | Voice Apps | The line `VOICE_APPS_LEVEL=11`, **before** the installation |
+| [deploy/install.sh](example/deploy/install.sh) | Voice Apps | The line `VOICE_APPS_LEVEL=12`, **before** the installation |
 | | bash, as root | All of it, during the installation |
 | [deploy/voice-apps/voice-hello.toml](example/deploy/voice-apps/voice-hello.toml) | Voice Apps | `name`, **before** the installation |
 | | Voice Apps | All of its copy in `/etc/voice-apps.d/`, all the time: the menu, the login page, the right to use the login |
@@ -374,6 +374,10 @@ use [CUCM's phones](contract.md#cucms-phones).
 administrator sets them once in Voice Apps. Write `connected_systems = true` in the product file, and use
 [the connected systems](contract.md#connected-systems).
 
+**An application for CUCM's end users too**, not only for administrators: each of them sees what belongs to their own
+phones. Write `users = true` in the product file, and follow
+[Administrators and users](contract.md#administrators-and-users): by default, every page refuses them.
+
 **An application that works without its pages**, for example all night, must go on while Voice Apps restarts. It keeps
 the last settings in its own database: see [CUCM's settings](contract.md#cucms-settings).
 
@@ -489,6 +493,7 @@ To take the application off the server: [Uninstall](../setup.md#an-application).
       service knows that a request came by HTTPS: only Apache may write it.
 - [ ] The name after `|` in `ProxyPass` is your application's, not `localhost`.
 - [ ] Every page calls `_guard`. Every form is read by `read_form`.
+- [ ] With `users = true`: a test opens every route with a user's session, and asks for a phone that is not theirs.
 - [ ] Every page passes the [checklist of the pages](pages.md#checklist).
 - [ ] `/health` answers without CUCM and without Voice Apps.
 - [ ] The installer asks nothing, and works twice on the same server.
@@ -549,7 +554,7 @@ back. A new setting belongs in the database, with a page.
 your application again to give it the new one.
 
 **Something that Voice Apps does not give**, such as a Debian package or another image of CUCM. Then Voice Apps changes,
-and its level is raised. Write the new level in your `VOICE_APPS_LEVEL=`. The example needs level 11. See
+and its level is raised. Write the new level in your `VOICE_APPS_LEVEL=`. The example needs level 12. See
 [Changing Voice Apps for an application](contract.md#changing-voice-apps-for-an-application) and
 [Levels](contract.md#levels).
 

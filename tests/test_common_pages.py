@@ -13,14 +13,14 @@ from starlette.exceptions import HTTPException
 from starlette.responses import HTMLResponse, PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
-from voiceapps_client import COOKIE, LoginNeeded, Refused, Unavailable, VoiceApps
+from voiceapps_client import COOKIE, USER, LoginNeeded, Refused, Unavailable, VoiceApps
 from voiceapps_client.pages import PageKit
 from voiceapps_client.reading import tree
 from voiceapps_client.phones import LISTS
 from voiceapps_client.testing import APPS, FakeVoiceApps
 from voiceapps_client.web import CommonPages, common_templates
 
-from tests.fakes import APP_USER, END_USER, PUBLISHER, SITE, SUPER, write_products
+from tests.fakes import APP_USER, END_USER, PRODUCTS, PUBLISHER, SITE, SUPER, write_products
 from voiceapps.private import Private
 from voiceapps.products import read_product
 from voiceapps.web import access
@@ -46,6 +46,13 @@ class Views(CommonPages):
             return refused
         return HTMLResponse(self._env.from_string(PAGE).render(**self.common_context(session)), headers=self._headers)
 
+    async def mine(self, request):
+        """A page for users too."""
+        session, refused = await self._guard(request, post=False, users=True)
+        if refused is not None:
+            return refused
+        return HTMLResponse(self._env.from_string(PAGE).render(**self.common_context(session)), headers=self._headers)
+
     async def save(self, request):
         session, refused = await self._guard(request, post=True)
         return refused if refused is not None else PlainTextResponse(f"saved by {session.userid}")
@@ -60,6 +67,21 @@ class Real:
 
     def log_in(self):
         self.web.login(app="voice-pdm")
+        return self.web.cookie
+
+    def log_in_user(self, opened=True):
+        """Anne Smith, a user; PDM has pages for users here, and is open to them or not."""
+        write_products(self.web.installed.folder, {"voice-pdm": PRODUCTS["voice-pdm"] + "users = true\n"})
+        self.web.clock[0] += 60
+        self.web.cucm.ends["asmith"], self.web.cucm.names["asmith"] = "Anne-Pa55word!", "Anne Smith"
+        self.web.cucm.members["Phone Users"] = ["asmith"]
+        self.web.store.set_settings({"web.user_groups": ["Phone Users"], "web.user_apps": ["voice-pdm"]}, by="test")
+        asyncio.run(self.web.state.apply())
+        asyncio.run(self.web.state._read_once())
+        self.web.login("asmith", "Anne-Pa55word!", app="voice-pdm")
+        if not opened:
+            self.web.store.set_settings({"web.user_apps": []}, by="test")
+            asyncio.run(self.web.state.apply())
         return self.web.cookie
 
     def pass_time(self, seconds):
@@ -84,6 +106,10 @@ class Fake:
     def log_in(self):
         return self.fake.log_in(END_USER, "Bob Jones")
 
+    def log_in_user(self, opened=True):
+        self.fake.opened_to_users = opened
+        return self.fake.log_in("asmith", "Anne Smith", role=USER)
+
     def pass_time(self, seconds):
         for login in self.fake.logins.values():
             login.idle_left -= seconds
@@ -102,7 +128,7 @@ class Fake:
 def host(request):
     backend = Real(request.getfixturevalue("web")) if request.param == "real" else Fake()
     views = Views(backend.apps)
-    app = Starlette(routes=[*views.common_routes(), Route("/ui/about", views.about),
+    app = Starlette(routes=[*views.common_routes(), Route("/ui/about", views.about), Route("/ui/mine", views.mine),
                             Route("/ui/save", views.save, methods=["POST"])],
                     exception_handlers={HTTPException: views.http_error})
     backend.views = views
@@ -155,6 +181,31 @@ def test_the_header_has_the_whole_menu(host):
                             ("ccmadmin", "", "Cisco Unified CM Administration")]
     assert f'<form method="get" action="{SITE}/voice-apps/go" class="hdr-jump">' in page.text
     assert "<b>Bob Jones</b>" in page.text and f'href="{SITE}/pdm/about">About</a>' in page.text
+
+
+def test_a_user_opens_only_the_pages_that_are_for_users(host):
+    host.browser.cookies.set(COOKIE, host.log_in_user())
+    page = host.browser.get("/ui/mine")
+    assert page.status_code == 200 and "<b>Anne Smith</b>" in page.text
+    # Navigation: this application only, neither Voice Apps Administration nor CUCM's pages.
+    assert re.findall(r'<option value="([^"]+)"', page.text) == ["voice-pdm"]
+    refused = host.browser.get("/ui/about")  # a page that says nothing of users is closed to them
+    assert (refused.status_code, refused.text) == (403, "This page is for administrators only.")
+    assert host.browser.post("/ui/save", headers=ORIGIN).status_code == 403
+    token = re.search(r'name="csrf" value="([^"]+)"', page.text)[1]
+    assert host.browser.get("/ui/session").status_code == 200  # the inactivity box works for them
+    assert host.browser.post("/ui/session/keepalive", headers={**ORIGIN, "X-CSRF-Token": token}).status_code == 200
+    assert host.browser.post("/ui/logout", headers=ORIGIN, data={"csrf": token}).status_code == 303
+    assert host.open_sessions() == 0
+
+
+def test_a_user_of_a_closed_application_is_told_where_to_go(host):
+    host.browser.cookies.set(COOKIE, host.log_in_user(opened=False))
+    page = host.browser.get("/ui/mine")
+    assert page.status_code == 503 and re.fullmatch(
+        rf"Your account may not use (PDM Administration|Phone Directories Manager)\. Your applications are at {SITE}/\.",
+        page.text)
+    assert host.open_sessions() == 1
 
 
 def test_the_security_headers(host):

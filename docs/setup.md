@@ -149,7 +149,7 @@ installs, step by step: [reference](reference.md#what-the-installer-does).
 
    ![Voice Apps Setup, step 2 of 4: the publisher, the AXL account, and the answer to Test Connection](images/setup-cucm.png)
 
-6. **Administrators**: the CUCM groups whose members may log in, one per line. Add single accounts under
+6. **Administrators**: the CUCM groups whose members get every right, one per line. Add single accounts under
    "Administrator Accounts" if you need to. Click **Read from CUCM**: the page lists who will be able to log in. Check
    that you are in the list, then **Next**.
 
@@ -160,7 +160,8 @@ installs, step by step: [reference](reference.md#what-the-installer-does).
 
 **Back**, in steps 3 and 4, opens the step before, and what you did stays. **Cancel** ends the setup: nothing is saved.
 
-Then set the time zone of the pages, if it is not the server's: **System > General Settings**.
+Then set the time zone of the pages, if it is not the server's: **System > General Settings**. To let CUCM's end users
+log in too, only for what is theirs: [Users](use.md#users).
 
 Each message of the wizard, its cause and its cure: [CUCM](troubleshoot.md#cucm) and
 [The setup wizard](troubleshoot.md#the-setup-wizard).
@@ -247,7 +248,7 @@ On the server, as root:
 sudo -u voice-apps voice-apps check
 ```
 
-It ends with a line such as "Administrators 4 account(s) may log in", without "WARNING".
+It ends with lines such as "Administrators 4 account(s) may log in" and "Users none", without "WARNING".
 
 If something is wrong: [Troubleshoot](troubleshoot.md).
 

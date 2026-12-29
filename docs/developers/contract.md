@@ -25,7 +25,7 @@ The tables say how each rule is checked:
 1. The repository is public on GitHub, `https://github.com/<owner>/voice-xyz`. The server allows its owner.
 2. `pyproject.toml` holds `name = "voice-xyz"` and `version = "1.2.3"`.
 3. The tag `v1.2.3` is on the commit whose version is 1.2.3.
-4. `deploy/install.sh` holds the line `VOICE_APPS_LEVEL=11`. It asks nothing. It ends with 0 only when all is done, else
+4. `deploy/install.sh` holds the line `VOICE_APPS_LEVEL=12`. It asks nothing. It ends with 0 only when all is done, else
    with a line `error: ` and one sentence.
 5. It leaves the code in `/opt/voice-xyz/src` (a new folder), the Python environment in `/opt/voice-xyz/venv`, the
    service, two Apache files and the product file, each with its exact name.
@@ -98,9 +98,9 @@ Nothing else of the file is read. Python on the server is 3.11 or later.
 | Rule | Checked | When it is not kept |
 |---|---|---|
 | The file is there. Its mode does not matter | before | `This repository is not an application of this server: it has no deploy/install.sh.` |
-| It holds the line `VOICE_APPS_LEVEL=11`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
+| It holds the line `VOICE_APPS_LEVEL=12`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
 | The level is 6 or more | before | `<name> 1.2.3 does not use this server's login: a newer version is needed.` |
-| The level is the server's or less | before | `<name> 1.2.3 needs voice-apps level 11: upgrade Voice Apps first.` |
+| The level is the server's or less | before | `<name> 1.2.3 needs voice-apps level 12: upgrade Voice Apps first.` |
 
 The first such line counts. What the level gives: [Levels](#levels).
 
@@ -126,7 +126,7 @@ removed a Python environment without `bin/pip`, and moved a `.git` out of `/opt/
 
 | Command | What it does |
 |---|---|
-| `voice-apps-update --require 11` | Ends with 0 when Voice Apps gives this level. Else with 1 and a reason. For `--require 12`: `error: this voice-apps gives level 11, level 12 is needed: update voice-apps` |
+| `voice-apps-update --require 12` | Ends with 0 when Voice Apps gives this level. Else with 1 and a reason. For `--require 13`: `error: this voice-apps gives level 12, level 13 is needed: update voice-apps` |
 | `voice-apps-update --site` | Prints `<site>`, the name of Apache's two sites. Never work it out yourself |
 | `voice-apps-update --host` | Prints the server's name: `svc.example.net` |
 | `voice-apps-update` | Makes the private socket's folder, fetches CUCM's missing images. Run it after writing the product file |
@@ -287,10 +287,11 @@ shared_login = true
 | `cucm_certificate` | true or false | false | | It may give CUCM's new certificate |
 | `cucm_phones` | true or false | false | | It gets [CUCM's phones](#cucms-phones) |
 | `connected_systems` | true or false | false | | It gets [the connected systems](#connected-systems), with their passwords and tokens |
+| `users` | true or false | false | with `shared_login = true` only | It has pages for [users who are not administrators](#administrators-and-users). Never taken from a preset |
 
 ### The rights
 
-`cucm_password`, `cucm_certificate`, `cucm_phones` and `connected_systems` are what your own product file says. Voice
+The keys from `cucm_password` on are what your own product file says. Voice
 Apps keeps no list of the applications that may have them. Take only what you need:
 
 - `cucm_password`: your application works with CUCM itself, by AXL for example. All the applications share this account.
@@ -303,6 +304,10 @@ Apps keeps no list of the applications that may have them. Take only what you ne
   password of CUCM for that. This data names people: keep it as you keep a password.
 - `connected_systems`: your application asks Home Assistant or other devices. It gets all of them, not only those that
   it uses. The page of each system names your application beside "Given To".
+
+- `users`: your application tells a user from an administrator, on every page. An administrator can then open it to
+  users, in **System > User Access**. Write it only once your pages do so: see [Administrators and
+  users](#administrators-and-users).
 
 There is no limit of the administrators: each one may use every application.
 
@@ -336,7 +341,8 @@ name is longer than 100 characters   (or notice: 2000)
 name holds a control character (a line break, a tab...)
 url must be a path of this host, starting with one "/" (e.g. "/pdm/about"): '...'
 order must be a whole number from 0 to 9999
-shared_login must be true or false   (or cucm_password, cucm_certificate, cucm_phones, connected_systems)
+shared_login must be true or false   (or cucm_password, cucm_certificate, cucm_phones, connected_systems, users)
+users = true needs shared_login = true: Voice Apps says who is a user
 ```
 
 Another key is only ignored: `unknown key 'logo' is ignored`. Files that begin with `.` or do not end with `.toml` are
@@ -558,7 +564,7 @@ Your service asks Voice Apps on `/run/voice-apps.d/voice-xyz/apps.sock`, in JSON
 
 | Request | Answers |
 |---|---|
-| `POST /session` with `cookie`, `refresh` | 200: `user`, `kind`, `name`, `csrf`, `idle_left`, `max_left`, `previous_login`, `timezone`, `apps`, `settings`. 401: `login`, where to send the browser. 503: `text`, what the page says |
+| `POST /session` with `cookie`, `refresh`, `roles` | 200: `user`, `kind`, `name`, `role`, `csrf`, `idle_left`, `max_left`, `previous_login`, `timezone`, `apps`, `settings`. 401: `login`, where to send the browser. 503: `text`, what the page says; also `apps`, when it is that your application is not open to this user: the menu of what is. `roles` is `true` when your application tells a user from an administrator: without it, a user's session is never given, but a 503 |
 | `POST /logout` with `cookie`, `csrf` | 200: `login`. 403: `error`, a page of an earlier session |
 | `GET /settings` | 200: `version`, `timezone`, `cucm` with `publisher`, `axl_version`, `ca_pem`, `renewed_pem`. With the right `cucm_password`, also `api_user` and `password`. With the right `connected_systems`, also `systems`, a list: see [Connected systems](#connected-systems) |
 | `POST /cucm-certificate` with `pem` | 200: `version`. 403: `this application may not give CUCM's certificate`. 400: `no readable PEM certificate`, `not a usable certificate: ...`, or `this certificate is not for cucm-pub.example.net` |
@@ -574,7 +580,8 @@ Every request gets 503 while the product file cannot be used. A body has 16 KB a
 
 | Rule | When it is not kept |
 |---|---|
-| Ask for the session at each request, and never keep the answer (*) | An account removed from the administrators keeps its access |
+| Ask for the session at each request, and never keep the answer (*) | An account removed from its group in CUCM keeps its access |
+| Refuse a user on a page that is not for users (*) | A user does what only an administrator may |
 | Refuse a request that did not come by HTTPS (*) | Your pages and forms could travel in clear |
 | For a form, compare the header `Origin` with your own address (*) | Another site could send your forms |
 | For a form, check its token: `session.check_csrf(...)`. **`_guard` does not do it** | A form of an earlier session is accepted, and one protection against other sites is missing |
@@ -584,10 +591,48 @@ Every request gets 503 while the product file cannot be used. A body has 16 KB a
 The form's token belongs to your application only: it is worth nothing in another one. It is the same for the whole
 session, also after a restart of your service.
 
-### The rights of the administrators
+### Administrators and users
 
-Whoever may log in may use every application: [Administrators](../use.md#administrators). There is no right for one
-application, and no read-only access. If yours needs one, it is a change of Voice Apps.
+Two kinds of people log in, and `session.role` says which:
+
+| `session.role` | Who | What they may do |
+|---|---|---|
+| `ADMINISTRATOR` | [The administrators](../use.md#administrators) | Everything, in every application |
+| `USER` | [The users](../use.md#users): CUCM's end users, in the groups that an administrator chose | What is theirs, in the applications open to users |
+
+There is no right for one application only among the administrators, and no read-only access. If yours needs one, it is
+a change of Voice Apps.
+
+**An application without `users = true` has nothing to do**: Voice Apps never gives it a user. Such a person gets a page
+that says `Your account may not use <name>. Your applications are at https://svc.example.net/.`
+
+**An application with pages for users:**
+
+1. asks for level 12, and is installed with its library;
+2. writes `users = true` in its product file. An administrator then ticks it in **System > User Access**: until then,
+   nobody is a user in it;
+3. passes `users=True` to `_guard` on each page and each form that a user may open. Every other one refuses them with
+   `This page is for administrators only.`: a page that you forget stays closed;
+4. opens at least the page of its `url`, `/ui/about`, in this way: the login leads there;
+5. decides on the server what belongs to the user, **at each request**, and never from the page. For phones, it is
+   `phones.of_user(session.userid)`: a phone whose name comes from the address or from a form is looked for in this
+   list, and is answered as one that does not exist when it is not there;
+6. gives `menus(session)` and the lists what is theirs only: `session.administrator` is False for a user;
+7. marks the topics of the online help that are for them: `Topic("menus", "Menus", users=True)`.
+
+```python
+async def menu(self, request):
+    session, refused = await self._guard(request, post=False, users=True)
+    if refused is not None:
+        return refused
+    phones = self.phones.phones.values() if session.administrator else self.phones.of_user(session.userid)
+```
+
+The role may change from one request to the next, in the same session: somebody was added to the administrators in
+CUCM, or taken out of them. Ask `session.administrator` each time, and keep nothing that depends on it in
+`session.lists`.
+
+A user without a phone reads `voiceapps_client.phones.NO_PHONE`: the same sentence in every application.
 
 ### CUCM's settings
 
@@ -725,12 +770,13 @@ install your application again for that.
 | Name | What it is |
 |---|---|
 | `COOKIE` | The name of the login's cookie, `__Host-voice-apps` |
+| `ADMINISTRATOR`, `USER` | The two values of `session.role`: see [Administrators and users](#administrators-and-users) |
 | `VoiceApps(key, *, transport=None)` | The connection to Voice Apps. `key` is `"voice-xyz"`. `transport` is for tests |
 | `App` | One entry of the menu: `key`, `name`, `url` |
 | `Session` | Who is logged in |
 | `Settings` | What the applications share |
 | `LoginNeeded` | Nobody is logged in. `.location` is the path to send the browser to |
-| `Unavailable` | Voice Apps does not answer, or cannot say who may log in. Its text is for the page, with HTTP 503 |
+| `Unavailable` | Voice Apps does not answer, cannot say who may log in, or says that this account may not use your application: `apps` is then the menu of what is open to this user, else `None`. Its text is for the page, with HTTP 503 |
 | `Refused` | Voice Apps refuses what was asked. Its text says why |
 
 `VoiceApps`: each request waits 10 seconds at most.
@@ -745,7 +791,7 @@ install your application again for that.
 | `await aclose()` | At the end of the service |
 | `key`, `socket` | The application's name; the private socket's path |
 | `login_path` | The login page with your application chosen: `/?app=voice-xyz` |
-| `menu` | The entries of **Navigation**, as last answered |
+| `menu` | The entries of **Navigation**, as last answered for an administrator: all of them |
 | `answering` | `None` (not asked yet), `True` or `False`: for your `/health` |
 
 `Session`:
@@ -754,11 +800,13 @@ install your application again for that.
 |---|---|
 | `userid`, `display_name` | The account, and the name to show |
 | `kind` | `"application"` or `"end"`: the kind of CUCM user |
+| `role` | `ADMINISTRATOR` or `USER`, now: see [Administrators and users](#administrators-and-users) |
+| `administrator` | True for an administrator |
 | `csrf` | The token of your forms |
 | `idle_left`, `max_left` | Seconds before the session ends: without another click, and in any case |
 | `previous_login` | The time (ISO) and the address of the login before, or `None` |
 | `timezone` | The pages' time zone. Empty: the server's |
-| `apps` | The entries of **Navigation** |
+| `apps` | The entries of **Navigation** for this person: a user has only the applications open to users |
 | `check_csrf(token)` | True when it is the session's token |
 | `new_form()`, `use_form(token)` | A token that works once, against a double click. 50 are kept |
 | `flash`, `lists`, `forms` | Yours, until your service restarts: the messages of the next page, the last search of each list, the tokens of `new_form` |
@@ -802,7 +850,7 @@ What it gives:
 |---|---|
 | `common_routes()` | The routes `/ui`, `/ui/`, `/ui/login`, `/ui/logout`, `/ui/session`, `/ui/session/keepalive`, `/ui/static/idle.js` |
 | `common_context(session)` | What the common templates need: `site`, `base`, `app`, `app_name`, `session`, `navigation`, `idle_js`, `session_left`, `warning_seconds`, `login_url`. Do not use these names for something else |
-| `await _guard(request, *, post, refresh=True)` | The checks of a page. It gives the session and `None`, or `None` and the answer to send instead |
+| `await _guard(request, *, post, refresh=True, users=False)` | The checks of a page. `users=True`: it is for users too. It gives the session and `None`, or `None` and the answer to send instead |
 | `_headers` | The security headers of a page |
 | `_url(path)`, `_redirect(path)` | An address of your application; a redirect to it |
 | `_refuse(status, text)` | A plain answer, with the security headers |
@@ -818,9 +866,11 @@ These names are taken too, do not use them in your class: `apps`, `base`, `app_n
 | Answer | When |
 |---|---|
 | 403 `HTTPS only.` | `_https` says no |
-| 303 to the login page | Nobody is logged in, or no longer an administrator |
+| 303 to the login page | Nobody is logged in, or the account may no longer log in |
 | 503 `The common login of this server does not answer (its service, voice-apps, is not running?). Try again in a moment.` | Voice Apps does not answer |
-| 503 `The rights cannot be checked: the list of administrators could not be read from CUCM for 15 minutes. Try again later.` | CUCM does not answer Voice Apps |
+| 503 `Your rights cannot be checked: CUCM could not be read for 15 minutes. Try again later.` | CUCM does not answer Voice Apps |
+| 503 `Your account may not use <name>. Your applications are at https://svc.example.net/.` | A user, and your application is not open to users |
+| 403 `This page is for administrators only.` | A user, and the page did not say `users=True` |
 | 403 `Form refused (wrong origin).` | With `post=True`: the form comes from another address |
 
 With the kit, a person gets these sentences on a page, and a program gets the line alone.
@@ -830,7 +880,7 @@ page has **no script and no style inside it, no font, no frame**, and nothing fr
 
 The rest of the module: `common_templates()`, `public_origin(url)`, `csp_path(path)`, and the constants
 `SECURITY_HEADERS`, `WARNING_SECONDS` (300: the inactivity box opens 5 minutes before the end), `IDLE_SCRIPT`,
-`SESSION_PATH`, `CSRF_HEADER`, `SMALL_BODY`.
+`SESSION_PATH`, `CSRF_HEADER`, `SMALL_BODY`, `ADMINISTRATORS_ONLY`.
 
 ### voiceapps_client.pages
 
@@ -843,8 +893,8 @@ What your class gives:
 |---|---|
 | A call of `set_up_pages(templates=None, *, sheet=None, static="/static", calls=())`, after `set_up_common` | `templates` is the loader of your own templates: the texts of your online help, in `help/`. `sheet` is a style sheet of your own, (its path, its text): most applications have none. `calls` are the paths of the pages that load themselves again |
 | `*self.page_routes()` among the routes | `/ui/go`, `/ui/help`, `/ui/help/`, `/ui/help/{topic}`, `/ui/static/voiceapps.css`, `/ui/static/voiceapps.js`, and your own sheet |
-| `help`, a `Help` | The table of contents of the online help. Without it, the menu **Help** has only **About** |
-| `menus(session)` | The menus. The kit adds **Help** at the end |
+| `help`, a `Help` | The table of contents of the online help. Without it, the menu **Help** has only **About**. A user sees only the topics marked `users=True` |
+| `menus(session)` | The menus. The kit adds **Help** at the end. For a user, give only the pages that are for users |
 | `targets()` | The pages that Related Links open, by name. Nothing without it |
 | `notices(session)` | What every page says while it lasts. Nothing without it |
 | `help_context(topic)` | What the texts of the online help use. Nothing without it |
@@ -857,12 +907,12 @@ What it gives:
 | `question(...)`, `missing(...)` | The question before what cannot be undone; the page of a record that is gone |
 | `await read_form(request, session, *, back, max_fields=300, max_files=0, max_part_size, max_size, keep_token=False)` | The form of a post, once its tokens are checked: the form and `None`, or `None` and the answer to send. A field has 64 KB at most, the whole 256 KB |
 | `await bounded(session, work, busy="", seconds=20)` | Waits for a work, 20 seconds at most, and lets it go on after that. Apache gives up after 30 |
-| `refusal(request, status, text="", *, heading="")` | A page that says no; one line of text for a program |
+| `refusal(request, status, text="", *, heading="", home="", navigation=None)` | A page that says no; one line of text for a program. `home`: the address of its link, instead of your home page. `navigation`: this person's menu (`session.apps`), instead of the whole one |
 | `when(iso)`, `long_when(iso)` | A stored time, as a page writes it |
 
 Do not use these names for something else in your class, nor these: `wants_page`, `go`, `help_home`, `help_contents`,
 `help_topic`, `kit_scripts`, `kit_calls`, `_env`, `_files`, `_file`, `_static`, `_sheets`, `_script`, `_live`, `_works`,
-`_help`, `_kit_context`, `_say_no`, `_zone`.
+`_help`, `_help_of`, `_kit_context`, `_say_no`, `_zone`.
 
 `read_form` answers in your place:
 
@@ -899,7 +949,8 @@ templates and `common_templates()`. It includes these three:
   `timeoutContinue`, `timeoutSignOut`.
 
 In both cases, **Navigation** lists the installed applications, then Voice Apps Administration, then Cisco Unified CM
-Administration. Its **Go** asks Voice Apps, at `/voice-apps/go`: an application installed later is there at once.
+Administration; for a user, only the applications that are open to users. Its **Go** asks Voice Apps, at
+`/voice-apps/go`: an application installed later is there at once.
 
 ### voiceapps_client.phones
 
@@ -933,6 +984,8 @@ refused, or accepted for a phone registered through one with `trust_expressways=
 
 `Verdict`: `allowed` is True for `OK` and `MRA_TRUSTED`. The refusals: `UNKNOWN_DEVICE`, `NOT_REGISTERED`,
 `IP_MISMATCH`, `SHARED_IP`, `MRA_REJECTED`, and `NO_DATA` (nothing is known, or it is too old).
+
+`NO_PHONE` is what a user reads when `of_user` gives nothing.
 
 ### voiceapps_client.systems
 
@@ -978,9 +1031,9 @@ WebSocket. Give it `system.check_certificate`.
 
 | Name | What it does |
 |---|---|
-| `FakeVoiceApps(key, *, password=False, phones=False, systems=False, timezone="")` | `password=True`: your application has the right `cucm_password`. `phones=True`: the right `cucm_phones`. `systems=True`: the right `connected_systems` |
+| `FakeVoiceApps(key, *, password=False, phones=False, systems=False, users=False, timezone="")` | `password=True`: your application has the right `cucm_password`. `phones=True`: the right `cucm_phones`. `systems=True`: the right `connected_systems`. `users=True`: it has the right `users`, and an administrator opened it to them |
 | `client()` | A `VoiceApps` to give to your pages |
-| `log_in(userid="bjones", name="Bob Jones", kind="end", **more)` | Somebody logs in. It gives the cookie's value. `more`: `idle_left`, `max_left`, `previous_login` |
+| `log_in(userid="bjones", name="Bob Jones", kind="end", **more)` | Somebody logs in. It gives the cookie's value. `more`: `role=USER` for a user, `idle_left`, `max_left`, `previous_login` |
 | `set_cucm(**values)` | Somebody saves CUCM's settings |
 | `add_phone(name, ip="", *, users=(), app_users=(), lines=(), locale="", **more)` | A phone in CUCM, registered with this address. `more`: `description`, `model`, `protocol`, `pool`, `owner` |
 | `add_person(userid, first_name="", last_name="")` | An active end user in CUCM |
@@ -992,31 +1045,36 @@ WebSocket. Give it `system.check_certificate`.
 | `list_problems` | List, or `"addresses"`, and why CUCM does not give it: the last one stays |
 | `questions` | What was asked about the phones: the path and the body |
 | `down` | `True`: Voice Apps does not run |
-| `rights_unknown` | A text: the administrators cannot be read, and this is what the page says |
-| `not_admin` | A set of accounts that are no longer administrators |
+| `opened_to_users` | `False`: an administrator closes your application to users |
+| `rights_unknown` | A text: who may log in cannot be read, and this is what the page says |
+| `not_admin` | A set of accounts that may no longer log in |
 | `refuses_certificate` | A text: why Voice Apps refuses the certificate |
 | `certificates` | The certificates your application gave |
 | `logins` | The open sessions, by cookie |
 | `key`, `version`, `timezone`, `cucm` | What it answers |
 
-Also in the module: `FakeLogin` (one session), `APPS` (the menu), `PUBLISHER`, `IDLE_SECONDS`, `MAX_SECONDS`.
+Also in the module: `FakeLogin` (one session: change its `role`, and the next request has the new one), `APPS` (the
+menu), `PUBLISHER`, `HOST`, `IDLE_SECONDS`, `MAX_SECONDS`.
 
 It differs from the real one in three things:
 
-- its menu is the fixed list of the present applications: yours is not in it;
+- its menu is the fixed list of the present applications: yours is not in it. For a user, it is your application only,
+  by its key and with the address `/`;
 - it does not check the rights: it takes a certificate from any application, and gives the password when
-  `password=True`, the phones when `phones=True` and the systems when `systems=True`, whatever your product file says;
+  `password=True`, the phones when `phones=True`, the systems when `systems=True` and a user when `users=True`, whatever
+  your product file says;
 - it reads CUCM again at each request, whatever `max_age` says.
 
 ## Levels
 
-The level says what an application may rely on. Voice Apps gives level 11, and your application asks for it. The level
+The level says what an application may rely on. Voice Apps gives level 12, and your application asks for it. The level
 is raised when Voice Apps gives something more, and nothing of a level goes away. `voice-apps-update --version` prints
 it.
-An application that does not use [the connected systems](#connected-systems) may ask for level 10, and for level 8 when
-it does not use [CUCM's phones](#cucms-phones) either.
+An application without [pages for users](#administrators-and-users) may ask for level 11. Without
+[the connected systems](#connected-systems) either, for level 10, and without [CUCM's phones](#cucms-phones) either, for
+level 8.
 
-Level 11 gives:
+Level 12 gives:
 
 - **Debian packages**, so that an application's installer installs none: `python3` (3.11 or later), `python3-venv`,
   `apache2`, `ssl-cert`, `git` (the repositories), `ca-certificates` (HTTPS to GitHub, PyPI and CUCM), `curl` and
@@ -1035,7 +1093,9 @@ Level 11 gives:
 - **CUCM's phones**, `voiceapps_client.phones`, with their lines, their users and their addresses, and the end users:
   read once for all the applications;
 - **the connected systems**, `voiceapps_client.systems`: Home Assistant and the devices asked over HTTP, set once for
-  all the applications.
+  all the applications;
+- **the users**, `session.role`: CUCM's end users log in without being administrators, to the applications that have
+  pages for them.
 
 ## What Voice Apps does not do for you
 
@@ -1067,7 +1127,7 @@ Most applications need no change of Voice Apps. These do:
 | Something that the page kit does not have, and that another application needs too | `client/voiceapps_client/`, and [pages.md](pages.md) | `tests/test_page_kit.py` |
 | A preset (never required) | `share/products/voice-xyz.toml`, `APPS` in `client/voiceapps_client/testing.py`, the documents' tables of the applications | the list and the number of presets in `tests/test_update.py`; `tests/test_common_pages.py` compares `APPS` with the presets |
 | A second unit, or another folder of `/opt/voice-xyz/`, saved and put back | `units()` and `files_of()` in `bin/voice-apps-install`; `Found.restarts` in `src/voiceapps/web/software.py`, what the page says it restarts | `tests/test_software_install.py`, `tests/test_software_pages.py` |
-| A limit of the administrators for one application | `State.admin()` in `src/voiceapps/server.py` | `tests/test_admins.py` |
+| A limit of the administrators for one application | `check()` in `src/voiceapps/web/access.py` | `tests/test_user_access.py` |
 
 Today, only STM has a second unit and another folder (its Asterisk). Both are written by name in the code.
 

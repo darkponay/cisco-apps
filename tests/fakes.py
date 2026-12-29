@@ -289,6 +289,11 @@ class Service:
         (session,) = self.state.sessions._sessions.values()
         return session
 
+    def session_of(self, user: str):
+        """This account's session, among several."""
+        (session,) = (s for s in self.state.sessions._sessions.values() if s.userid == user)
+        return session
+
     @property
     def cookie(self) -> str:
         return self.browser.cookies.get(COOKIE)

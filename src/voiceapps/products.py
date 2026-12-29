@@ -24,7 +24,7 @@ FILE_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62})\.toml")
 # (browsers read both as another host), no scheme (so no "javascript:"), no space or quote.
 LOCAL_URL_RE = re.compile(r"/(?![/\\])[A-Za-z0-9._~%/+:@=&?#-]{0,300}")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
-RIGHTS = ("shared_login", "cucm_password", "cucm_certificate", "cucm_phones", "connected_systems")
+RIGHTS = ("shared_login", "cucm_password", "cucm_certificate", "cucm_phones", "connected_systems", "users")
 FIELDS = {"name", "url", "order", "notice", *RIGHTS}
 DEFAULT_ORDER = 100
 
@@ -45,6 +45,7 @@ class Product:
     cucm_certificate: bool = False  # it may say that CUCM's certificate was renewed
     cucm_phones: bool = False  # it is given CUCM's phones, their users, their addresses, and the end users (readings.py)
     connected_systems: bool = False  # it is given the connected systems, with their passwords and tokens (store.systems)
+    users: bool = False  # it has pages for users who are not administrators: System > User Access offers to open it to them
 
 
 def _text(data: dict, field: str, longest: int, required: bool) -> str:
@@ -92,7 +93,8 @@ def _toml(path: Path) -> dict:
 def read_product(path: Path, presets: Path | None = None) -> tuple[Product, list[str]]:
     """One product file, checked; and its warnings (unknown keys). A product voice-apps knows has a
     preset (share/products/<name>.toml): its file then needs no key, and a key it sets wins over the
-    preset's. Raises ProductError."""
+    preset's. `users` is never the preset's: only the application's own file knows whether the version installed has
+    pages for users. Raises ProductError."""
     if not FILE_RE.fullmatch(path.name):
         raise ProductError("the file's name must be the application's name, in lower case, then .toml (e.g. voice-pdm.toml)")
     if path.name == f"{OWN}.toml":
@@ -104,7 +106,7 @@ def read_product(path: Path, presets: Path | None = None) -> tuple[Product, list
             preset = _toml(presets / path.name)
         except ProductError as err:
             raise ProductError(f"voice-apps' preset {presets / path.name} is {err}") from None
-    merged = {**preset, **data}
+    merged = {**preset, **data, "users": data.get("users", False)}
     order = merged.get("order", DEFAULT_ORDER)
     if isinstance(order, bool) or not isinstance(order, int) or not 0 <= order <= 9999:
         raise ProductError("order must be a whole number from 0 to 9999")
@@ -116,6 +118,8 @@ def read_product(path: Path, presets: Path | None = None) -> tuple[Product, list
         notice=_text(merged, "notice", 2000, required=False),
         **{right: _flag(merged, right) for right in RIGHTS},
     )
+    if product.users and not product.shared_login:
+        raise ProductError("users = true needs shared_login = true: Voice Apps says who is a user")
     warnings = [f"unknown key {key!r} is ignored" for key in sorted(set(data) - FIELDS)]
     return product, warnings
 

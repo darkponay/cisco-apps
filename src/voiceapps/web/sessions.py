@@ -10,8 +10,9 @@ failures for a user ID add up until QUIET_SECONDS pass without a failure; once t
 blocked until QUIET_SECONDS after the last one. The same applies to a client address with IP_FAILURES, counting the
 checks still in progress (IPv6 addresses count per /64 network), and an address may have at most MAX_PENDING_PER_IP
 checks in progress at once (MAX_PENDING_TOTAL for all addresses together). The counters live in memory; the streaks of
-administrators' accounts whose password CUCM checked are also stored (Store.record_login_failure) and loaded at start
-(LoginThrottle.load), so a restart does not give any account more tries.
+the accounts whose password CUCM checked are also stored (Store.record_login_failure) and loaded at start
+(LoginThrottle.load), so a restart does not give any account more tries. A user refused because the users could not be read
+from CUCM gets the tries back afterwards (failed_unsent, forgive).
 """
 
 from __future__ import annotations
@@ -21,7 +22,9 @@ import secrets
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+
+from voiceapps_client import ADMINISTRATOR
 
 IDLE_SECONDS = 30 * 60
 MAX_AGE_SECONDS = 8 * 3600
@@ -49,7 +52,8 @@ class Session:
     csrf: str
     created: float
     seen: float
-    kind: str = "end"  # cucm.admins.APPLICATION or END: re-checked against CUCM's admin list on every request
+    kind: str = "end"  # cucm.admins.APPLICATION or END: re-checked against CUCM's lists on every request
+    role: str = ADMINISTRATOR  # or USER, as last checked (web/access.py): it follows CUCM's groups
     flash: list[tuple[str, str]] = field(default_factory=list)  # (kind, text) shown once on the next page
     forms: dict[str, None] = field(default_factory=dict)  # single-use form tokens, oldest first
     # Each Find and List page's last search, sort and rows per page (web/findlist.py), by list:
@@ -58,6 +62,10 @@ class Session:
     # The login before this session's (ISO time, client address), as the About page shows it
     # (CUCM's "last logged in"); None for a first login.
     previous_login: tuple[str, str] | None = None
+
+    @property
+    def administrator(self) -> bool:
+        return self.role == ADMINISTRATOR
 
     def check_csrf(self, token: str | None) -> bool:
         # Compared as bytes: compare_digest refuses non-ASCII str.
@@ -84,13 +92,13 @@ class SessionStore:
         self._sessions: dict[str, Session] = {}
         self._clock = clock
 
-    def create(self, userid: str, display_name: str, kind: str = "end") -> Session:
+    def create(self, userid: str, display_name: str, kind: str = "end", role: str = ADMINISTRATOR) -> Session:
         self._expire()
         if len(self._sessions) >= MAX_SESSIONS:  # never grow without bound
             oldest = min(self._sessions.values(), key=lambda s: s.seen)
             del self._sessions[oldest.id]
         now = self._clock()
-        session = Session(secrets.token_urlsafe(32), userid, display_name, secrets.token_urlsafe(32), now, now, kind)
+        session = Session(secrets.token_urlsafe(32), userid, display_name, secrets.token_urlsafe(32), now, now, kind, role)
         self._sessions[session.id] = session
         return session
 
@@ -140,6 +148,7 @@ class _Failures:
 class LoginThrottle:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._failures: dict[tuple[str, str], _Failures] = {}
+        self._before: dict[tuple[str, str], _Failures | None] = {}  # what failed_unsent() found, for forgive()
         self._pending: Counter[str] = Counter()  # checks in progress, per client address
         self._pending_total = 0
         self._pruned = float("-inf")
@@ -164,6 +173,7 @@ class LoginThrottle:
             self._failures = {
                 k: v for k, v in self._failures.items() if now - v.last < QUIET_SECONDS + MAX_CHECK_SECONDS
             }
+            self._before = {k: v for k, v in self._before.items() if k in self._failures}
 
     def wait(self, userid: str, ip: str, *, limit: int = USER_FAILURES) -> float:
         """Seconds this user ID or address must wait before trying again (0 = may try).
@@ -212,6 +222,7 @@ class LoginThrottle:
                 entry.last = now
             else:
                 self._failures[key] = _Failures(1, now)
+        self._before.pop(("user", userid.casefold()), None)  # this one was sent: no count of this name is given back
         self._maybe_prune(now)
 
     def failed_user(self, userid: str, *, started: float | None = None) -> None:
@@ -226,10 +237,33 @@ class LoginThrottle:
             entry.last = now
         else:
             self._failures[key] = _Failures(1, now)
+        self._before.pop(key, None)
         self._maybe_prune(now)
 
+    def failed_unsent(self, userid: str) -> None:
+        """Count, for this name only, an attempt refused because nobody could tell whether it is a user's: the page answers
+        as for a wrong password, and stops as soon. forgive() takes these counts back, unless a password was sent for this
+        name meanwhile: CUCM counts too, and the name may since be an administrator's."""
+        key = ("user", userid.casefold())
+        entry = self._failures.get(key)
+        before = self._before[key] if key in self._before else None if entry is None else replace(entry)
+        self.failed_user(userid)
+        self._before[key] = before
+
+    def forgive(self, known: Callable[[str], bool]) -> None:
+        """It can be told again who is a user. The names that are `known` as such get back the count they had before the
+        attempts of failed_unsent(); the others keep theirs."""
+        for key, before in self._before.items():
+            if known(key[1]):
+                self._failures.pop(key, None)
+                if before is not None:
+                    self._failures[key] = before
+        self._before.clear()
+
     def succeeded(self, userid: str) -> None:
-        self._failures.pop(("user", userid.casefold()), None)
+        key = ("user", userid.casefold())
+        self._failures.pop(key, None)
+        self._before.pop(key, None)
 
     def streak(self, userid: str, wall_now: float) -> tuple[int, float] | None:
         """This user ID's current streak as it is stored: (count, last failure as

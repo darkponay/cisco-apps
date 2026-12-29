@@ -1,13 +1,17 @@
 """Who may log in to the applications of this host: CUCM decides, Voice Apps only reads.
 
-An admin is a CUCM account, application user (such as the cluster's own
+An administrator is a CUCM account, application user (such as the cluster's own
 administrator) or end user (synced from LDAP), that belongs to one of the access
-control groups listed in web.admin_groups, or that web.admin_users names. The
-list is read with Voice Apps' own AXL account (reads only), never with a password
-typed on the login page, and it is kept in memory only: removing someone from
-the group in CUCM removes them from Voice Apps at the next read.
+control groups listed in web.admin_groups, or that web.admin_users names. A user
+is an active end user of one of the groups listed in web.user_groups: another
+list, read apart (load_users), so that nothing of it can keep the administrators
+from being read. Someone who is in both is an administrator.
 
-How the password of an admin is checked (at login, later) depends on the kind:
+The lists are read with Voice Apps' own AXL account (reads only), never with a
+password typed on the login page, and they are kept in memory only: removing
+someone from the group in CUCM removes them from Voice Apps at the next read.
+
+How a password is checked (at login, later) depends on the kind of account:
 UDS knows end users only, so application users are checked by one AXL request.
 Roles are read only to explain that on the command line ("voice-apps admins");
 login never depends on role names, which vary between CUCM versions and
@@ -31,6 +35,8 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from voiceapps_client import ADMINISTRATOR, USER
+
 if TYPE_CHECKING:  # no runtime import: config.py uses name_problem() from here
     from voiceapps.cucm.axl import AxlClient
 
@@ -39,11 +45,12 @@ log = logging.getLogger(__name__)
 APPLICATION = "application"
 END = "end"
 KIND_NAMES = {APPLICATION: "application user", END: "end user"}
+GROUPS_OF = {ADMINISTRATOR: "web.admin_groups", USER: "web.user_groups"}  # the setting that gives each role
 
 MAX_NAME = 128  # CUCM's limit for group names and user IDs
 
-# Without a successful read for this long, nobody is let in: someone removed from
-# the group in CUCM must not keep access while CUCM cannot be read.
+# Without a successful read of a list for this long, nobody is let in by it: someone
+# removed from the group in CUCM must not keep access while CUCM cannot be read.
 ADMIN_MAX_AGE = 15 * 60
 # web.admin_refresh_seconds may not exceed this, so that a few failed reads in a
 # row still fit before ADMIN_MAX_AGE.
@@ -58,7 +65,7 @@ WHERE LOWER(g.name) IN ({groups})
 ORDER BY m.pkid
 """
 
-END_ADMINS_SQL = """
+END_MEMBERS_SQL = """
 SELECT {paging} m.pkid AS mapid, eu.userid AS userid, eu.firstname AS firstname, eu.lastname AS lastname,
        eu.displayname AS displayname, g.name AS groupname
 FROM enduserdirgroupmap m
@@ -156,12 +163,13 @@ def _sql(query: str, placeholder: str, values: Iterable[str]) -> str:
 
 
 @dataclass(frozen=True)
-class Admin:
+class Account:
     kind: str  # APPLICATION or END
     userid: str  # CUCM's spelling
     display_name: str  # an end user's name; the user ID for an application user
     groups: tuple[str, ...] = ()  # the configured groups the account is in (CUCM's spelling)
     named: bool = False  # listed in web.admin_users
+    role: str = ADMINISTRATOR  # or USER
 
     @property
     def key(self) -> str:
@@ -174,30 +182,31 @@ class Admin:
 
 
 @dataclass(frozen=True)
-class Admins:
-    by_key: Mapping[str, Admin]  # casefolded user ID -> Admin
+class Accounts:
+    by_key: Mapping[str, Account]  # casefolded user ID -> Account
     loaded_at: float = field(default_factory=time.monotonic)
     notes: tuple[str, ...] = ()  # configuration problems worth telling an administrator
+    missing: tuple[str, ...] = ()  # the configured groups that CUCM does not have
 
     def __len__(self) -> int:
         return len(self.by_key)
 
-    def __iter__(self) -> Iterator[Admin]:
+    def __iter__(self) -> Iterator[Account]:
         return iter(sorted(self.by_key.values(), key=lambda a: (a.kind, a.key)))
 
-    def get(self, userid: str) -> Admin | None:
-        """The admin whose CUCM user ID this is (case aside), as typed in full: no domain is
+    def get(self, userid: str) -> Account | None:
+        """The account whose CUCM user ID this is (case aside), as typed in full: no domain is
         ever added, as on Cisco Unified CM Administration."""
         return self.by_key.get(userid.casefold())
 
 
 class Stale:
-    """The admin list is too old to decide (never read, or not read for too long)."""
+    """The list is too old to decide (never read, or not read for too long)."""
 
     def __repr__(self) -> str:
         return "STALE"
 
-    def __bool__(self) -> bool:  # so that "if not state.admin(...)" refuses
+    def __bool__(self) -> bool:  # so that "if not state.account(...)" refuses
         return False
 
 
@@ -219,8 +228,9 @@ def admins_from_rows(
     users: Iterable[str] = (),
     group_rows: Iterable[Mapping[str, str | None]] | None = None,
     now: float | None = None,
-) -> Admins:
-    """Build the admin list from the query results (pure, for tests).
+    role: str = ADMINISTRATOR,
+) -> Accounts:
+    """Build the list of the administrators, or of the users (`role`), from the query results (pure, for tests).
 
     `groups` and `users` are the configured names, used for the notes: a group
     CUCM does not have (when `group_rows` is given), a named account CUCM does not
@@ -250,14 +260,14 @@ def admins_from_rows(
         add(END, row, None, True)
 
     notes = []
-    by_key: dict[str, Admin] = {}
+    by_key: dict[str, Account] = {}
     kinds_of: dict[str, list[str]] = {}
     for kind, key in found:
         kinds_of.setdefault(key, []).append(kind)
     for (kind, key), entry in found.items():
         if len(kinds_of[key]) > 1:
             continue
-        by_key[key] = Admin(kind, entry["userid"], entry["name"], tuple(sorted(entry["groups"])), entry["named"])
+        by_key[key] = Account(kind, entry["userid"], entry["name"], tuple(sorted(entry["groups"])), entry["named"], role)
     for key, kinds in sorted(kinds_of.items()):
         if len(kinds) > 1:
             notes.append(f"{key}: exists as both an application user and an end user in CUCM; left out")
@@ -265,15 +275,16 @@ def admins_from_rows(
     for name in users:
         if name.casefold() not in by_key and name.casefold() not in kinds_of:
             notes.append(f"web.admin_users: {name!r} is not an active CUCM user")
+    missing = []
     if group_rows is not None:
         existing = {(r.get("groupname") or "").casefold() for r in group_rows}
-        for name in groups:
-            if name.casefold() not in existing:
-                notes.append(f"web.admin_groups: CUCM has no access control group {name!r}: nobody can log in through it")
-    return Admins(by_key, time.monotonic() if now is None else now, tuple(notes))
+        missing = [name for name in groups if name.casefold() not in existing]
+        notes += [f"{GROUPS_OF[role]}: CUCM has no access control group {name!r}: nobody can log in through it"
+                  for name in missing]
+    return Accounts(by_key, time.monotonic() if now is None else now, tuple(notes), tuple(missing))
 
 
-async def load_admins(axl: AxlClient, groups: tuple[str, ...], users: tuple[str, ...]) -> Admins:
+async def load_admins(axl: AxlClient, groups: tuple[str, ...], users: tuple[str, ...]) -> Accounts:
     """Read the admin list with Voice Apps' own AXL account. Any error fails the
     whole load, so the caller keeps the previous list."""
     app_rows: list = []
@@ -281,7 +292,7 @@ async def load_admins(axl: AxlClient, groups: tuple[str, ...], users: tuple[str,
     group_rows: list | None = None
     if groups:
         app_rows = await axl.sql_all(_sql(APP_ADMINS_SQL, "{groups}", groups))
-        end_rows = await axl.sql_all(_sql(END_ADMINS_SQL, "{groups}", groups))
+        end_rows = await axl.sql_all(_sql(END_MEMBERS_SQL, "{groups}", groups))
         group_rows = await axl.sql_all(_sql(GROUPS_SQL, "{groups}", groups))
     named_app: list = []
     named_end: list = []
@@ -291,6 +302,14 @@ async def load_admins(axl: AxlClient, groups: tuple[str, ...], users: tuple[str,
     return admins_from_rows(
         app_rows, end_rows, named_app, named_end, groups=groups, users=users, group_rows=group_rows
     )
+
+
+async def load_users(axl: AxlClient, groups: tuple[str, ...]) -> Accounts:
+    """Read who is a user: the active end users of these groups. There may be thousands: read page by page, and again when
+    the rows change meanwhile, so that nobody is left out who never left. Any error fails the whole load."""
+    rows = await axl.sql_all(_sql(END_MEMBERS_SQL, "{groups}", groups), key="mapid")
+    group_rows = await axl.sql_all(_sql(GROUPS_SQL, "{groups}", groups))
+    return admins_from_rows((), rows, groups=groups, group_rows=group_rows, role=USER)
 
 
 def _who(in_groups: str, named: str, groups: Iterable[str], users: Iterable[str]) -> str:
@@ -307,7 +326,7 @@ def _who(in_groups: str, named: str, groups: Iterable[str], users: Iterable[str]
 
 
 async def admin_roles(
-    axl: AxlClient, admins: Admins, groups: tuple[str, ...], users: tuple[str, ...]
+    axl: AxlClient, admins: Accounts, groups: tuple[str, ...], users: tuple[str, ...]
 ) -> dict[str, tuple[str, ...]]:
     """Diagnostics: casefolded user ID -> the role names of all the account's groups.
 
@@ -330,7 +349,7 @@ async def admin_roles(
     return {key: tuple(sorted(values)) for key, values in roles.items()}
 
 
-def role_warning(admin: Admin, roles: tuple[str, ...]) -> str | None:
+def role_warning(admin: Account, roles: tuple[str, ...]) -> str | None:
     """A hint when the roles suggest CUCM will refuse the password check.
     Only a hint: custom roles may grant the same rights under other names."""
     folded = [r.casefold() for r in roles]
@@ -341,7 +360,7 @@ def role_warning(admin: Admin, roles: tuple[str, ...]) -> str | None:
     return None
 
 
-def changes(old: Admins | None, new: Admins) -> str | None:
+def changes(old: Accounts | None, new: Accounts) -> str | None:
     """"added x; removed y" for the log, or None when the list did not change."""
     before = set() if old is None else {(a.kind, a.userid) for a in old}
     after = {(a.kind, a.userid) for a in new}
