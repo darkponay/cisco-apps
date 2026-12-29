@@ -13,7 +13,8 @@
     asyncio.create_task(apps.watch(apply))   # `apply(settings)` at the start, then each time they change
 
 voiceapps_client.web has the pages' side of it (Starlette): the header and its menu, the checks of each page, Logout and
-the inactivity box. voiceapps_client.testing: voice-apps' answers, for an application's tests.
+the inactivity box. voiceapps_client.phones: CUCM's phones, read once for all the applications.
+voiceapps_client.testing: voice-apps' answers, for an application's tests.
 
 It asks voice-apps' service on this application's own Unix socket, /run/voice-apps.d/<application>/apps.sock: only its
 system user can reach it, and no password is needed. See voice-apps' docs/developers/contract.md, "The library".
@@ -167,10 +168,11 @@ class VoiceApps:
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    async def _ask(self, method: str, path: str, body: dict[str, Any] | None = None) -> httpx.Response:
+    async def _ask(self, method: str, path: str, body: dict[str, Any] | None = None,
+                   seconds: float = ANSWER_SECONDS) -> httpx.Response:
         for attempt in (1, 2):
             try:
-                response = await self._http.request(method, path, json=body)
+                response = await self._http.request(method, path, json=body, timeout=seconds)
                 if response.status_code < 500 or response.status_code == 503:  # 503: its own "cannot be checked now"
                     if self.answering is False:
                         log.warning("voice-apps answers again on %s", self.socket)
@@ -294,3 +296,21 @@ class VoiceApps:
             raise self._down(RuntimeError(f"HTTP {response.status_code}"))
         if response.status_code != 200:
             raise Refused(response.json().get("error", f"HTTP {response.status_code}"))
+
+    # ----- CUCM's phones --------------------------------------------------------
+
+    async def data(self, path: str, body: dict[str, Any], seconds: float) -> dict[str, Any]:
+        """For voiceapps_client.phones: what voice-apps answers to this request, `seconds` at most. Raises Refused or
+        Unavailable."""
+        response = await self._ask("POST", path, body, seconds)
+        if response.status_code == 503:
+            raise Unavailable(response.json()["text"])
+        if response.status_code >= 500:
+            raise self._down(RuntimeError(f"HTTP {response.status_code}"))
+        if response.status_code == 404:
+            raise Refused("Voice Apps does not give CUCM's phones: it must be upgraded")
+        if response.status_code == 413:
+            raise Refused("too many names in one request")
+        if response.status_code != 200:
+            raise Refused(response.json().get("error", f"HTTP {response.status_code}"))
+        return response.json()

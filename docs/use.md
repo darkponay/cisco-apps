@@ -202,6 +202,7 @@ On the server. The service's commands run as the user `voice-apps`:
 sudo -u voice-apps voice-apps setup-code        # a one-time code that opens the setup wizard, for one hour
 sudo -u voice-apps voice-apps settings          # every setting, and where it comes from (never the password)
 sudo -u voice-apps voice-apps check             # test CUCM and the database
+sudo -u voice-apps voice-apps phones            # CUCM's phones, their users and addresses, read now
 sudo -u voice-apps voice-apps admins            # who may log in, and how each password is checked
 sudo -u voice-apps voice-apps admins test USER  # check one password with CUCM, as the login page does (asks for it)
 ```
@@ -230,9 +231,9 @@ The server's preparation, as root for the two that write (the first two):
 voice-apps-update               # fetch the missing images of CUCM, make the applications' private sockets
 voice-apps-update --images      # fetch all of CUCM's images again
 voice-apps-update --check       # check the applications' product files and the images; writes nothing
-voice-apps-update --require 8   # exit status 0 if this voice-apps gives level 8 or later (for installers)
+voice-apps-update --require 9   # exit status 0 if this voice-apps gives level 9 or later (for installers)
 voice-apps-update --site        # svc: the name of the Apache sites
 voice-apps-update --host        # svc.example.net
 voice-apps-update --probe NAME  # "trusted" or "untrusted", then the SHA-256 of NAME's certificate (port 8443)
-voice-apps-update --version     # voice-apps 1.3.0 (level 8)
+voice-apps-update --version     # voice-apps 1.4.0 (level 9)
 ```

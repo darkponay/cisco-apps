@@ -47,7 +47,7 @@ class CucmForbidden(CucmError):
 
 
 class AuthGuard:
-    """Held by the AXL client. Each refused
+    """Shared by the AXL and RisPort70 clients, which have the same account. Each refused
     attempt counts toward the account's lockout, in CUCM or, for a user synced
     from LDAP, in AD. So once CUCM has refused the password, nothing is sent for
     AUTH_RETRY_SECONDS; then ONE request tries again (requests go one at a time,

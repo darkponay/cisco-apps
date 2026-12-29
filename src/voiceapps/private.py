@@ -15,6 +15,14 @@ is in the application's group too. JSON over HTTP; the applications use it throu
     GET  /settings         {"version", "cucm": {"publisher", "axl_version", "ca_pem", "renewed_pem"}, "timezone"}, and
                            for an application with the right cucm_password: "api_user" and "password" in "cucm"
     POST /cucm-certificate {"pem"}: CUCM's new certificate, from the application that renewed it (right cucm_certificate)
+    POST /phones           {"lists": {"phones": version the application has, or ""}, "max_age", "wait"}: CUCM's lists, for an
+                           application with the right cucm_phones (readings.py). 200 {"publisher", "lists": {"phones":
+                           {"version", "asked_at", "problem", "value"}}}: "value" only when the version is another one
+    POST /addresses        {"names": names or null (every phone), "version", "max_age", "wait"}: where the phones are
+                           registered (the same right). 200 {"publisher", "version", "problem", "addresses"}: "addresses", of
+                           every phone, only when the version is another one
+                           "publisher": the CUCM that the answer is about. When it is another one than before, what the
+                           application has is about phones of another CUCM
 
 Every one answers 503 {"text"} while the application's product file cannot be used: the application goes on with what it
 has. The session's cookie is the same for every application: any of them could use the others with it. This is what one login
@@ -47,6 +55,7 @@ from voiceapps import certinfo
 from voiceapps.config import MAX_PEM, RENEWED
 from voiceapps.cucm import soap
 from voiceapps.products import OWN, Product
+from voiceapps.readings import LISTS
 from voiceapps.web import access
 
 if TYPE_CHECKING:
@@ -65,6 +74,10 @@ SOCKET = "apps.sock"
 LOOK_SECONDS = 3  # a new application's folder is noticed after this long
 SMALL_BODY = 16 * 1024
 PEM_BODY = 256 * 1024
+NAMES_BODY = 64 * 1024
+MAX_WAIT = 15  # seconds an application may wait for CUCM
+MAX_AGE = 7 * 86400  # seconds: what is older is always read again
+NO_PHONES = "this application may not have CUCM's phones"
 MAX_RENEWED = 20  # CUCM's certificates kept since renewed, the expired ones aside
 
 
@@ -78,6 +91,14 @@ async def _json(request: Request) -> dict[str, Any]:
 
 def _no(status: int, why: str) -> Response:
     return JSONResponse({"error": why}, status_code=status)
+
+
+def _seconds(body: dict[str, Any], key: str, high: float) -> float:
+    """A number of seconds of a request, from 0 to `high`. Raises ValueError."""
+    value = body.get(key)
+    if isinstance(value, bool) or not isinstance(value, int | float) or not value >= 0:
+        raise ValueError(f"{key} must be a number of seconds")
+    return min(float(value), high)
 
 
 def _names_match(names: tuple[str, ...], host: str) -> bool:
@@ -100,6 +121,8 @@ class Private:
             Route("/logout", self._answer(self.logout), methods=["POST"], max_body_size=SMALL_BODY),
             Route("/settings", self._answer(self.settings)),
             Route("/cucm-certificate", self._answer(self.certificate), methods=["POST"], max_body_size=PEM_BODY),
+            Route("/phones", self._answer(self.phones), methods=["POST"], max_body_size=SMALL_BODY),
+            Route("/addresses", self._answer(self.addresses), methods=["POST"], max_body_size=NAMES_BODY),
         ])
 
     def _answer(self, handler: Callable[[Request, Product], Awaitable[Response]]) -> Callable:
@@ -193,6 +216,45 @@ class Private:
             await state.apply()
             log.warning("CUCM's new certificate, given by %s, is trusted (SHA-256 %s)", self.key, info.sha256)
         return JSONResponse({"version": state.store.settings_version()})
+
+    async def phones(self, request: Request, product: Product) -> Response:
+        """CUCM's lists, read again first when they are older than the application wants."""
+        if not product.cucm_phones:
+            return _no(403, NO_PHONES)
+        body = await _json(request)
+        known = body.get("lists")
+        if not isinstance(known, dict) or not known or not set(known) <= set(LISTS):
+            return _no(400, f"lists must name some of {', '.join(LISTS)}")
+        try:
+            found = await self.state.readings.lists(known, _seconds(body, "max_age", MAX_AGE), _seconds(body, "wait", MAX_WAIT))
+        except ValueError as exc:
+            return _no(400, str(exc))
+        answer = {}
+        for name, (reading, problem) in found.items():
+            answer[name] = {"version": reading.version if reading else "", "asked_at": reading.asked_at if reading else None,
+                            "problem": problem}
+            if reading is not None and reading.version != known[name]:
+                answer[name]["value"] = reading.value
+        return JSONResponse({"publisher": self.state.readings.publisher, "lists": answer})
+
+    async def addresses(self, request: Request, product: Product) -> Response:
+        """Where the phones are registered. Whether a phone is who it says is for the application to decide."""
+        if not product.cucm_phones:
+            return _no(403, NO_PHONES)
+        body = await _json(request)
+        names = body.get("names")
+        if names is not None and not (isinstance(names, list) and all(isinstance(n, str) for n in names)):
+            return _no(400, "names must be a list of names, or null")
+        readings = self.state.readings
+        try:
+            found, problem = await readings.addresses(names, _seconds(body, "max_age", MAX_AGE),
+                                                      _seconds(body, "wait", MAX_WAIT))
+        except ValueError as exc:
+            return _no(400, str(exc))
+        answer: dict[str, Any] = {"publisher": readings.publisher, "version": readings.addresses_version, "problem": problem}
+        if answer["version"] != body.get("version"):
+            answer["addresses"] = {name: address.as_dict() for name, address in found.items()}
+        return JSONResponse(answer)
 
 
 class _Server(uvicorn.Server):

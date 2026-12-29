@@ -26,7 +26,8 @@ column.
 - One of "Administration Groups" and "Administrator Accounts" must hold a name.
 
 The applications get the publisher, the AXL version, the certificates and the time zone. Only an application whose
-product file says `cucm_password = true` also gets the AXL account and its password. Today: PDM and PRC.
+product file says `cucm_password = true` also gets the AXL account and its password. Today: PDM and PRC. Only one whose
+product file says `cucm_phones = true` gets CUCM's phones, with their users and their addresses.
 
 ## Configuration file
 
@@ -140,6 +141,7 @@ These copies are for a failed upgrade only: they are on the same disk. Your own 
 | `/etc/voice-apps/` | the two [configuration files](#configuration-file) |
 | `/etc/voice-apps.d/<application>.toml` | the installed applications' product files. An application is in the menu while its file is there. [What is in it](developers/contract.md#the-product-file) |
 | `/var/lib/voice-apps/voice-apps.db` | the database: the settings, the AXL account's password, the failed logins, the last login of each administrator. Its folder is the service's alone (mode 700) |
+| `/var/lib/voice-apps/phones.db` | a copy of what was read of CUCM's phones, end users and application users for the applications: names, descriptions, numbers, languages. It is not in the [copies](#backups-and-the-way-back). With the service stopped, you may delete it: it is made again |
 | `/var/lib/voice-apps-install/state.json`, `log` | the last installation, as the page shows it |
 | `/var/backups/voice-apps/<application>/` | the [copies](#backups-and-the-way-back), root's alone (mode 700) |
 | `/var/www/voice-apps/cucm/` | CUCM's images. [Which ones](developers/contract.md#cucms-images) |
@@ -163,7 +165,7 @@ or `.old` at its end.
 |---|---|---|---|
 | the administrators' browsers | this server | TCP 443 | every page |
 | the administrators' browsers | this server | TCP 80 | `/` and `/voice-apps/` are sent to HTTPS. The other paths are the applications': phones and servers may use them without HTTPS |
-| this server | the CUCM publisher | TCP 8443 | AXL (the groups, application users' passwords), UDS (end users' passwords), the images |
+| this server | the CUCM publisher | TCP 8443 | AXL (the groups, application users' passwords, the phones), UDS (end users' passwords), RisPort70 (the phones' addresses), the images |
 | this server | the CUCM publisher | TCP 443 | one image, `ciscologo.gif` |
 | this server | GitHub (`github.com`) | TCP 443 | only when a link is read or something is installed |
 | this server | PyPI (`pypi.org`, `files.pythonhosted.org`) | TCP 443 | the Python libraries, during an installation |
@@ -173,6 +175,13 @@ The service itself listens on no port: Apache reaches it on a Unix socket.
 
 Voice Apps reads the groups in CUCM every 60 seconds: a few short AXL requests. When CUCM does not answer, it tries
 again every 30 seconds.
+
+It reads the phones only when an application asks for something younger than what it has, once for all of them:
+
+| What | How often at most | Kept |
+|---|---|---|
+| the phones, their lines, the users and the application users who control them, the end users' names, the phones' languages | each list once a minute; the applications ask every 15 minutes | in memory and in `phones.db` |
+| the addresses that the phones are registered with | 2 questions a minute, of 1000 phones each. CUCM allows 15 a minute, for all the programs that ask it | in memory only |
 
 **Behind a proxy.** git's own settings are not used. The installations take the proxy from the variables `http_proxy`,
 `https_proxy` and `no_proxy`:

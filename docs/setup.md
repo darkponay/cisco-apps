@@ -76,7 +76,7 @@ Users" with "Standard AXL Read Only API Access" in its place. "Test Connection" 
 its reading of the groups".
 
 PDM and PRC also need "SOAP - Real-Time Service APIs" running (**Cisco Unified Serviceability > Tools > Control Center -
-Network Services**).
+Network Services**). So does an application that gets CUCM's phones from Voice Apps, with the same roles as PDM.
 
 ## Install
 

@@ -6,6 +6,7 @@
                                           --ready: only whether CUCM is set up and answers the
                                           service (exit status 0, else 1)
     voice-apps check                      test CUCM (AXL, UDS, the administrators) and the database
+    voice-apps phones                     CUCM's phones, their users and addresses, as the applications get them
     voice-apps admins                     who may log in to the applications
     voice-apps admins test axluser        check one administrator's password with CUCM, as the login page does
     voice-apps serve                      the service (voice-apps.service runs it)
@@ -38,11 +39,14 @@ from voiceapps.config import ACCESS_MENU, CUCM_MENU, GENERAL_MENU, PAGE_SETTINGS
 from voiceapps.cucm import soap
 from voiceapps.cucm.admins import APPLICATION, END, KIND_NAMES, Admins, admin_roles, load_admins, role_warning
 from voiceapps.cucm.logins import ACCEPTED, INVALID, NO_ROLE, REFUSED, valid_password
+from voiceapps.cucm.phones import read_app_users, read_lines, read_locales, read_phones, read_users
+from voiceapps.cucm.risport import MAX_NAMES, RANK
 from voiceapps.cucm.uds import UdsNoAccess, valid_userid
 from voiceapps.host import SETTINGS, SettingsError, read_settings
 from voiceapps.installed import PRESETS, Installed
 from voiceapps.private import Sockets, server_config
 from voiceapps.products import APPS_DIR
+from voiceapps.readings import Readings
 from voiceapps.secrets import SecretError
 from voiceapps.server import CUCM_PASSWORD, Clients, State, connect, create_app, setup_needs
 from voiceapps.store import Store, StoreError
@@ -50,6 +54,7 @@ from voiceapps.store import Store, StoreError
 log = logging.getLogger("voiceapps")
 
 DATABASE = Path("/var/lib/voice-apps/voice-apps.db")
+PHONES = "phones.db"  # beside it: the copy of what was read in CUCM for the applications (readings.Copy)
 SOCKET = Path("/run/voice-apps/http.sock")  # Apache's: its folder is open to the group voice-apps only
 SETUP_MINUTES_MAX = 24 * 60
 READY_SECONDS = 30.0  # what a service just started has, to read the administrators in CUCM
@@ -110,6 +115,7 @@ class Context:
     async def aclose(self) -> None:
         if self._clients is not None:
             await self._clients.axl.aclose()
+            await self._clients.ris.aclose()
         self.store.close()
 
 
@@ -244,6 +250,56 @@ async def cmd_check(args: argparse.Namespace, ctx: Context) -> int:
     return 0
 
 
+def _by_phone(controlled: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Who controls each phone, from the phones that each one controls."""
+    found: dict[str, list[str]] = {}
+    for user, names in controlled.items():
+        for name in names:
+            found.setdefault(name, []).append(user)
+    return found
+
+
+async def cmd_phones(args: argparse.Namespace, ctx: Context) -> int:
+    """CUCM's phones as the applications get them: the account's rights are tried, one reading of each. It asks CUCM
+    itself: what the service has read is not shown."""
+    phones = await read_phones(ctx.clients.axl)
+    users, app_users = _by_phone(await read_users(ctx.clients.axl)), _by_phone(await read_app_users(ctx.clients.axl))
+    locales = (await read_locales(ctx.clients.axl))["phones"]
+    lines = await read_lines(ctx.clients.axl)
+    print(f"AXL        {len(phones)} phone(s), {len(lines)} line(s), {len(users)} phone(s) controlled by end users, "
+          f"{len(app_users)} by application users")
+    found: dict[str, Any] = {}
+    quiet: set[str] = set()
+    names = [p["name"] for p in phones]
+    status = 0
+    for start in range(0, len(names), MAX_NAMES):
+        try:
+            answer = await ctx.clients.ris.ask(names[start : start + MAX_NAMES])
+        except (soap.CucmError, httpx.TransportError) as exc:
+            print(f"RisPort70  ERROR: {exc}")
+            status = 1
+            break
+        found |= answer.phones
+        quiet |= answer.quiet
+        for problem in answer.problems:
+            print(f"RisPort70  WARNING: {problem}")
+    print(f"RisPort70  {sum(r.status in RANK for r in found.values())} phone(s) registered")
+    if quiet := quiet - {r.node for r in found.values()}:
+        print(f"RisPort70  NOTE: {', '.join(sorted(quiet))} gave no phone: it has none, or it did not answer. Its phones "
+              'would then show as "not registered"')
+    print()
+    for phone in phones:
+        reg = found.get(phone["name"].upper())
+        where = "not registered" if reg is None else " ".join([reg.status, *reg.ips])
+        who = ", ".join(filter(None, [phone["owner"] and f"owner {phone['owner']}",
+                                      users.get(phone["name"]) and f"controlled by {', '.join(users[phone['name']])}",
+                                      app_users.get(phone["name"]) and "controlled by application user(s) "
+                                      + ", ".join(app_users[phone["name"]])]))
+        print(_printable("  ".join(filter(None, [f"{phone['name']:<16}", f"{phone['model']} {phone['protocol']}",
+                                                 locales.get(phone["name"], ""), where, who]))))
+    return status
+
+
 UNCHECKABLE_ID = ('CUCM cannot be asked about this user ID ("/", ":", "\\" or control characters, or too long), so this '
                   "account cannot log in")
 
@@ -362,7 +418,8 @@ def serve(args: argparse.Namespace, ctx: Context) -> int:
     if ctx.needs:
         log.warning("setup mode: CUCM is not set up yet (%s missing): %s", ", ".join(ctx.needs), ctx.setup_where)
     # Its clients are made in the server's own event loop (create_app's lifespan runs in it).
-    state = State(ctx.store, ctx.url, publisher=ctx.host.publisher, installed=installed)
+    state = State(ctx.store, ctx.url, publisher=ctx.host.publisher, installed=installed,
+                  readings=Readings(ctx.database.with_name(PHONES)))
     if args.listen:  # a test, on this machine only: the pages still ask for Apache's HTTPS header
         host, _, port = args.listen.rpartition(":")
         if host != "127.0.0.1" or not port.isdigit():
@@ -396,6 +453,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--ready", action="store_true", help="only whether CUCM is set up and answers the service: exit status 0, else 1")
     p.set_defaults(func=cmd_settings)
     sub.add_parser("check", help="test CUCM and the database").set_defaults(func=cmd_check)
+    sub.add_parser("phones", help="CUCM's phones, as the applications get them").set_defaults(func=cmd_phones)
     a = sub.add_parser("admins", help="who may log in (read from CUCM)")
     a.set_defaults(func=cmd_admins)
     p = a.add_subparsers(dest="action").add_parser(

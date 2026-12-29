@@ -82,7 +82,7 @@ def fences(path: Path, language: str) -> list[str]:
 
 VOICE_APPS_UPDATE = """#!/usr/bin/env bash
 case "${1:-}" in
-    --require) [ "$2" -le "${FAKE_LEVEL:-8}" ] ;;
+    --require) [ "$2" -le "${FAKE_LEVEL:-9}" ] ;;
     --site) echo "${FAKE_SITE-svc}" ;;
     --host) echo "${FAKE_HOST-svc.example.net}" ;;
     "") echo "voice-apps-update" >> "$FAKE_LOG" ;;
@@ -346,7 +346,7 @@ def test_a_first_installation_whose_service_does_not_start_is_removed(server):
 @needs_bash
 @pytest.mark.parametrize("env, files, reason", [
     ({}, {"usr/local/sbin/voice-apps-update": None}, "Voice Apps is not installed on this server: install it first"),
-    ({"FAKE_LEVEL": "7"}, {}, "Hello needs Voice Apps level 8 or later: upgrade Voice Apps first"),
+    ({"FAKE_LEVEL": "8"}, {}, "Hello needs Voice Apps level 9 or later: upgrade Voice Apps first"),
     ({"FAKE_HOST": ""}, {}, "Voice Apps does not give this server's name: install Voice Apps again"),
     ({"FAKE_SITE": "a b"}, {}, "Voice Apps does not give this server's name: install Voice Apps again"),
     ({"FAKE_UID": "1000"}, {}, "run as root (su - or sudo -i first), or with --dry-run"),

@@ -205,8 +205,8 @@ def state(tmp_path):
     store = Store(tmp_path / "db")
     store.set_settings({"cucm.publisher": "p", "cucm.api_user": "x", "web.admin_groups": [SUPER, "Voice Admins"]},
                        secrets={CUCM_PASSWORD: "pw"})
-    made = State(store, "https://svc.example.test", connect=lambda cfg, password: Clients(axl, None, None))
-    made.clients, made.axl = Clients(axl, None, None), axl
+    made = State(store, "https://svc.example.test", connect=lambda cfg, password: Clients(axl, None, None, None))
+    made.clients, made.axl = Clients(axl, None, None, None), axl
     yield made
     store.close()
 

@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import time
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlencode
@@ -47,8 +48,8 @@ class FakeLogin:
 
 
 class FakeVoiceApps:
-    def __init__(self, key: str, *, password: bool = False, timezone: str = "") -> None:
-        """`password`: the application has the right cucm_password."""
+    def __init__(self, key: str, *, password: bool = False, phones: bool = False, timezone: str = "") -> None:
+        """`password`, `phones`: the application has the right cucm_password, cucm_phones."""
         self.key = key
         self.logins: dict[str, FakeLogin] = {}
         self.down = False  # the service does not run
@@ -61,6 +62,15 @@ class FakeVoiceApps:
             self.cucm |= {"api_user": "voice-apps-api", "password": "Axl-Pa55word!"}
         self.certificates: list[str] = []  # given by the application
         self.refuses_certificate = ""  # why, when it does
+        self.gives_phones = phones
+        self.lists: dict[str, Any] = {"phones": [], "lines": [], "users": {}, "app_users": {}, "people": [],
+                                      "locales": {"default": "en_US", "phones": {}}}
+        self.addresses: dict[str, dict[str, Any]] = {}
+        self.list_problems: dict[str, str] = {}  # list, or "addresses" -> why CUCM does not give it: the last ones stay
+        self._about = ""  # the publisher that the next two are about
+        self._given: dict[str, dict[str, Any]] = {}  # the addresses as last read
+        self._read: dict[str, tuple[str, float, Any]] = {}  # list -> its version, when it was read, what it held
+        self.questions: list[tuple[str, dict[str, Any]]] = []  # what was asked about CUCM's phones: (path, body)
 
     def client(self) -> VoiceApps:
         return VoiceApps(self.key, transport=httpx.MockTransport(self._answer))
@@ -75,6 +85,65 @@ class FakeVoiceApps:
         """Somebody saves CUCM's settings on Voice Apps Administration."""
         self.cucm |= values
         self.version += 1
+
+    def add_phone(self, name: str, ip: str = "", *, users: tuple[str, ...] = (), app_users: tuple[str, ...] = (),
+                  lines: tuple[str, ...] = (), locale: str = "", **more: str) -> None:
+        """A phone in CUCM, registered with this address ("": not registered). `users`: who controls it (add_person gives
+        them a name). `app_users`: which application users do. `lines`: its numbers. `more`: description, model, protocol, pool, owner."""
+        self.lists["phones"].append({"name": name, "description": "", "model": "Cisco 7975", "protocol": "SCCP",
+                                     "pool": "Default", "owner": "", **more})
+        for user in users:
+            self.lists["users"].setdefault(user, []).append(name)
+        for user in app_users:
+            self.lists["app_users"].setdefault(user, []).append(name)
+        self.lists["lines"] += [{"phone": name, "index": i, "number": number, "partition": "", "mask": "", "label": "",
+                                 "display": ""} for i, number in enumerate(lines, start=1)]
+        if locale:
+            self.lists["locales"]["phones"][name] = locale
+        self.register(name, ip)
+
+    def add_person(self, userid: str, first_name: str = "", last_name: str = "") -> None:
+        """An active end user in CUCM."""
+        self.lists["people"].append({"userid": userid, "first_name": first_name, "last_name": last_name})
+
+    def register(self, name: str, ip: str = "") -> None:
+        """The phone registers with this address; "": it is no longer registered."""
+        self.addresses[name] = {"status": "Registered" if ip else "UnRegistered", "ips": [ip] if ip else [],
+                                "node": PUBLISHER if ip else "", "since": int(time.time())}
+
+    def _phones(self, path: str, body: dict[str, Any]) -> httpx.Response:
+        if not self.gives_phones:
+            return httpx.Response(403, json={"error": "this application may not have CUCM's phones"})
+        self.questions.append((path, body))
+        publisher = self.cucm["publisher"].casefold()
+        if publisher != self._about:
+            self._about, self._given, self._read = publisher, {}, {}
+        not_set = "" if publisher else "CUCM is not set up in Voice Apps yet"
+
+        def version(value: Any) -> str:
+            return hashlib.sha256(json.dumps(value).encode()).hexdigest()[:16]
+
+        if path == "/addresses":
+            # The service asks only about the phones of its own list.
+            nobody = "" if "phones" in self._read else self.list_problems.get("phones", "")
+            problem = not_set or self.list_problems.get("addresses", "") or nobody
+            if not problem:
+                now = time.monotonic()
+                self._given = {n: {**a, "asked_at": now} for n, a in self.addresses.items()}
+            answer: dict[str, Any] = {"publisher": publisher, "version": version([publisher, self._given]), "problem": problem}
+            if answer["version"] != body["version"]:
+                answer["addresses"] = self._given
+            return httpx.Response(200, json=answer)
+        lists = {}
+        for name, known in body["lists"].items():
+            problem = not_set or self.list_problems.get(name, "")
+            if not problem:
+                self._read[name] = version(self.lists[name]), time.monotonic(), json.loads(json.dumps(self.lists[name]))
+            last, asked_at, value = self._read.get(name, ("", None, None))
+            lists[name] = {"version": last, "asked_at": asked_at, "problem": problem}
+            if last and last != known:
+                lists[name]["value"] = value
+        return httpx.Response(200, json={"publisher": publisher, "lists": lists})
 
     def _login(self, why: str = "") -> str:
         return "/?" + urlencode({"app": self.key, **({why: "1"} if why else {})})
@@ -95,6 +164,8 @@ class FakeVoiceApps:
                 return httpx.Response(400, json={"error": self.refuses_certificate})
             self.certificates.append(body["pem"])
             return httpx.Response(200, json={"version": self.version})
+        if (request.method, path) in (("POST", "/phones"), ("POST", "/addresses")):
+            return self._phones(path, body)
         return httpx.Response(404, json={"error": "not found"})
 
     def _csrf(self, login: FakeLogin) -> str:

@@ -25,7 +25,7 @@ The tables say how each rule is checked:
 1. The repository is public on GitHub, `https://github.com/<owner>/voice-xyz`. The server allows its owner.
 2. `pyproject.toml` holds `name = "voice-xyz"` and `version = "1.2.3"`.
 3. The tag `v1.2.3` is on the commit whose version is 1.2.3.
-4. `deploy/install.sh` holds the line `VOICE_APPS_LEVEL=8`. It asks nothing. It ends with 0 only when all is done, else
+4. `deploy/install.sh` holds the line `VOICE_APPS_LEVEL=9`. It asks nothing. It ends with 0 only when all is done, else
    with a line `error: ` and one sentence.
 5. It leaves the code in `/opt/voice-xyz/src` (a new folder), the Python environment in `/opt/voice-xyz/venv`, the
    service, two Apache files and the product file, each with its exact name.
@@ -98,9 +98,9 @@ Nothing else of the file is read. Python on the server is 3.11 or later.
 | Rule | Checked | When it is not kept |
 |---|---|---|
 | The file is there. Its mode does not matter | before | `This repository is not an application of this server: it has no deploy/install.sh.` |
-| It holds the line `VOICE_APPS_LEVEL=8`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
+| It holds the line `VOICE_APPS_LEVEL=9`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
 | The level is 6 or more | before | `<name> 1.2.3 does not use this server's login: a newer version is needed.` |
-| The level is the server's or less | before | `<name> 1.2.3 needs voice-apps level 9: upgrade Voice Apps first.` |
+| The level is the server's or less | before | `<name> 1.2.3 needs voice-apps level 10: upgrade Voice Apps first.` |
 
 The first such line counts. What the level gives: [Levels](#levels).
 
@@ -126,7 +126,7 @@ removed a Python environment without `bin/pip`, and moved a `.git` out of `/opt/
 
 | Command | What it does |
 |---|---|
-| `voice-apps-update --require 8` | Ends with 0 when Voice Apps gives this level. Else with 1 and a reason. For `--require 9`: `error: this voice-apps gives level 8, level 9 is needed: update voice-apps` |
+| `voice-apps-update --require 9` | Ends with 0 when Voice Apps gives this level. Else with 1 and a reason. For `--require 10`: `error: this voice-apps gives level 9, level 10 is needed: update voice-apps` |
 | `voice-apps-update --site` | Prints `<site>`, the name of Apache's two sites. Never work it out yourself |
 | `voice-apps-update --host` | Prints the server's name: `svc.example.net` |
 | `voice-apps-update` | Makes the private socket's folder, fetches CUCM's missing images. Run it after writing the product file |
@@ -285,11 +285,12 @@ shared_login = true
 | `shared_login` | true or false | false | | It uses the shared login. **Without it, no private socket is made and nobody can log in**: the login page says `<name> has its own login page: click Go.` |
 | `cucm_password` | true or false | false | | It may read CUCM's account and password |
 | `cucm_certificate` | true or false | false | | It may give CUCM's new certificate |
+| `cucm_phones` | true or false | false | | It gets [CUCM's phones](#cucms-phones) |
 
 ### The rights
 
-`cucm_password` and `cucm_certificate` are what your own product file says. Voice Apps keeps no list of the applications
-that may have them. Take only what you need:
+`cucm_password`, `cucm_certificate` and `cucm_phones` are what your own product file says. Voice Apps keeps no list of
+the applications that may have them. Take only what you need:
 
 - `cucm_password`: your application works with CUCM itself, by AXL for example. All the applications share this account.
   When CUCM refuses the password, do not send it again and again: CUCM would lock the account for every application.
@@ -297,6 +298,8 @@ that may have them. Take only what you need:
   Security Credential Policy" locks it after 3 in 15 minutes, until an administrator unlocks it. PDM and PRC try again
   after 35 minutes.
 - `cucm_certificate`: your application renews CUCM's certificate. Only CLM does.
+- `cucm_phones`: your application needs CUCM's phones, their lines, their addresses, or the end users. It then needs no
+  password of CUCM for that. This data names people: keep it as you keep a password.
 
 There is no limit of the administrators: each one may use every application.
 
@@ -330,7 +333,7 @@ name is longer than 100 characters   (or notice: 2000)
 name holds a control character (a line break, a tab...)
 url must be a path of this host, starting with one "/" (e.g. "/pdm/about"): '...'
 order must be a whole number from 0 to 9999
-shared_login must be true or false   (or cucm_password, cucm_certificate)
+shared_login must be true or false   (or cucm_password, cucm_certificate, cucm_phones)
 ```
 
 Another key is only ignored: `unknown key 'logo' is ignored`. Files that begin with `.` or do not end with `.toml` are
@@ -556,8 +559,11 @@ Your service asks Voice Apps on `/run/voice-apps.d/voice-xyz/apps.sock`, in JSON
 | `POST /logout` with `cookie`, `csrf` | 200: `login`. 403: `error`, a page of an earlier session |
 | `GET /settings` | 200: `version`, `timezone`, `cucm` with `publisher`, `axl_version`, `ca_pem`, `renewed_pem`. With the right `cucm_password`, also `api_user` and `password` |
 | `POST /cucm-certificate` with `pem` | 200: `version`. 403: `this application may not give CUCM's certificate`. 400: `no readable PEM certificate`, `not a usable certificate: ...`, or `this certificate is not for cucm-pub.example.net` |
+| `POST /phones` with `lists`, `max_age`, `wait` | 200: `publisher`, the CUCM that the answer is about, and `lists`, with `version`, `asked_at`, `problem` and, when the version is not the one you gave, `value`. 403: `this application may not have CUCM's phones`. See [CUCM's phones](#cucms-phones) |
+| `POST /addresses` with `names`, `version`, `max_age`, `wait` | 200: `publisher`, `version`, `problem` and, when the version is not the one you gave, `addresses`. 403: the same |
 
-Every request gets 503 while the product file cannot be used. A body has 16 KB at most, a certificate 256 KB.
+Every request gets 503 while the product file cannot be used. A body has 16 KB at most, the names of `/addresses`
+64 KB, a certificate 256 KB.
 
 ### The rules of a page
 
@@ -595,6 +601,57 @@ Voice Apps was installed again and is not set up yet.
 An application that works without its pages (phones, calls...) keeps the last settings in its own database, with
 `settings.dump()`. At its start it reads them with `Settings.load(text)`, and gives them as `known` when they are
 `ready`. It then works while Voice Apps does not answer.
+
+### CUCM's phones
+
+With `cucm_phones = true` in your product file, Voice Apps gives you CUCM's phones. It reads them once for all the
+applications, and only when one of them asks: CUCM is not asked by each. The library keeps them for you:
+
+```python
+from voiceapps_client.phones import Phones
+
+phones = Phones(apps, lists=("phones", "users"))  # the lists you need
+if kept:
+    phones.load(kept)                             # what phones.dump() gave last time, from your own database
+asyncio.create_task(phones.watch(keep))           # await keep() each time a list is another one
+
+phones.get("SEP001122334455")                     # a Phone, or None
+phones.of_user("bjones")                          # the phones among this end user's Controlled Devices
+
+verdict = await phones.verify(name, address)      # does this request come from this phone?
+if not verdict.allowed:
+    ...                                           # refuse it
+```
+
+| List | What it holds |
+|---|---|
+| `phones` | each phone: name, description, model, protocol, Device Pool, owner. Always read |
+| `lines` | the lines of each phone: number, partition, external mask, label, display name |
+| `users` | the Controlled Devices of the end users |
+| `app_users` | the Controlled Devices of the application users. They are programs: an end user may have the same ID, and is not the same |
+| `people` | every active end user, with a phone or not: user ID, first name, last name |
+| `locales` | the language of each phone, as CUCM chooses it without an Extension Mobility login |
+
+- **How old it is.** `watch()` reads the lists again every 15 minutes. A phone that is not known asks for a new reading
+  at once, at most every 5 minutes: it is known at its next request, or a minute later when CUCM was asked just before.
+- **A user removed from CUCM** stays in these lists until the next reading, and for longer while CUCM does not answer.
+  Before a sensitive action, such as opening a door, ask CUCM at that moment.
+- **Around a write in CUCM, ask CUCM itself**, just before and just after. Do not decide a write on these lists.
+- **`verify()`** compares the request's address with the one that the phone is registered with. Anybody can type a
+  phone's name in a request: accept nothing without this check. An address younger than 60 seconds is used at once. Else
+  CUCM is asked, and the phone waits 5 seconds at most. An address that CUCM gave more than an hour ago proves nothing.
+  Two phones with the same address are refused: a proxy or a NAT hides them. With more than 1000 phones, this is seen
+  once CUCM was asked about both: some minutes after the start, more when few phones ask.
+- **When Voice Apps does not answer**, you go on with what you have: the lists without limit, the addresses for an hour.
+  `keep()` is called when a list changes, not when an address does: save `phones.dump()` when your service stops too, or
+  the addresses are lost at its restart.
+- **When Voice Apps is given another CUCM**, all that was known is forgotten at the next answer: at the next address
+  asked for, or when `watch()` reads the lists. `keep()` is called, and `ready` is False until the new CUCM has given
+  them: `verify()` then says `NO_DATA`. An address younger than 60 seconds can still be used meanwhile. If you send
+  something secret to the phones, call `await phones.read(900)` as soon as `apps.watch()` gives you new settings.
+- **When one list has a problem**, the others are still read. `phones.problems` says why.
+- **A server's restart** makes the addresses of `load()` worth nothing: they are asked for again.
+- It gives neither the Extension Mobility logins, nor the phones' services, nor the mobile and home numbers.
 
 ## The library
 
@@ -796,16 +853,54 @@ templates and `common_templates()`. It includes these three:
 In both cases, **Navigation** lists the installed applications, then Voice Apps Administration, then Cisco Unified CM
 Administration. Its **Go** asks Voice Apps, at `/voice-apps/go`: an application installed later is there at once.
 
+### voiceapps_client.phones
+
+What it is for: [CUCM's phones](#cucms-phones). It needs `httpx` only.
+
+`Phones(apps, *, lists=("phones", "users"), refresh=900, expressways=(), trust_expressways=False)`. `expressways`: the
+addresses of the Expressway-C servers. All the phones outside the company come from these addresses: such a request is
+refused, or accepted for a phone registered through one with `trust_expressways=True`.
+
+| Name | What it does |
+|---|---|
+| `await watch(changed=None)` | Keeps the lists, for ever, in a task of its own. `await changed()` when one is another one, and again when it ended with an error |
+| `await read(max_age=0)` | Has the lists read again in CUCM when they are older than `max_age` seconds: once a minute at most, for all the applications together. Else gives the last ones. True when one is another one. Raises `Unavailable`, `Refused` |
+| `ready` | True when all your lists were read once, or loaded |
+| `asked_at(list)` | When CUCM was asked for this list, by `time.monotonic()`. `None`: not read yet, or kept from before the server restarted |
+| `phones` | Every `Phone`, by name in upper case |
+| `get(name)`, `of_user(userid)`, `users_of(name)` | A phone; an end user's phones; a phone's end users |
+| `of_app_user(userid)` | An application user's phones |
+| `people` | Every `Person`, by user ID in lower case |
+| `await verify(name, address)` | A `Verdict`. It never raises |
+| `await addresses(names=None, max_age=60)` | Every `Address`, by name in upper case. CUCM is asked first about `names` (3600 at most; `None`: every phone) when what is known is older. Raises `Unavailable`, `Refused` |
+| `address(name)` | What is known now, without asking |
+| `dump()`, `load(text)` | To keep them in your database. The text names people |
+| `problems` | List, or `"addresses"`, and why CUCM does not give it now |
+| `health()` | For your `/health` |
+
+`Phone`: `name`, `description`, `model`, `protocol`, `pool`, `owner`, `locale`, `lines`. `Line`: `index`, `number`,
+`partition`, `mask`, `label`, `display`. `Person`: `userid`, `first_name`, `last_name`. `Address`: `status`,
+`registered`, `ips`, `node`, `since`, `asked_at` (the time of the question, by `time.monotonic()`).
+
+`Verdict`: `allowed` is True for `OK` and `MRA_TRUSTED`. The refusals: `UNKNOWN_DEVICE`, `NOT_REGISTERED`,
+`IP_MISMATCH`, `SHARED_IP`, `MRA_REJECTED`, and `NO_DATA` (nothing is known, or it is too old).
+
 ### voiceapps_client.testing
 
 `FakeVoiceApps` answers your tests as Voice Apps does, without a server.
 
 | Name | What it does |
 |---|---|
-| `FakeVoiceApps(key, *, password=False, timezone="")` | `password=True`: your application has the right `cucm_password` |
+| `FakeVoiceApps(key, *, password=False, phones=False, timezone="")` | `password=True`: your application has the right `cucm_password`. `phones=True`: the right `cucm_phones` |
 | `client()` | A `VoiceApps` to give to your pages |
 | `log_in(userid="bjones", name="Bob Jones", kind="end", **more)` | Somebody logs in. It gives the cookie's value. `more`: `idle_left`, `max_left`, `previous_login` |
 | `set_cucm(**values)` | Somebody saves CUCM's settings |
+| `add_phone(name, ip="", *, users=(), app_users=(), lines=(), locale="", **more)` | A phone in CUCM, registered with this address. `more`: `description`, `model`, `protocol`, `pool`, `owner` |
+| `add_person(userid, first_name="", last_name="")` | An active end user in CUCM |
+| `register(name, ip="")` | It registers with another address. Empty: it is not registered any more |
+| `lists`, `addresses` | What CUCM holds, to change it |
+| `list_problems` | List, or `"addresses"`, and why CUCM does not give it: the last one stays |
+| `questions` | What was asked about the phones: the path and the body |
 | `down` | `True`: Voice Apps does not run |
 | `rights_unknown` | A text: the administrators cannot be read, and this is what the page says |
 | `not_admin` | A set of accounts that are no longer administrators |
@@ -816,18 +911,20 @@ Administration. Its **Go** asks Voice Apps, at `/voice-apps/go`: an application 
 
 Also in the module: `FakeLogin` (one session), `APPS` (the menu), `PUBLISHER`, `IDLE_SECONDS`, `MAX_SECONDS`.
 
-It differs from the real one in two things:
+It differs from the real one in three things:
 
 - its menu is the fixed list of the present applications: yours is not in it;
 - it does not check the rights: it takes a certificate from any application, and gives the password when
-  `password=True`, whatever your product file says.
+  `password=True` and the phones when `phones=True`, whatever your product file says;
+- it reads CUCM again at each request, whatever `max_age` says.
 
 ## Levels
 
-The level says what an application may rely on. Voice Apps gives level 8, and your application asks for it. The level is
+The level says what an application may rely on. Voice Apps gives level 9, and your application asks for it. The level is
 raised when Voice Apps gives something more, and nothing of a level goes away. `voice-apps-update --version` prints it.
+An application that does not use [CUCM's phones](#cucms-phones) may ask for level 8.
 
-Level 8 gives:
+Level 9 gives:
 
 - **Debian packages**, so that an application's installer installs none: `python3` (3.11 or later), `python3-venv`,
   `apache2`, `ssl-cert`, `git` (the repositories), `ca-certificates` (HTTPS to GitHub, PyPI and CUCM), `curl` and
@@ -842,7 +939,9 @@ Level 8 gives:
   every application;
 - **the page kit**, `voiceapps_client.pages`, with its style sheet and its script: menus, forms, lists, questions and
   online help drawn as CUCM's;
-- **CUCM's images** that the pages use: [43 of them](#cucms-images).
+- **CUCM's images** that the pages use: [43 of them](#cucms-images);
+- **CUCM's phones**, `voiceapps_client.phones`, with their lines, their users and their addresses, and the end users:
+  read once for all the applications.
 
 ## What Voice Apps does not do for you
 

@@ -15,6 +15,8 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from voiceapps import LEVEL
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -46,7 +48,7 @@ def tree(app: str, version: str, *, level: int | None = 7, schema: int = 1, life
     if app == "voice-apps":
         del files[f"deploy/voice-apps/{app}.toml"]
         files["pyproject.toml"] = '[project]\nname = "voice-apps"\ndynamic = ["version"]\n'
-        files["src/voiceapps/__init__.py"] = f'"""Voice Apps."""\n\n__version__ = "{version}"\n\nLEVEL = 8\n'
+        files["src/voiceapps/__init__.py"] = f'"""Voice Apps."""\n\n__version__ = "{version}"\n\nLEVEL = {LEVEL}\n'
         files["share/products/voice-pdm.toml"] = 'name = "PDM"\nurl = "/pdm/about"\n'
     return files
 

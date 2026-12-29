@@ -13,3 +13,5 @@ notice = "Hello keeps a greeting and shows it: it is the example application of 
 shared_login = true
 # Only for an application that works with CUCM itself: it may then read CUCM's account and its password.
 # cucm_password = true
+# Only for an application that needs CUCM's phones, their addresses or the end users: Voice Apps reads them for it.
+# cucm_phones = true

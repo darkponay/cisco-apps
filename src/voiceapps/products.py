@@ -24,7 +24,7 @@ FILE_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62})\.toml")
 # (browsers read both as another host), no scheme (so no "javascript:"), no space or quote.
 LOCAL_URL_RE = re.compile(r"/(?![/\\])[A-Za-z0-9._~%/+:@=&?#-]{0,300}")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
-RIGHTS = ("shared_login", "cucm_password", "cucm_certificate")
+RIGHTS = ("shared_login", "cucm_password", "cucm_certificate", "cucm_phones")
 FIELDS = {"name", "url", "order", "notice", *RIGHTS}
 DEFAULT_ORDER = 100
 
@@ -43,6 +43,7 @@ class Product:
     shared_login: bool = False  # it uses voice-apps' login (level 6); else it has its own login page
     cucm_password: bool = False  # it may read CUCM's account and password (it needs CUCM for its work)
     cucm_certificate: bool = False  # it may say that CUCM's certificate was renewed
+    cucm_phones: bool = False  # it is given CUCM's phones, their users, their addresses, and the end users (readings.py)
 
 
 def _text(data: dict, field: str, longest: int, required: bool) -> str:

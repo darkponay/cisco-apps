@@ -146,7 +146,7 @@ Four of these files tell others about your application. There is nothing else to
 |---|---|---|
 | [pyproject.toml](example/pyproject.toml) | Voice Apps | `name` and `version`, **before** the installation: the page shows them after **Next** |
 | | pip | Everything else, during the installation |
-| [deploy/install.sh](example/deploy/install.sh) | Voice Apps | The line `VOICE_APPS_LEVEL=8`, **before** the installation |
+| [deploy/install.sh](example/deploy/install.sh) | Voice Apps | The line `VOICE_APPS_LEVEL=9`, **before** the installation |
 | | bash, as root | All of it, during the installation |
 | [deploy/voice-apps/voice-hello.toml](example/deploy/voice-apps/voice-hello.toml) | Voice Apps | `name`, **before** the installation |
 | | Voice Apps | All of its copy in `/etc/voice-apps.d/`, all the time: the menu, the login page, the right to use the login |
@@ -366,6 +366,10 @@ After the publication, never change an entry: add one at the end. [Later](#later
 4. when CUCM refuses the password, stop. All the applications share this account, and CUCM locks it after a few wrong
    tries: see [The rights](contract.md#the-rights).
 
+**An application that needs CUCM's phones**, their lines, the end users, or to know that a request really comes from a
+phone, does not ask CUCM itself: Voice Apps reads them once for all. Write `cucm_phones = true` in the product file, and
+use [CUCM's phones](contract.md#cucms-phones).
+
 **An application that works without its pages**, for example all night, must go on while Voice Apps restarts. It keeps
 the last settings in its own database: see [CUCM's settings](contract.md#cucms-settings).
 
@@ -541,7 +545,7 @@ back. A new setting belongs in the database, with a page.
 your application again to give it the new one.
 
 **Something that Voice Apps does not give**, such as a Debian package or another image of CUCM. Then Voice Apps changes,
-and its level is raised. Write the new level in your `VOICE_APPS_LEVEL=`. The example needs level 8. See
+and its level is raised. Write the new level in your `VOICE_APPS_LEVEL=`. The example needs level 9. See
 [Changing Voice Apps for an application](contract.md#changing-voice-apps-for-an-application) and
 [Levels](contract.md#levels).
 
@@ -562,7 +566,7 @@ The five applications have the same files as the example, and more. Read the one
 | A list with a search, a page for each object | [STM](https://github.com/darkponay/voice-stm): `web/trunks.py`, with [this table](#a-list-and-a-page-for-each-object) |
 | A page of settings, many fields | STM: `web/settings.py` |
 | Work that goes on when Voice Apps is stopped | [UMB](https://github.com/darkponay/voice-umb): `server.py` and `store.py` |
-| To ask CUCM something: AXL (its settings), RIS (the phones registered now) | [PRC](https://github.com/darkponay/voice-prc): the folder `cucm/` |
+| To ask CUCM something else than [its phones](contract.md#cucms-phones): AXL (its settings) | [PRC](https://github.com/darkponay/voice-prc): the folder `cucm/` |
 | A page that follows a work and loads itself again | Voice Apps itself: `software_status` in [software.py](../../src/voiceapps/web/software.py) |
 | A long run, with its progress on a page | [CLM](https://github.com/darkponay/voice-clm): `engine.py`, `web/runs.py` |
 | Pages that a phone opens, on port 80 | [PDM](https://github.com/darkponay/voice-pdm): the folder `phone/`, `deploy/apache/` |

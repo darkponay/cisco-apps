@@ -1,4 +1,4 @@
-"""A fake CUCM (AXL and UDS) behind the real clients, and the service on it."""
+"""A fake CUCM (AXL, UDS and RisPort70) behind the real clients, and the service on it."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from starlette.testclient import TestClient
 
 from voiceapps.cucm.axl import AxlClient
 from voiceapps.cucm.logins import AxlLogin
+from voiceapps.cucm.risport import RisClient
 from voiceapps.cucm.uds import UdsClient
 from voiceapps.installed import Installed
 from voiceapps.server import CUCM_PASSWORD, Clients, State, create_app
@@ -35,7 +36,7 @@ SECRETS = (API_PASSWORD, APP_PASSWORD, END_PASSWORD)
 
 PRODUCTS = {
     "voice-pdm": 'name = "PDM Administration"\nurl = "/pdm/about"\norder = 10\nshared_login = true\n'
-                 'cucm_password = true\nnotice = "Phone directories."\n',
+                 'cucm_password = true\ncucm_phones = true\nnotice = "Phone directories."\n',
     "voice-clm": 'name = "CLM Administration"\nurl = "/clm/ui/about"\norder = 20\nshared_login = true\n'
                  "cucm_certificate = true\n",
     "voice-old": 'name = "Old Administration"\nurl = "/old/"\norder = 30\n',
@@ -44,16 +45,42 @@ PRODUCTS = {
 
 def envelope(body: str) -> str:
     return ('<?xml version="1.0"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" '
-            f'xmlns:ns="http://www.cisco.com/AXL/API/15.0"><soapenv:Body>{body}</soapenv:Body></soapenv:Envelope>')
+            'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ns="http://www.cisco.com/AXL/API/15.0">'
+            f"<soapenv:Body>{body}</soapenv:Body></soapenv:Envelope>")
 
 
 FAULT = envelope("<soapenv:Fault><faultcode>soapenv:Client</faultcode><faultstring>Refused by the fake CUCM</faultstring>"
                  "</soapenv:Fault>")
 
 
+def ris_answer(servers: list[tuple[str, str, list[tuple]]], total: int | None = None) -> str:
+    """A selectCmDeviceExt answer: (server, its ReturnCode, [(phone, status, address, since)]). As CUCM 15 makes it, there
+    is no server in it when none has a phone to give."""
+    def device(name, status, ip, since):
+        address = f"<item><IP>{ip}</IP><IPAddrType>ipv4</IPAddrType></item>" if ip else ""
+        return (f"<item><Name>{name}</Name><Status>{status}</Status><IPAddress>{address}</IPAddress>"
+                f"<TimeStamp>{since}</TimeStamp></item>")
+
+    def listed(devices):
+        return f"<CmDevices>{''.join(device(*d) for d in devices)}</CmDevices>" if devices else '<CmDevices xsi:nil="true"/>'
+
+    nodes = "".join(f"<item><ReturnCode>{code}</ReturnCode><Name>{server}</Name>{listed(devices)}</item>"
+                    for server, code, devices in servers)
+    if not any(devices for _, _, devices in servers):
+        nodes = ""
+    count = sum(len(devices) for _, _, devices in servers) if total is None else total
+    return envelope("<selectCmDeviceResponse><selectCmDeviceReturn><SelectCmDeviceResult>"
+                    f"<TotalDevicesFound>{count}</TotalDevicesFound><CmNodes>{nodes}</CmNodes></SelectCmDeviceResult>"
+                    "</selectCmDeviceReturn></selectCmDeviceResponse>")
+
+
+PHONE, OTHER_PHONE = "SEP001122334455", "SEP00AABBCCDDEE"
+
+
 class FakeCucm:
-    """CUCM as an httpx transport: AXL (getCCMVersion, the administrators' queries) and UDS. Every request is recorded:
-    (service, operation, user, host). `fail`: {"axl" | "sql" | "uds": an HTTP status, "fault" or an exception}."""
+    """CUCM as an httpx transport: AXL (getCCMVersion, the administrators' queries, the phones' lists), UDS and RisPort70.
+    Every request is recorded: (service, operation, user, host). `fail`: {"axl" | "sql" | "uds" | "ris", or the name of a
+    list: an HTTP status, "fault" or an exception}."""
 
     def __init__(self) -> None:
         self.apps = {API_USER: API_PASSWORD, APP_USER: APP_PASSWORD}
@@ -63,6 +90,18 @@ class FakeCucm:
         self.version = "15.0.1.12900(234)"
         self.fail: dict = {}
         self.requests: list[tuple] = []
+        self.phones = {PHONE: {"devdesc": "Bob's desk", "modelname": "Cisco 7975", "protoname": "SCCP", "poolname": "Default",
+                               "ownerid": END_USER},
+                       OTHER_PHONE: {"modelname": "Cisco 8845", "protoname": "SIP"}}
+        self.controlled = [(END_USER, PHONE), (END_USER, OTHER_PHONE), ("asmith", OTHER_PHONE)]
+        self.app_controlled = [("remote-control", PHONE), (END_USER, OTHER_PHONE)]  # an application user of the same ID
+        self.people = {END_USER: ("Bob", "Jones"), "asmith": ("Anne", "Smith"), "zoe": ("Zoé", "")}  # who are active
+        self.locales = {PHONE: {"phonelocale": "2"}}
+        self.registered = {PHONE: ("Registered", "192.0.2.51", 100)}
+        self.silent_servers: list[str] = []  # CUCM gives them as "Ok", without a phone
+        self.nodes: dict[str, str] = {}  # phone -> the server it is registered with, when it is not the publisher
+        self.remembered: dict[str, tuple] = {}  # what the publisher still says of a phone while its server is silent
+        self.asked: list[list[str]] = []  # the phones named in each RisPort70 question
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handler)
@@ -73,12 +112,16 @@ class FakeCucm:
             AxlClient(c.publisher, c.api_user, password, version=c.axl_version, transport=transport, retry_delay=0),
             UdsClient(c.publisher, transport=transport),
             AxlLogin(c.publisher, version=c.axl_version, transport=transport),
+            RisClient(c.publisher, c.api_user, password, transport=transport),
         )
 
     def sent(self, service: str | None = None, user: str | None = None) -> list[tuple]:
         return [r for r in self.requests if service in (None, r[0]) and user in (None, r[2])]
 
     def rows(self, query: str) -> list[dict]:
+        lists = self._list_rows(query)
+        if lists is not None:
+            return lists
         named = {v.lower() for v in re.findall(r"'([^']*)'", query)}
 
         def members(accounts):
@@ -96,6 +139,52 @@ class FakeCucm:
         if "FROM enduser" in query:
             return [{"pk": u, "userid": u, "displayname": self.names.get(u)} for u in self.ends if u.lower() in named]
         raise AssertionError(query)
+
+    LISTS = {"FROM device d\nLEFT OUTER JOIN typemodel": "phones", "FROM devicenumplanmap m": "lines",
+             "FROM enduserdevicemap m": "users", "FROM applicationuserdevicemap m": "app_users",
+             "FROM enduser eu\nWHERE eu.status = 1\nORDER": "people",
+             "FROM typeuserlocale": "locales", "FROM processconfig": "locales",
+             "FROM device d\nLEFT OUTER JOIN commondeviceconfig": "locales"}
+
+    def _list_rows(self, query: str) -> list[dict] | None:
+        """The rows of a query of cucm/phones.py, None for another one."""
+        text = next((k for k in self.LISTS if k in query), None)
+        if text is None:
+            return None
+        self.requests.append(("list", self.LISTS[text], None, None))
+        names = sorted(self.phones)
+        if "typemodel" in text:
+            rows = [{"devicename": n, **self.phones[n]} for n in names]
+        elif "numplanmap" in text:
+            rows = [{"mapid": f"m{i}", "devicename": n, "lineindex": "1", "dnpattern": str(1001 + i), "partname": "PT-INT",
+                     "e164mask": "+3319900XXXX", "linelabel": f"Line {i}"} for i, n in enumerate(names)]
+        elif "enduserdevicemap" in text:
+            rows = [{"mapid": f"c{i}", "userid": u, "devicename": n} for i, (u, n) in enumerate(self.controlled)]
+        elif "applicationuserdevicemap" in text:
+            rows = [{"mapid": f"a{i}", "userid": u, "devicename": n} for i, (u, n) in enumerate(self.app_controlled)]
+        elif "status" in text:
+            rows = [{"userid": u, "firstname": f, "lastname": l or None} for u, (f, l) in sorted(self.people.items())]
+        elif "typeuserlocale" in text:
+            rows = [{"enum": "1", "languagecode": "en_US"}, {"enum": "2", "languagecode": "fr_FR"}]
+        elif "processconfig" in text:
+            rows = [{"paramvalue": "1"}]
+        else:
+            rows = [{"devicename": n, **self.locales.get(n, {})} for n in names]
+        skip, first = map(int, re.search(r"SKIP (\d+) FIRST (\d+)", query).groups())
+        return rows[skip : skip + first]
+
+    def _ris(self, content: str) -> httpx.Response:
+        self.asked.append(names := re.findall(r"<soap:Item>([^<]*)</soap:Item>", content))
+        found: dict[str, list[tuple]] = {PUBLISHER: [], **{node: [] for node in self.nodes.values()}}
+        for name in names:
+            node = self.nodes.get(name, PUBLISHER)
+            if name in self.registered and node not in self.silent_servers:
+                found[node].append((name, *self.registered[name]))
+            elif name in self.remembered:
+                found[PUBLISHER].append((name, *self.remembered[name]))
+        return httpx.Response(200, text=ris_answer([
+            (node, "Ok" if devices or node in self.silent_servers else "NotFound", devices)
+            for node, devices in found.items()]))
 
     def _failure(self, what: str) -> httpx.Response | None:
         failure = self.fail.get(what)
@@ -124,8 +213,12 @@ class FakeCucm:
             failure = self._failure("sql")
             if failure is not None:
                 return failure
+            query = ET.fromstring(content).find(".//sql").text
+            failure = self._failure(next((name for text, name in self.LISTS.items() if text in query), "another query"))
+            if failure is not None:
+                return failure
             rows = "".join("<row>" + "".join(f"<{k}>{escape(v)}</{k}>" for k, v in row.items() if v is not None) + "</row>"
-                           for row in self.rows(ET.fromstring(content).find(".//sql").text))
+                           for row in self.rows(query))
             return httpx.Response(200, text=envelope(
                 f"<ns:executeSQLQueryResponse><return>{rows}</return></ns:executeSQLQueryResponse>"))
         if path.startswith("/cucm-uds/user/"):
@@ -138,6 +231,12 @@ class FakeCucm:
                 return httpx.Response(401)
             return httpx.Response(200, text=f"<user><userName>{user}</userName><displayName>{self.names[user]}"
                                             "</displayName></user>")
+        if path == "/realtimeservice2/services/RISService70":
+            self.requests.append(("ris", "selectCmDeviceExt", user, host))
+            failure = self._failure("ris")
+            if failure is not None:
+                return failure
+            return self._ris(request.content.decode()) if self.apps.get(user) == password else httpx.Response(401)
         if path == "/cucm-uds/version":
             return httpx.Response(200, text="<versionInformation><version>15.0.1</version></versionInformation>")
         raise AssertionError(request.url)

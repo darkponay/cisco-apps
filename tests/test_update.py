@@ -566,12 +566,12 @@ def test_version(capsys):
 
 def test_require_level(capsys):
     """Applications' installers stop unless voice-apps gives the level they need."""
-    assert (cau.VERSION, cau.LEVEL) == ("1.3.0", 8)  # the applications that use the page kit require 8
-    for level in ("0", "1", "2", "3", "4", "5", "6", "7", "8"):
+    assert (cau.VERSION, cau.LEVEL) == ("1.4.0", 9)  # the applications that use the page kit require 8
+    for level in ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9"):
         assert cau.main(["--require", level]) == 0, level
     assert capsys.readouterr().err == ""
-    assert cau.main(["--require", "9"]) == 1
-    assert "this voice-apps gives level 8, level 9 is needed: update voice-apps" in capsys.readouterr().err
+    assert cau.main(["--require", "10"]) == 1
+    assert "this voice-apps gives level 9, level 10 is needed: update voice-apps" in capsys.readouterr().err
 
 
 def document(name: str) -> str:

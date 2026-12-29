@@ -31,8 +31,10 @@ from voiceapps.cucm import soap
 from voiceapps.cucm.admins import ADMIN_MAX_AGE, STALE, Admin, Admins, Stale, changes, load_admins
 from voiceapps.cucm.axl import AxlClient
 from voiceapps.cucm.logins import AxlLogin
+from voiceapps.cucm.risport import RisClient
 from voiceapps.cucm.uds import UdsClient
 from voiceapps.installed import Installed
+from voiceapps.readings import Readings
 from voiceapps.secrets import SecretError, SecretRefused
 from voiceapps.store import Store, StoreError
 from voiceapps.web.sessions import SessionStore
@@ -68,25 +70,28 @@ class Clients:
     axl: AxlClient  # Voice Apps' own account
     uds: UdsClient  # checks end users' passwords
     axl_login: AxlLogin  # checks application users' passwords
+    ris: RisClient  # where the phones are registered: Voice Apps' own account, as `axl`
 
 
 def connect(cfg: Config, password: str) -> Clients:
     c = cfg.cucm
-    tls = soap.tls_context(c.ca_pem, c.renewed_pem)
+    tls, guard = soap.tls_context(c.ca_pem, c.renewed_pem), soap.AuthGuard()
     return Clients(
-        AxlClient(c.publisher, c.api_user, password, version=c.axl_version, verify=tls),
+        AxlClient(c.publisher, c.api_user, password, version=c.axl_version, verify=tls, guard=guard),
         UdsClient(c.publisher, verify=tls),
         AxlLogin(c.publisher, version=c.axl_version, verify=tls),
+        RisClient(c.publisher, c.api_user, password, verify=tls, guard=guard),
     )
 
 
 class State:
     def __init__(self, store: Store, url: str, *, publisher: str = "", installed: Installed | None = None,
-                 connect: Callable[[Config, str], Clients] = connect) -> None:
+                 connect: Callable[[Config, str], Clients] = connect, readings: Readings | None = None) -> None:
         self.store = store
         self.url = url  # the host's own address, https://svc.example.net
         self.publisher = publisher  # the setup wizard's first proposal (the publisher of CUCM's images)
         self.installed = installed or Installed()
+        self.readings = readings or Readings()  # CUCM's phones, for the applications
         self.sessions = SessionStore()
         self.cfg = config_mod.build(store.settings())
         self.clients: Clients | None = None
@@ -115,6 +120,9 @@ class State:
         self._password = self.store.secret(CUCM_PASSWORD)
         if self.cfg.cucm_set and self._password:
             self.clients = self._connect(self.cfg, self._password)
+            self.readings.connect(self.clients.axl, self.clients.ris, self.cfg.cucm.publisher)
+        else:
+            self.readings.connect(None, None, "")
         self.problem, self.paused = None, False
         return old
 
@@ -137,6 +145,7 @@ class State:
     async def _close(self, clients: Clients) -> None:
         async with self._admins_lock:  # a read still running with them ends first
             await clients.axl.aclose()
+            await clients.ris.aclose()
 
     def password(self) -> str:
         """The password of Voice Apps' own CUCM account. Never log or show it."""
@@ -252,8 +261,10 @@ class State:
             self._logged = (key, now)
 
     async def aclose(self) -> None:
+        await self.readings.aclose()
         if self.clients is not None:
             await self.clients.axl.aclose()
+            await self.clients.ris.aclose()
         await asyncio.to_thread(self.store.close)
 
     def health(self) -> dict[str, object]:
@@ -264,6 +275,7 @@ class State:
             "administrators": None if self.admins is None else len(self.admins),
             "administrators read (seconds ago)": None if age is None else round(age),
             "cucm": self.problem or "ok",
+            "phones for the applications": self.readings.health(),
             "applications": [p.key for p in self.installed.products()],
         }
 

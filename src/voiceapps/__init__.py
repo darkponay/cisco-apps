@@ -1,6 +1,6 @@
 """Voice Apps: the foundation of a host of applications for CUCM, with their common login and CUCM settings."""
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 # What an application may rely on, raised when that changes (docs/developers/contract.md, "Levels"):
 # 1  Apache with proxy, proxy_http, headers, setenvif, ssl and alias; the host's sites with their .d folders, named by
@@ -16,4 +16,5 @@ __version__ = "1.3.0"
 # 8  the library's page kit (voiceapps_client.pages: menus, forms, lists, help, one style sheet and one script), and CUCM's
 #    images that it uses: the buttons Copy, Reset, Restart, Apply Config, Clear All, Set to Default..., the pages of a list.
 #    And today's names: voice-xyz, voiceapps_client, X-Voice-Xyz-Https, voice_apps_login, /voice-apps/.
-LEVEL = 8
+# 9  CUCM's phones, read once for all the applications: the right cucm_phones, voiceapps_client.phones.
+LEVEL = 9

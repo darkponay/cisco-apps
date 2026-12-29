@@ -34,6 +34,7 @@ In the answer of `/health`:
 | `administrators` | how many accounts may log in; `null`: the list was not read yet |
 | `administrators read (seconds ago)` | how old the list is. Above 900 (15 minutes), nobody can log in |
 | `cucm` | `ok`, or why CUCM cannot be read |
+| `phones for the applications` | what the applications asked Voice Apps to read of CUCM's phones, how long ago, and the `problems` of the last try. Empty when none ever asked. When none asks any more, the times only grow: that is no fault |
 | `applications` | the applications of the **Navigation** menu |
 
 ## The pages do not open
@@ -171,7 +172,7 @@ the [first setup](setup.md#first-setup) was not finished. The other messages:
 
 | What you see | Why | What to do |
 |---|---|---|
-| "CUCM refuses the account ... or its password (HTTP 401). ..." | A wrong user ID or password, a locked account, or an expired password | Check them in CUCM. Do not try many times: 2 refusals, and Voice Apps waits 30 minutes. `voice-apps check` and `voice-apps admins` do not have this limit: each run sends the password once |
+| "CUCM refuses the account ... or its password (HTTP 401). ..." | A wrong user ID or password, a locked account, or an expired password | Check them in CUCM. Do not try many times: 2 refusals, and Voice Apps waits 30 minutes. `voice-apps check`, `voice-apps admins` and `voice-apps phones` do not have this limit: each run sends the password once |
 | "Too many refused passwords for the account ...: Voice Apps no longer tries it for ... minutes, ..." | 2 refusals in 30 minutes. Nothing was sent this time | Wait, or make another AXL account in CUCM and type that one |
 | "CUCM accepts the account ... and its password, but refuses AXL (HTTP 403): ..." | The account has no AXL role | Give its group the roles of [CUCM setup](setup.md#cucm-setup). The message names the read-only ones; "Standard AXL API Access" does it too |
 | "CUCM accepts the account ..., but refuses its reading of the groups (...): give it “Standard AXL API Access” ..." | The read-only AXL role is not enough on this CUCM | Give the group "Standard AXL API Access" in its place |
@@ -191,6 +192,23 @@ is 3. [To change the password](use.md#the-connection-to-cucm) tells how to avoid
 | "“...” exists in CUCM as both an application user and an end user: it is left out." | Voice Apps cannot know which one logs in | Delete or rename one of the two in CUCM |
 | "The administrators have not been read in CUCM yet." (**System > Administrators**) | The service has just started, or CUCM does not answer | Wait a minute, then [First checks](#first-checks) |
 | In `voice-apps admins`: "WARNING: ..." under an account | It lacks a role to log in with | Give it the role that the line names |
+
+### The phones that the applications ask for
+
+Some applications get CUCM's phones from Voice Apps, which reads them once for all
+([how often](reference.md#network)). To try it now, on the server: `sudo -u voice-apps voice-apps phones`. It shows each
+phone, its language, its address and its users. These messages come from it, from `/health` and from the journal:
+
+| What you see | Why | What to do |
+|---|---|---|
+| "reading the phones' addresses in CUCM: HTTP 403: ..." | The account may not ask where the phones are registered | Give its group "Standard CCM Admin Users" and "Standard SERVICEABILITY Read Only": see [CUCM setup](setup.md#cucm-setup) |
+| "reading the phones' addresses in CUCM: HTTP 404", or a connection that is refused | The service that answers does not run | Start "SOAP - Real-Time Service APIs": **Cisco Unified Serviceability > Tools > Control Center - Network Services**, on the publisher |
+| "Exceeded allowed rate", or "CUCM is throttling requests", for the addresses | More than 15 questions a minute, from all the programs that ask CUCM | Voice Apps makes 2 a minute at most. Look for the other programs. The limit is the Enterprise Parameter "Allowed Device Queries Per Minute" |
+| "CUCM server(s) that did not answer: ...", or "... that said nothing of their phones: ..." | A server of the cluster is stopped, or the publisher cannot reach it | Put this server, or its link with the publisher, back in service. What was known of its phones counts for one hour. After that, the applications refuse them |
+| "NOTE: ... gave no phone: it has none, or it did not answer. ..." (`voice-apps phones`) | CUCM says the same in both cases | Is this server running? Then it only has no phone |
+| "CUCM names none of these phones: none is registered, or a CUCM server did not answer" | As it says | Are phones registered in CUCM? If so, look at the service "Cisco RIS Data Collector" on each server: **Cisco Unified Serviceability > Tools > Control Center - Network Services** |
+| "reading the phones in CUCM: ...", or the lines, the languages, the "users' Controlled Devices", the "application users' Controlled Devices", the "end users" | CUCM refuses this list. The applications go on with the last one | The reason follows: see [The connection](#the-connection) |
+| "the copy of CUCM's lists, ..., cannot be used: ..." | The file `phones.db` is damaged | Nothing to do: it is made again |
 
 ## The settings pages
 

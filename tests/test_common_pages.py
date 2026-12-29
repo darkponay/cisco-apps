@@ -16,6 +16,7 @@ from starlette.testclient import TestClient
 from voiceapps_client import COOKIE, LoginNeeded, Refused, Unavailable, VoiceApps
 from voiceapps_client.pages import PageKit
 from voiceapps_client.reading import tree
+from voiceapps_client.phones import LISTS
 from voiceapps_client.testing import APPS, FakeVoiceApps
 from voiceapps_client.web import CommonPages, common_templates
 
@@ -297,7 +298,9 @@ def test_the_stand_in_answers_as_the_service_does(web):
     """The shape of each answer, for the applications' tests."""
     web.login()
     real = VoiceApps("voice-pdm", transport=httpx.ASGITransport(app=Private(web.state, "voice-pdm").app()))
-    fake = FakeVoiceApps("voice-pdm", password=True)
+    fake = FakeVoiceApps("voice-pdm", password=True, phones=True)
+    fake.add_phone("SEP001122334455", "192.0.2.51", users=("bjones",), lines=("1001",), locale="fr_FR")
+    fake.add_person("bjones", "Bob", "Jones")
     apps = fake.client()
 
     async def ask():
@@ -310,6 +313,22 @@ def test_the_stand_in_answers_as_the_service_does(web):
         settings = [(await c.request("GET", "/settings")).json() for c in (real._http, apps._http)]
         assert set(settings[0]) == set(settings[1]) and set(settings[0]["cucm"]) == set(settings[1]["cucm"])
         assert (await apps.settings()).ready
+        asked = {"lists": dict.fromkeys(LISTS, ""), "max_age": 900, "wait": 5}
+        answers = [await client.data("/phones", asked, 5) for client in (real, apps)]
+        assert set(answers[0]) == set(answers[1]) == {"publisher", "lists"} and answers[0]["publisher"] == PUBLISHER
+        lists = [answer["lists"] for answer in answers]
+        assert set(lists[0]) == set(lists[1]) == set(LISTS)
+        for name in LISTS:
+            assert set(lists[0][name]) == set(lists[1][name]) == {"version", "asked_at", "problem", "value"}
+            values = [answer[name]["value"] for answer in lists]
+            assert type(values[0]) is type(values[1])
+            if isinstance(values[0], list):
+                assert {k: type(v) for k, v in values[0][0].items()} == {k: type(v) for k, v in values[1][0].items()}
+        asked = {"names": None, "version": "", "max_age": 60, "wait": 5}
+        addresses = [await client.data("/addresses", asked, 5) for client in (real, apps)]
+        assert set(addresses[0]) == set(addresses[1]) == {"publisher", "version", "problem", "addresses"}
+        phone = [answer["addresses"]["SEP001122334455"] for answer in addresses]
+        assert {k: type(v) for k, v in phone[0].items()} == {k: type(v) for k, v in phone[1].items()}
         await apps.cucm_certificate_renewed("a certificate")
         fake.refuses_certificate = "no"
         with pytest.raises(Refused, match="no"):

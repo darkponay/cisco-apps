@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from tests.fake_host import ROOT, FakeHost, cai, git, publish, put, tree
+from voiceapps import LEVEL
 
 COMMAND = ROOT / "bin" / "voice-apps-install"
 BASH = shutil.which("bash")
@@ -167,7 +168,7 @@ def test_a_repositorys_link_gives_its_highest_release(hub, capsys):
     assert show(hub, f" {PDM}/ ", capsys) == {
         "ok": True, "app": "voice-pdm", "name": "PDM", "link": PDM, "kind": "release", "ref": "v0.10.0",
         "latest": True, "commit": hub.commits["voice-pdm"]["v0.10.0"], "version": "0.10.0", "installed": "0.9.0",
-        "change": "newer", "level_needed": 7, "level": 8}
+        "change": "newer", "level_needed": 7, "level": LEVEL}
     assert show(hub, f"{PDM}/releases/latest", capsys)["link"] == PDM
     # Only names are fetched, and nothing of the repository is run, nor written on the server.
     assert not hub.installers and not any("fetch" in c and re.search("[0-9a-f]{40}", c) for c in hub.commands)
@@ -240,7 +241,7 @@ def test_a_slow_github_and_a_missing_git_are_said(host, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("change, words", [
-    ({"level": 9}, "needs voice-apps level 9: upgrade Voice Apps first"), ({"level": 5}, "does not use this server's login"),
+    ({"level": LEVEL + 1}, f"needs voice-apps level {LEVEL + 1}: upgrade Voice Apps first"), ({"level": 5}, "does not use this server's login"),
     ({"level": None}, "does not use this server's login"),
 ])
 def test_an_application_for_another_level_is_refused(host, change, words):
