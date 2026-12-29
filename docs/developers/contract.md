@@ -25,7 +25,7 @@ The tables say how each rule is checked:
 1. The repository is public on GitHub, `https://github.com/<owner>/voice-xyz`. The server allows its owner.
 2. `pyproject.toml` holds `name = "voice-xyz"` and `version = "1.2.3"`.
 3. The tag `v1.2.3` is on the commit whose version is 1.2.3.
-4. `deploy/install.sh` holds the line `VOICE_APPS_LEVEL=10`. It asks nothing. It ends with 0 only when all is done, else
+4. `deploy/install.sh` holds the line `VOICE_APPS_LEVEL=11`. It asks nothing. It ends with 0 only when all is done, else
    with a line `error: ` and one sentence.
 5. It leaves the code in `/opt/voice-xyz/src` (a new folder), the Python environment in `/opt/voice-xyz/venv`, the
    service, two Apache files and the product file, each with its exact name.
@@ -98,7 +98,7 @@ Nothing else of the file is read. Python on the server is 3.11 or later.
 | Rule | Checked | When it is not kept |
 |---|---|---|
 | The file is there. Its mode does not matter | before | `This repository is not an application of this server: it has no deploy/install.sh.` |
-| It holds the line `VOICE_APPS_LEVEL=10`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
+| It holds the line `VOICE_APPS_LEVEL=11`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
 | The level is 6 or more | before | `<name> 1.2.3 does not use this server's login: a newer version is needed.` |
 | The level is the server's or less | before | `<name> 1.2.3 needs voice-apps level 11: upgrade Voice Apps first.` |
 
@@ -126,7 +126,7 @@ removed a Python environment without `bin/pip`, and moved a `.git` out of `/opt/
 
 | Command | What it does |
 |---|---|
-| `voice-apps-update --require 10` | Ends with 0 when Voice Apps gives this level. Else with 1 and a reason. For `--require 11`: `error: this voice-apps gives level 10, level 11 is needed: update voice-apps` |
+| `voice-apps-update --require 11` | Ends with 0 when Voice Apps gives this level. Else with 1 and a reason. For `--require 12`: `error: this voice-apps gives level 11, level 12 is needed: update voice-apps` |
 | `voice-apps-update --site` | Prints `<site>`, the name of Apache's two sites. Never work it out yourself |
 | `voice-apps-update --host` | Prints the server's name: `svc.example.net` |
 | `voice-apps-update` | Makes the private socket's folder, fetches CUCM's missing images. Run it after writing the product file |
@@ -286,11 +286,12 @@ shared_login = true
 | `cucm_password` | true or false | false | | It may read CUCM's account and password |
 | `cucm_certificate` | true or false | false | | It may give CUCM's new certificate |
 | `cucm_phones` | true or false | false | | It gets [CUCM's phones](#cucms-phones) |
+| `connected_systems` | true or false | false | | It gets [the connected systems](#connected-systems), with their passwords and tokens |
 
 ### The rights
 
-`cucm_password`, `cucm_certificate` and `cucm_phones` are what your own product file says. Voice Apps keeps no list of
-the applications that may have them. Take only what you need:
+`cucm_password`, `cucm_certificate`, `cucm_phones` and `connected_systems` are what your own product file says. Voice
+Apps keeps no list of the applications that may have them. Take only what you need:
 
 - `cucm_password`: your application works with CUCM itself, by AXL for example. All the applications share this account.
   When CUCM refuses the password, do not send it again and again: CUCM would lock the account for every application.
@@ -300,6 +301,8 @@ the applications that may have them. Take only what you need:
 - `cucm_certificate`: your application renews CUCM's certificate. Only CLM does.
 - `cucm_phones`: your application needs CUCM's phones, their lines, their addresses, or the end users. It then needs no
   password of CUCM for that. This data names people: keep it as you keep a password.
+- `connected_systems`: your application asks Home Assistant or other devices. It gets all of them, not only those that
+  it uses. The page of each system names your application beside "Given To".
 
 There is no limit of the administrators: each one may use every application.
 
@@ -333,7 +336,7 @@ name is longer than 100 characters   (or notice: 2000)
 name holds a control character (a line break, a tab...)
 url must be a path of this host, starting with one "/" (e.g. "/pdm/about"): '...'
 order must be a whole number from 0 to 9999
-shared_login must be true or false   (or cucm_password, cucm_certificate, cucm_phones)
+shared_login must be true or false   (or cucm_password, cucm_certificate, cucm_phones, connected_systems)
 ```
 
 Another key is only ignored: `unknown key 'logo' is ignored`. Files that begin with `.` or do not end with `.toml` are
@@ -557,7 +560,7 @@ Your service asks Voice Apps on `/run/voice-apps.d/voice-xyz/apps.sock`, in JSON
 |---|---|
 | `POST /session` with `cookie`, `refresh` | 200: `user`, `kind`, `name`, `csrf`, `idle_left`, `max_left`, `previous_login`, `timezone`, `apps`, `settings`. 401: `login`, where to send the browser. 503: `text`, what the page says |
 | `POST /logout` with `cookie`, `csrf` | 200: `login`. 403: `error`, a page of an earlier session |
-| `GET /settings` | 200: `version`, `timezone`, `cucm` with `publisher`, `axl_version`, `ca_pem`, `renewed_pem`. With the right `cucm_password`, also `api_user` and `password` |
+| `GET /settings` | 200: `version`, `timezone`, `cucm` with `publisher`, `axl_version`, `ca_pem`, `renewed_pem`. With the right `cucm_password`, also `api_user` and `password`. With the right `connected_systems`, also `systems`, a list: see [Connected systems](#connected-systems) |
 | `POST /cucm-certificate` with `pem` | 200: `version`. 403: `this application may not give CUCM's certificate`. 400: `no readable PEM certificate`, `not a usable certificate: ...`, or `this certificate is not for cucm-pub.example.net` |
 | `POST /phones` with `lists`, `max_age`, `wait` | 200: `publisher`, the CUCM that the answer is about, and `lists`, with `version`, `asked_at`, `problem` and, when the version is not the one you gave, `value`. 403: `this application may not have CUCM's phones`. See [CUCM's phones](#cucms-phones) |
 | `POST /addresses` with `names`, `version`, `max_age`, `wait` | 200: `publisher`, `version`, `problem` and, when the version is not the one you gave, `addresses`. 403: the same |
@@ -655,6 +658,47 @@ if not verdict.allowed:
 - **A server's restart** makes the addresses of `load()` worth nothing: they are asked for again.
 - It gives neither the Extension Mobility logins, nor the phones' services, nor the mobile and home numbers.
 
+### Connected systems
+
+With `connected_systems = true` in your product file, you get the systems of **System > Connected Systems**: the Home
+Assistant servers, and the devices asked over HTTP. They come with the settings, and `watch()` tells you a change as it
+does for CUCM's. The library asks them for you:
+
+```python
+from voiceapps_client.systems import HOME_ASSISTANT, SystemClient, SystemProblem
+
+client = SystemClient("voice-xyz")                # one for the whole service: it keeps nothing open
+
+system = settings.system(id)
+if system is None:
+    ...                                           # an administrator deleted it: your page says so
+try:
+    answer = await client.ask(system, "POST", "/api/services/light/toggle",
+                              data={"entity_id": "light.kitchen"}, limit=5)
+except SystemProblem as problem:
+    ...                                           # str(problem) is a sentence, for a page or the journal
+```
+
+- **Keep the `id`**, a text, in your own objects. It never changes, and never names another system. The name may change:
+  read it in `settings.systems` each time that you show it.
+- **A system that is gone.** Voice Apps does not know which of your objects use a system, and does not ask you before a
+  deletion. Your pages must say it, as CUCM does for a value that it no longer finds.
+- **Offer the kinds that you know.** `kind` is `"home-assistant"` or `"http"`. A later version may give another one:
+  leave it aside, without an error.
+- **The token stays with you.** Never put it in a page, a log, an address, or something that a phone receives. Your
+  database holds it when you keep `settings.dump()`: its folder is your service's alone.
+- **What must not be done twice**, such as opening a gate: with `problem.sent` True and `problem.status` 0, the request
+  left and no answer came. It may have been obeyed. Do not send it again by yourself.
+- **No redirection.** `ask()` follows none, and refuses a path that leaves the address of the system. If you ask in
+  another way, keep these two rules: else the token goes elsewhere.
+- **One connection for each request.** Many small devices serve one at a time, and close it when they like. Ask for what
+  you need, not again and again.
+- **A change of a system calls your `changed(settings)`** too. Open the connections to CUCM again only when CUCM's part
+  of the settings is another one.
+- **Before CUCM is set up**, the systems are given too: `ready` speaks of CUCM only.
+- **How a system is**, whether it answers, is yours to know and to show. Voice Apps asks it only for **Test
+  Connection**.
+
 ## The library
 
 `voiceapps_client` is in Voice Apps' repository, in `client/`. It is on no package index. Your installer puts it in your
@@ -729,9 +773,11 @@ install your application again for that.
 | `ca_pem`, `renewed_pem` | The certificates trusted for CUCM. Empty: the server's authorities |
 | `api_user`, `password` | CUCM's account. Empty without the right `cucm_password` |
 | `timezone` | The pages' time zone |
+| `systems` | [The connected systems](#connected-systems), by name. Empty without the right `connected_systems` |
+| `system(id)` | The connected system with this id, or `None` |
 | `ready` | True when CUCM is set up |
 | `tls_context()` | An `ssl.SSLContext` that trusts CUCM as Voice Apps does. Use it for every connection to CUCM |
-| `dump()`, `load(text)` | To keep them in your database. The text may hold the password |
+| `dump()`, `load(text)` | To keep them in your database. The text may hold the password and the tokens |
 
 ### voiceapps_client.web
 
@@ -888,13 +934,51 @@ refused, or accepted for a phone registered through one with `trust_expressways=
 `Verdict`: `allowed` is True for `OK` and `MRA_TRUSTED`. The refusals: `UNKNOWN_DEVICE`, `NOT_REGISTERED`,
 `IP_MISMATCH`, `SHARED_IP`, `MRA_REJECTED`, and `NO_DATA` (nothing is known, or it is too old).
 
+### voiceapps_client.systems
+
+What it is for: [Connected systems](#connected-systems). It needs `httpx` only.
+
+`System`: what an administrator set.
+
+| Name | What it is |
+|---|---|
+| `id`, `name` | What you keep; what you show |
+| `kind` | `HOME_ASSISTANT` (`"home-assistant"`) or `HTTP` (`"http"`). `KINDS` has the words of the pages |
+| `address` | `http(s)://host[:port]`, without a `/` at its end |
+| `auth` | `"none"`, `"password"`, `"token"` or `"header"`. Home Assistant: `"token"`. `AUTHS` has the words of the pages |
+| `user` | The user for `"password"`, the header's name for `"header"` |
+| `check_certificate` | False: an administrator accepts any certificate |
+| `secret` | The password, the token, or the header's value. It is not in `repr()` |
+
+`SystemClient(agent="voice-apps", *, transport=None)`: `agent` is your application's name, which the systems may write
+in their journals. `transport` is for tests, an `httpx.MockTransport`. With it, `sent` is True for every problem but
+`httpx.ConnectError` and `httpx.ConnectTimeout`.
+
+| Name | What it does |
+|---|---|
+| `await ask(system, method, path, *, data=None, content=b"", content_type="", limit=10, longest=1048576)` | One request, with the system's authentication. `path` begins with one `/`, and may hold a query. `data` is sent as JSON; `content` as it is. The whole request has `limit` seconds, its answer `longest` bytes. Gives an `Answer`, for a 2xx only. Else raises `SystemProblem` |
+
+`Answer`: `status`, `content_type` (without its parameters), `content` (bytes), `text`, and `json()`, which raises
+`ValueError`.
+
+`SystemProblem`: its text is a whole sentence, and never holds the secret.
+
+| Name | What it is |
+|---|---|
+| `status` | What the system answered. 0: no whole answer came |
+| `sent` | True when the request left |
+| `elsewhere` | For a redirection: the address that it leads to, without its path |
+
+`tls_context(checked=True)`: an `ssl.SSLContext` as `ask()` uses it, for a connection of another kind, such as a
+WebSocket. Give it `system.check_certificate`.
+
 ### voiceapps_client.testing
 
 `FakeVoiceApps` answers your tests as Voice Apps does, without a server.
 
 | Name | What it does |
 |---|---|
-| `FakeVoiceApps(key, *, password=False, phones=False, timezone="")` | `password=True`: your application has the right `cucm_password`. `phones=True`: the right `cucm_phones` |
+| `FakeVoiceApps(key, *, password=False, phones=False, systems=False, timezone="")` | `password=True`: your application has the right `cucm_password`. `phones=True`: the right `cucm_phones`. `systems=True`: the right `connected_systems` |
 | `client()` | A `VoiceApps` to give to your pages |
 | `log_in(userid="bjones", name="Bob Jones", kind="end", **more)` | Somebody logs in. It gives the cookie's value. `more`: `idle_left`, `max_left`, `previous_login` |
 | `set_cucm(**values)` | Somebody saves CUCM's settings |
@@ -902,6 +986,9 @@ refused, or accepted for a phone registered through one with `trust_expressways=
 | `add_person(userid, first_name="", last_name="")` | An active end user in CUCM |
 | `register(name, ip="")` | It registers with another address. Empty: it is not registered any more |
 | `lists`, `addresses` | What CUCM holds, to change it |
+| `add_system(name, address, kind="home-assistant", *, id="", **more)` | Somebody adds a connected system. It gives its id. `more`: `auth`, `user`, `secret`, `check_certificate`. A Home Assistant server has the token `a-token` |
+| `change_system(id, **values)`, `delete_system(id)` | Somebody changes it, or deletes it |
+| `systems` | The connected systems, by id |
 | `list_problems` | List, or `"addresses"`, and why CUCM does not give it: the last one stays |
 | `questions` | What was asked about the phones: the path and the body |
 | `down` | `True`: Voice Apps does not run |
@@ -918,17 +1005,18 @@ It differs from the real one in three things:
 
 - its menu is the fixed list of the present applications: yours is not in it;
 - it does not check the rights: it takes a certificate from any application, and gives the password when
-  `password=True` and the phones when `phones=True`, whatever your product file says;
+  `password=True`, the phones when `phones=True` and the systems when `systems=True`, whatever your product file says;
 - it reads CUCM again at each request, whatever `max_age` says.
 
 ## Levels
 
-The level says what an application may rely on. Voice Apps gives level 10, and your application asks for it. The level
+The level says what an application may rely on. Voice Apps gives level 11, and your application asks for it. The level
 is raised when Voice Apps gives something more, and nothing of a level goes away. `voice-apps-update --version` prints
 it.
-An application that does not use [CUCM's phones](#cucms-phones) may ask for level 8.
+An application that does not use [the connected systems](#connected-systems) may ask for level 10, and for level 8 when
+it does not use [CUCM's phones](#cucms-phones) either.
 
-Level 10 gives:
+Level 11 gives:
 
 - **Debian packages**, so that an application's installer installs none: `python3` (3.11 or later), `python3-venv`,
   `apache2`, `ssl-cert`, `git` (the repositories), `ca-certificates` (HTTPS to GitHub, PyPI and CUCM), `curl` and
@@ -945,7 +1033,9 @@ Level 10 gives:
   online help drawn as CUCM's;
 - **CUCM's images** that the pages use: [43 of them](#cucms-images);
 - **CUCM's phones**, `voiceapps_client.phones`, with their lines, their users and their addresses, and the end users:
-  read once for all the applications.
+  read once for all the applications;
+- **the connected systems**, `voiceapps_client.systems`: Home Assistant and the devices asked over HTTP, set once for
+  all the applications.
 
 ## What Voice Apps does not do for you
 

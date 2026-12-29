@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from voiceapps_client import COOKIE, LoginNeeded, Refused, Settings, Unavailable, VoiceApps
+from voiceapps_client.systems import System
 
 from tests.fakes import (
     API_PASSWORD,
@@ -278,6 +279,86 @@ def test_settings_without_cucm_never_replace_good_ones(web, monkeypatch, caplog)
     run(scenario())
     assert seen == ["cucm-b.example.test"]
     assert caplog.text.count("CUCM is no longer set up in voice-apps") == 1
+
+
+HOME = System("id-1", "Home", "home-assistant", "http://192.0.2.50:8123", "token", secret="a-token")
+WITH_SYSTEMS = 'name = "XYZ Administration"\nurl = "/xyz/"\nconnected_systems = true\n'
+
+
+def test_only_an_application_with_the_right_gets_the_connected_systems(web):
+    web.store.save_system(HOME, "bjones", new_secret=True)
+    write_products(web.installed.folder, {"voice-xyz": WITH_SYSTEMS})
+    web.clock[0] += 60
+    settings = run(apps(web, "voice-xyz").settings())
+    assert settings.systems == (HOME,) and settings.system("id-1").secret == "a-token"
+    assert settings.password == ""  # a right of its own
+    for key in ("voice-pdm", "voice-clm"):
+        assert run(apps(web, key).settings()).systems == ()
+
+        async def answer(key=key):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=Private(web.state, key).app()),
+                                         base_url="http://voice-apps") as http:
+                return (await http.get("/settings")).text
+
+        assert "a-token" not in run(answer()) and "systems" not in run(answer())
+
+
+def test_a_change_of_the_systems_reaches_the_applications_that_have_them_and_only_them(web, monkeypatch):
+    monkeypatch.setattr("voiceapps_client.WATCH_SECONDS", 0.01)
+    write_products(web.installed.folder, {"voice-xyz": WITH_SYSTEMS})
+    web.clock[0] += 60
+    xyz, pdm, seen, other = apps(web, "voice-xyz"), apps(web, "voice-pdm"), [], []
+
+    async def scenario():
+        async def told(settings):
+            seen.append([s.name for s in settings.systems])
+
+        async def told_too(settings):
+            other.append(settings.version)
+
+        jobs = [asyncio.create_task(xyz.watch(told)), asyncio.create_task(pdm.watch(told_too))]
+        for change in (None, lambda: web.store.save_system(HOME, new_secret=True), lambda: web.store.delete_systems(["id-1"])):
+            if change:
+                change()
+            for _ in range(200):
+                await asyncio.sleep(0.01)
+                if len(seen) == {None: 1}.get(change, len(seen)) and seen and (change is None or seen[-1] != before):
+                    break
+            before = seen[-1]
+        await asyncio.sleep(0.1)
+        for job in jobs:
+            job.cancel()
+
+    run(scenario())
+    assert seen == [[], ["Home"], []] and other == [web.store.settings_version()]
+
+
+def test_a_page_that_is_opened_brings_a_change_of_the_systems_at_once(web):
+    """The answer about the session has the number of the settings: watch() does not wait for its 30 seconds."""
+    web.login()
+    write_products(web.installed.folder, {"voice-xyz": WITH_SYSTEMS + "shared_login = true\n"})
+    web.clock[0] += 60
+    xyz, pdm = apps(web, "voice-xyz"), apps(web, "voice-pdm")
+
+    async def scenario():
+        for one in (xyz, pdm):
+            await one.settings()
+            one._changed.clear()
+        web.store.save_system(HOME, new_secret=True)
+        for one in (xyz, pdm):
+            await one.session(web.cookie)
+        assert xyz._changed.is_set() and not pdm._changed.is_set()
+
+    run(scenario())
+
+
+def test_the_systems_are_given_before_cucm_is_set_up(fresh):
+    """Else an application would believe that they were all deleted."""
+    fresh.store.save_system(HOME, new_secret=True)
+    write_products(fresh.installed.folder, {"voice-xyz": WITH_SYSTEMS})
+    fresh.clock[0] += 60
+    settings = run(apps(fresh, "voice-xyz").settings())
+    assert not settings.ready and settings.systems == (HOME,)
 
 
 def test_requests_that_make_no_sense_are_refused(web):

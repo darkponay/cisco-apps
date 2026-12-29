@@ -1,0 +1,69 @@
+{% import "voiceapps/fields.html" as kit with context %}
+<h2>Connected Systems</h2>
+<p>A connected system is a server or a device that the applications ask over HTTP: a Home Assistant server, a relay, a gate.
+Its address and its password or token are set once, on System > Connected Systems. The pages of the applications then name
+it.</p>
+<p>A change is in service within 30 seconds, in every application that uses the connected systems.</p>
+
+<h3>Connected System Information</h3>
+{{ kit.descriptions(system_fields.information) }}
+<dl>
+  <dt>Given To</dt>
+  <dd>The applications of this server that get every connected system, with its password or its token. The others never see
+    them.</dd>
+</dl>
+
+<h3>Connection</h3>
+{{ kit.descriptions(system_fields.connection) }}
+<p>The password or the token goes only to the address that it was typed for. When you change the address or the authentication,
+or take the check mark of the certificate away, type it again.</p>
+
+<h3>Buttons</h3>
+<dl>
+  <dt>Save</dt>
+  <dd>Keeps what is typed. The system does not have to answer.</dd>
+  <dt>Test Connection</dt>
+  <dd>Asks the system now, with what is typed on the page. Nothing is saved, and the system does nothing. A password or a
+    token that was typed must then be typed again before Save, because a page never holds it.</dd>
+  <dt>Delete, Delete Selected</dt>
+  <dd>Ask first. The password or the token is deleted too. Voice Apps does not know what uses the system in the applications:
+    look there first. The same system added again is a new one for them.</dd>
+</dl>
+
+<h3>What Test Connection may say</h3>
+<dl>
+  <dt>"... does not answer: ..."</dt>
+  <dd>No connection. Check that the system is on, then its address and its port. The firewalls must let this server reach
+    it.</dd>
+  <dt>"... did not answer in 10 seconds."</dt>
+  <dd>The connection was made, and no answer came. Check the port.</dd>
+  <dt>"... closed the connection without a whole answer."</dt>
+  <dd>Often, the port wants https:// and the address says http://. Or the system is restarting: try again.</dd>
+  <dt>"... answered 400 Bad Request."</dt>
+  <dd>Often too, the port wants https://. For Home Assistant, it may be a proxy that it does not trust.</dd>
+  <dt>"... refuses the token", "... refuses the user or the password", "... refuses the header"</dt>
+  <dd>Type it again, then click Test Connection. In Home Assistant, a token works for 10 years, unless it is deleted there, or
+    its user is deleted or disabled.</dd>
+  <dt>"... asks for HTTP Digest, which is not possible here"</dt>
+  <dd>Another password changes nothing. Choose HTTP Basic or a token on the device, if it has one.</dd>
+  <dt>"... asks for an authentication"</dt>
+  <dd>Choose one in Authentication.</dd>
+  <dt>"... answered 403 Forbidden."</dt>
+  <dd>The device does not allow it: it got no password, token or header, or a wrong one, or this user may not do it. Home
+    Assistant also says it when it has banned this server after wrong tokens.</dd>
+  <dt>"... its certificate is not accepted (...)"</dt>
+  <dd>The certificate is out of date, has another name than the address, or comes from an authority that this server does not
+    know. Correct it on the system, or take the check mark away.</dd>
+  <dt>"... answered with a redirection to ..., which is not followed."</dt>
+  <dd>The system sends to another address, often from http to https. Write that address here, if it is the right one.</dd>
+  <dt>"... answers, but not as Home Assistant does", "... answered 404 Not Found."</dt>
+  <dd>Something else is at this address. Home Assistant's own port is 8123, unless it was changed.</dd>
+  <dt>"The address alone does not tell whether the password or the token is right."</dt>
+  <dd>The device answers. Whether it takes the password is seen in the application that uses it.</dd>
+</dl>
+
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="{{ help_url }}/applications">Installed Applications</a></li>
+  <li><a href="{{ help_url }}/overview">Voice Apps Administration Overview</a></li>
+</ul>

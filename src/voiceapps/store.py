@@ -1,11 +1,13 @@
 """SQLite storage: everything Voice Apps knows. The settings and CUCM's password, set on the pages; the setup wizard's
-code; the logins (the failures that count toward CUCM's lockout, and each administrator's last one).
+code; the connected systems with their passwords and tokens, set on their pages; the logins (the failures that count toward
+CUCM's lockout, and each administrator's last one).
 
 Passwords are kept as they are: the database is Voice Apps' alone (0600), and they are never shown, logged or printed.
 Who may log in is not kept here: it is read from CUCM (cucm/admins.py). Sessions live in memory (web/sessions.py).
 
 A change of a setting the applications get (config.SHARED_SETTINGS, CUCM's password) gives a new settings_version: the
-applications see the number change, and ask for the settings again.
+applications see the number change, and ask for the settings again. The connected systems have a number of their own: only
+the applications that get them see it change.
 """
 
 from __future__ import annotations
@@ -18,11 +20,14 @@ import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from voiceapps_client.systems import System
 
 from voiceapps.config import SHARED_SETTINGS
 
@@ -67,6 +72,25 @@ MIGRATIONS = [
         address TEXT NOT NULL      -- the client's address
     );
     """,
+    """
+    INSERT INTO meta (key, value) VALUES ('systems_version', 0);
+
+    -- The connected systems (System > Connected Systems), for the applications with the right connected_systems.
+    CREATE TABLE connected_system (
+        id                TEXT PRIMARY KEY,  -- a UUID: never another system's, not even after a new installation
+        name              TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        kind              TEXT NOT NULL,     -- voiceapps_client.systems.KINDS
+        address           TEXT NOT NULL,     -- http(s)://host[:port]
+        auth              TEXT NOT NULL,     -- voiceapps_client.systems.AUTHS
+        user              TEXT NOT NULL,     -- the user, or the name of the header
+        check_certificate INTEGER NOT NULL,
+        secret            TEXT NOT NULL,     -- the password, the token...; '' for auth 'none'. As in the table secret
+        secret_at         TEXT,              -- NULL: no secret
+        secret_by         TEXT,
+        changed_at        TEXT NOT NULL,
+        changed_by        TEXT
+    );
+    """,
 ]
 
 # The setup code's symbols: lower-case letters and digits, without the look-alikes 0/o and
@@ -77,6 +101,15 @@ SETUP_CODE_SECONDS = 3600  # a setup code (voice-apps setup-code) works this lon
 
 class StoreError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class SavedSystem:
+    """A connected system as the pages show it: without its secret."""
+
+    system: System
+    changed: tuple[str, str | None]  # when and by whom
+    secret_info: tuple[str, str | None] | None  # when and by whom its password or its token was set; None: it has none
 
 
 class Store:
@@ -148,14 +181,15 @@ class Store:
                 raise
 
     @contextmanager
-    def _write(self, shared: bool = False) -> Iterator[sqlite3.Connection]:
-        """A write transaction; `shared`: it changes what the applications get (a new settings_version)."""
+    def _write(self, shared: str = "") -> Iterator[sqlite3.Connection]:
+        """A write transaction; `shared`: it changes what the applications get, "settings" or "systems" (a new
+        settings_version or systems_version)."""
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 yield self._db
                 if shared:
-                    self._db.execute("UPDATE meta SET value = value + 1 WHERE key = 'settings_version'")
+                    self._db.execute("UPDATE meta SET value = value + 1 WHERE key = ?", (f"{shared}_version",))
                 self._db.execute("COMMIT")
             except BaseException:
                 if self._db.in_transaction:
@@ -166,9 +200,11 @@ class Store:
         with self._lock:
             return self._db.execute(sql, args).fetchall()
 
-    def settings_version(self) -> int:
-        """The number of the settings the applications get: another one means they changed."""
-        return self._read("SELECT value FROM meta WHERE key = 'settings_version'")[0][0]
+    def settings_version(self, *, systems: bool = False) -> int:
+        """The number of the settings the applications get: another one means they changed. `systems`: for an application
+        that also gets the connected systems. Each part only grows, so their sum is another one after any change."""
+        keys = ("settings_version", "systems_version" if systems else "")
+        return self._read("SELECT sum(value) FROM meta WHERE key IN (?, ?)", keys)[0][0]
 
     # ----- the setup code -----------------------------------------------
 
@@ -228,7 +264,7 @@ class Store:
         """Set settings (None: unset, back to the default) and secrets, all in one transaction. The caller has
         validated them (config.build)."""
         now = _now()
-        with self._write(shared=bool(secrets) or not SHARED_SETTINGS.isdisjoint(values)) as db:
+        with self._write("settings" if secrets or not SHARED_SETTINGS.isdisjoint(values) else "") as db:
             for key, value in values.items():
                 if value is None:
                     db.execute("DELETE FROM setting WHERE key = ?", (key,))
@@ -256,6 +292,44 @@ class Store:
         """When and by whom a secret was set, without its value."""
         rows = self._read("SELECT set_at, set_by FROM secret WHERE name = ?", (name,))
         return (rows[0]["set_at"], rows[0]["set_by"]) if rows else None
+
+    # ----- the connected systems (web/systems.py) -----------------------
+
+    def systems(self) -> list[SavedSystem]:
+        """The connected systems, by name, without their secrets."""
+        rows = self._read("SELECT id, name, kind, address, auth, user, check_certificate, secret_at, secret_by, changed_at, "
+                          "changed_by FROM connected_system")
+        return sorted((SavedSystem(_system(r), (r["changed_at"], r["changed_by"]),
+                                   (r["secret_at"], r["secret_by"]) if r["secret_at"] else None) for r in rows),
+                      key=lambda saved: saved.system.name.casefold())
+
+    def systems_given(self) -> list[System]:
+        """The connected systems, by name, WITH their secrets: for the applications that may have them, and for a test of
+        the connection. Never log or show them."""
+        rows = self._read("SELECT id, name, kind, address, auth, user, check_certificate, secret FROM connected_system")
+        return sorted((_system(r, r["secret"]) for r in rows), key=lambda system: system.name.casefold())
+
+    def save_system(self, system: System, by: str | None = None, *, new_secret: bool = False) -> None:
+        """Add a connected system, or change it (the same id). `new_secret`: system.secret is written too; else the one that
+        is kept stays. The caller has validated it, and that the kept secret still goes where it was typed for."""
+        now = _now()
+        with self._write("systems") as db:
+            db.execute(
+                "INSERT INTO connected_system (id, name, kind, address, auth, user, check_certificate, secret, changed_at, "
+                "changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, "
+                "address = excluded.address, auth = excluded.auth, user = excluded.user, "
+                "check_certificate = excluded.check_certificate, changed_at = excluded.changed_at, "
+                "changed_by = excluded.changed_by",
+                (system.id, system.name, system.kind, system.address, system.auth, system.user, system.check_certificate,
+                 now, by))
+            if new_secret:
+                db.execute("UPDATE connected_system SET secret = ?, secret_at = ?, secret_by = ? WHERE id = ?",
+                           (system.secret, *((now, by) if system.secret else (None, None)), system.id))
+
+    def delete_systems(self, ids: Iterable[str]) -> int:
+        """Returns how many there were."""
+        with self._write("systems") as db:
+            return sum(db.execute("DELETE FROM connected_system WHERE id = ?", (id,)).rowcount for id in ids)
 
     # ----- the logins (web/sessions.py) -----
 
@@ -294,6 +368,11 @@ class Store:
                 (key, at, address),
             )
             return None if row is None else (row[0], row[1])
+
+
+def _system(row: sqlite3.Row, secret: str = "") -> System:
+    return System(row["id"], row["name"], row["kind"], row["address"], row["auth"], row["user"],
+                  bool(row["check_certificate"]), secret)
 
 
 def _statements(script: str) -> list[str]:

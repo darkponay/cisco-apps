@@ -2,8 +2,11 @@ import os
 import sqlite3
 import stat
 import threading
+from dataclasses import replace
 
 import pytest
+
+from voiceapps_client.systems import System
 
 from voiceapps.store import MIGRATIONS, Store, StoreError
 
@@ -15,12 +18,13 @@ def store(tmp_path):
     s.close()
 
 
-def test_a_new_database_has_the_tables_of_migration_1(store):
-    """Until the first install there is exactly one migration (edited in place)."""
+def test_a_new_database_has_the_tables_of_every_migration(store):
     db = store._db
-    assert db.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS) == 1
+    assert db.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS) == 2
     tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
     assert {name: [r[1] for r in db.execute(f"PRAGMA table_info({name})")] for name in tables} == {
+        "connected_system": ["id", "name", "kind", "address", "auth", "user", "check_certificate", "secret", "secret_at",
+                             "secret_by", "changed_at", "changed_by"],
         "last_login": ["userid", "at", "address"],
         "login_failure": ["userid", "count", "last_at"],
         "meta": ["key", "value"],
@@ -28,7 +32,58 @@ def test_a_new_database_has_the_tables_of_migration_1(store):
         "setting": ["key", "value", "set_at", "set_by"],
         "setup_code": ["id", "digest", "expires_at"],
     }
-    assert store.settings_version() == 1
+    assert store.settings_version() == store.settings_version(systems=True) == 1
+
+
+def test_a_database_of_1_4_gets_the_connected_systems_and_loses_nothing(tmp_path, monkeypatch):
+    path = tmp_path / "voice-apps.db"
+    monkeypatch.setattr("voiceapps.store.MIGRATIONS", MIGRATIONS[:1])
+    old = Store(path)
+    old.set_settings({"web.timezone": "Europe/Paris"}, secrets={"cucm_password": "pw"})
+    old.close()
+    monkeypatch.undo()
+    store = Store(path)
+    assert store.settings() == {"web.timezone": "Europe/Paris"} and store.secret("cucm_password") == "pw"
+    assert store.systems() == store.systems_given() == [] and store.settings_version(systems=True) == 2
+    store.close()
+
+
+HOME = System("id-1", "Home", "home-assistant", "http://192.0.2.50:8123", "token", secret="a-token")
+
+
+def test_the_connected_systems_and_their_secrets_apart(store):
+    store.save_system(HOME, "bjones", new_secret=True)
+    store.save_system(System("id-2", "garage gate", "http", "https://192.0.2.40", check_certificate=False), "asmith")
+    gate, home = store.systems()  # by name, whatever the case
+    assert (gate.system.name, gate.secret_info, gate.changed[1]) == ("garage gate", None, "asmith")
+    assert home.system == replace(HOME, secret="") and home.secret_info[1] == "bjones"
+    assert [s.secret for s in store.systems_given()] == ["", "a-token"] and store.systems_given()[1] == HOME
+    assert gate.system.check_certificate is False and home.system.check_certificate is True
+    # Saved again: the secret that is kept stays, and says who set it.
+    store.save_system(replace(HOME, name="House", secret=""), "asmith")
+    house = store.systems()[1]
+    assert (house.system.name, house.secret_info, house.changed[1]) == ("House", home.secret_info, "asmith")
+    assert store.systems_given()[1].secret == "a-token"
+    store.save_system(replace(HOME, auth="none", secret=""), "asmith", new_secret=True)
+    assert store.systems()[1].secret_info is None and store.systems_given()[1].secret == ""
+
+
+def test_two_connected_systems_never_have_the_same_name(store):
+    store.save_system(HOME, new_secret=True)
+    with pytest.raises(sqlite3.IntegrityError):
+        store.save_system(replace(HOME, id="id-2", name="HOME"))
+    assert store.systems_given() == [HOME] and store.settings_version(systems=True) == 2
+
+
+def test_only_the_applications_with_the_systems_see_them_change(store):
+    seen = [store.settings_version(systems=True)]
+    for change in (lambda: store.save_system(HOME, new_secret=True), lambda: store.save_system(replace(HOME, name="House")),
+                   lambda: store.delete_systems(["id-1", "gone"])):
+        change()
+        seen.append(store.settings_version(systems=True))
+    assert seen == [1, 2, 3, 4] and store.settings_version() == 1 and store.systems() == []
+    store.set_settings({"web.timezone": "UTC"})
+    assert (store.settings_version(), store.settings_version(systems=True)) == (2, 5)
 
 
 def test_only_what_the_applications_get_makes_a_new_version(store):

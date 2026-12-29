@@ -14,13 +14,15 @@ import hmac
 import json
 import secrets
 import time
-from dataclasses import dataclass, field
+import uuid
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 from urllib.parse import urlencode
 
 import httpx
 
 from voiceapps_client import VoiceApps
+from voiceapps_client.systems import HOME_ASSISTANT, System
 
 PUBLISHER = "cucm-pub.example.test"
 APPS = (
@@ -48,8 +50,9 @@ class FakeLogin:
 
 
 class FakeVoiceApps:
-    def __init__(self, key: str, *, password: bool = False, phones: bool = False, timezone: str = "") -> None:
-        """`password`, `phones`: the application has the right cucm_password, cucm_phones."""
+    def __init__(self, key: str, *, password: bool = False, phones: bool = False, systems: bool = False,
+                 timezone: str = "") -> None:
+        """`password`, `phones`, `systems`: the application has the right cucm_password, cucm_phones, connected_systems."""
         self.key = key
         self.logins: dict[str, FakeLogin] = {}
         self.down = False  # the service does not run
@@ -62,6 +65,8 @@ class FakeVoiceApps:
             self.cucm |= {"api_user": "voice-apps-api", "password": "Axl-Pa55word!"}
         self.certificates: list[str] = []  # given by the application
         self.refuses_certificate = ""  # why, when it does
+        self.gives_systems = systems
+        self.systems: dict[str, System] = {}  # the connected systems, by id
         self.gives_phones = phones
         self.lists: dict[str, Any] = {"phones": [], "lines": [], "users": {}, "app_users": {}, "people": [],
                                       "locales": {"default": "en_US", "phones": {}}}
@@ -85,6 +90,27 @@ class FakeVoiceApps:
         """Somebody saves CUCM's settings on Voice Apps Administration."""
         self.cucm |= values
         self.version += 1
+
+    def add_system(self, name: str, address: str, kind: str = HOME_ASSISTANT, *, id: str = "", **more: Any) -> str:
+        """Somebody adds a connected system, with the token "a-token" for Home Assistant. `more`: auth, user, secret,
+        check_certificate. Returns its id."""
+        given = {"auth": "token", "secret": "a-token"} if kind == HOME_ASSISTANT else {}
+        system = System(id or str(uuid.uuid4()), name, kind, address, **{**given, **more})
+        self.systems[system.id] = system
+        self._systems_changed()
+        return system.id
+
+    def change_system(self, id: str, **values: Any) -> None:
+        self.systems[id] = replace(self.systems[id], **values)
+        self._systems_changed()
+
+    def delete_system(self, id: str) -> None:
+        del self.systems[id]
+        self._systems_changed()
+
+    def _systems_changed(self) -> None:
+        if self.gives_systems:  # the others are not told
+            self.version += 1
 
     def add_phone(self, name: str, ip: str = "", *, users: tuple[str, ...] = (), app_users: tuple[str, ...] = (),
                   lines: tuple[str, ...] = (), locale: str = "", **more: str) -> None:
@@ -158,7 +184,10 @@ class FakeVoiceApps:
         if (request.method, path) == ("POST", "/logout"):
             return self._logout(str(body.get("cookie") or ""), str(body.get("csrf") or ""))
         if (request.method, path) == ("GET", "/settings"):
-            return httpx.Response(200, json={"version": self.version, "cucm": self.cucm, "timezone": self.timezone})
+            given = {"version": self.version, "cucm": self.cucm, "timezone": self.timezone}
+            if self.gives_systems:
+                given["systems"] = [asdict(s) for s in sorted(self.systems.values(), key=lambda s: s.name.casefold())]
+            return httpx.Response(200, json=given)
         if (request.method, path) == ("POST", "/cucm-certificate"):
             if self.refuses_certificate:
                 return httpx.Response(400, json={"error": self.refuses_certificate})

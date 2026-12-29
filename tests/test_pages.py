@@ -23,6 +23,9 @@ PAGES = (
     ("/admins", "Find and List Administrators", "administrators", []),
     ("/applications", "Installed Applications", "applications", []),
     ("/settings/cucm", "CUCM Settings", "cucm-settings", ["Save", "Test Connection"]),
+    ("/systems", "Find and List Connected Systems", "systems", ["Add New"]),
+    ("/systems/new", "Add a New Connected System", "systems", ["Next"]),
+    ("/systems/new?kind=http", "Connected System Configuration", "systems", ["Save", "Test Connection"]),
     ("/settings/access", "Administrator Access", "access", ["Save", "Set to Default"]),
     ("/settings/general", "General Settings", "general", ["Save", "Set to Default"]),
     ("/software", "Software Installation/Upgrade", "software", ["Cancel", "Next"]),
@@ -44,8 +47,8 @@ def test_each_page_has_the_frame_of_cucms(web, path, title, topic, buttons):
     assert list(page.menus) == ["System", "Software Upgrades", "Help"]
     assert page.menus["System"] == [
         ("Administrators", f"{BASE}/admins"), ("Installed Applications", f"{BASE}/applications"),
-        ("CUCM Settings", f"{BASE}/settings/cucm"), ("Administrator Access", f"{BASE}/settings/access"),
-        ("General Settings", f"{BASE}/settings/general")]
+        ("CUCM Settings", f"{BASE}/settings/cucm"), ("Connected Systems", f"{BASE}/systems"),
+        ("Administrator Access", f"{BASE}/settings/access"), ("General Settings", f"{BASE}/settings/general")]
     assert page.menus["Software Upgrades"] == [("Install/Upgrade", f"{BASE}/software")]
     assert page.menus["Help"][1] == ("This Page", f"{BASE}/help/{topic}") and topic in onlinehelp.HELP.topics
     assert {key for key, _word in page.related} <= set(RELATED)

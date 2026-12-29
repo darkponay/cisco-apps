@@ -13,6 +13,7 @@ these pages:
 | **System > Administrators** | who may log in, and through which group |
 | **System > Installed Applications** | the applications, their versions, and whether they run |
 | **System > CUCM Settings** | the publisher, the AXL account, its password, CUCM's certificate |
+| **System > Connected Systems** | Home Assistant, and the devices asked over HTTP |
 | **System > Administrator Access** | the CUCM groups and accounts that may log in |
 | **System > General Settings** | the time zone of the times shown, in every application |
 | **Software Upgrades > Install/Upgrade** | installing or upgrading an application, or Voice Apps |
@@ -174,6 +175,37 @@ certificate in **Cisco Unified OS Administration > Security > Certificate Manage
 2. "AXL Version" may stay as it is: CUCM also answers older versions. Change it to the new one, then **Test
    Connection**.
 
+## The connected systems
+
+A connected system is a server or a device that the applications ask over HTTP: a Home Assistant server, a relay, a
+gate. Its address and its token are typed once, here. The applications that use the connected systems get them all, and
+their pages name them.
+
+![A connected system: its name, the applications that get it, its address and its token](images/connected-system.png)
+
+**To add a Home Assistant server:**
+
+1. In Home Assistant, make a user for this use, without administrator rights. Log in as this user. Click its name, then
+   **Security**, and create a long-lived access token at the end of the page. Copy it: Home Assistant shows it once.
+2. Here, open **System > Connected Systems**, click **Add New**, choose "Home Assistant", then **Next**.
+3. Type a name, the address, for example `http://192.0.2.50:8123`, and the token. Click **Save**.
+4. Click **Test Connection**. It says the version of Home Assistant, and that the token is accepted.
+
+**To add another device:** choose "HTTP". "Authentication" says how the device knows who asks: a user and a password, a
+token, or a header of its own such as `X-Api-Key`. **Test Connection** then says that the device answers. It cannot say
+if the password is right: this is seen in the application that uses it.
+
+**Who gets the token.** Every application named beside "Given To" gets every connected system, with its password or its
+token. An application has this right when its product file says `connected_systems = true`. The others are told nothing.
+
+**When the token is typed again.** The token that is kept goes only to the address it was typed for. Type it again when
+you change the address or the authentication, or remove the check mark of "Check the Certificate".
+
+**A change** is in service within 30 seconds in the applications. A new name changes nothing for them.
+
+**To delete one:** look first, in the applications named by the question, for what uses it. Voice Apps does not know.
+The same system added again is another one for the applications.
+
 ## The installations
 
 **To install or upgrade** an application, or Voice Apps: [The applications](setup.md#the-applications) and
@@ -231,9 +263,9 @@ The server's preparation, as root for the two that write (the first two):
 voice-apps-update               # fetch the missing images of CUCM, make the applications' private sockets
 voice-apps-update --images      # fetch all of CUCM's images again
 voice-apps-update --check       # check the applications' product files and the images; writes nothing
-voice-apps-update --require 10  # exit status 0 if this voice-apps gives level 10 or later (for installers)
+voice-apps-update --require 11  # exit status 0 if this voice-apps gives level 11 or later (for installers)
 voice-apps-update --site        # svc: the name of the Apache sites
 voice-apps-update --host        # svc.example.net
 voice-apps-update --probe NAME  # "trusted" or "untrusted", then the SHA-256 of NAME's certificate (port 8443)
-voice-apps-update --version     # voice-apps 1.4.1 (level 10)
+voice-apps-update --version     # voice-apps 1.5.0 (level 11)
 ```

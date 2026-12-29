@@ -20,7 +20,7 @@ from voiceapps_client.phones import LISTS
 from voiceapps_client.testing import APPS, FakeVoiceApps
 from voiceapps_client.web import CommonPages, common_templates
 
-from tests.fakes import APP_USER, END_USER, PUBLISHER, SITE, SUPER
+from tests.fakes import APP_USER, END_USER, PUBLISHER, SITE, SUPER, write_products
 from voiceapps.private import Private
 from voiceapps.products import read_product
 from voiceapps.web import access
@@ -346,6 +346,36 @@ def test_the_stand_in_answers_as_the_service_does(web):
 
     asyncio.run(ask())
     assert fake.certificates == ["a certificate"]
+
+
+def test_the_stand_in_gives_the_connected_systems_as_the_service_does(web):
+    write_products(web.installed.folder, {"voice-xyz": 'name = "XYZ"\nurl = "/xyz/"\nconnected_systems = true\n'})
+    web.clock[0] += 60
+    real = VoiceApps("voice-xyz", transport=httpx.ASGITransport(app=Private(web.state, "voice-xyz").app()))
+    fake = FakeVoiceApps("voice-xyz", systems=True)
+    gate = fake.add_system("gate", "https://192.0.2.40", "http", auth="password", user="bob", secret="pw",
+                           check_certificate=False)
+    home = fake.add_system("Home", "http://192.0.2.50:8123")
+    for system in fake.systems.values():
+        web.store.save_system(system, new_secret=True)
+
+    async def ask():
+        apps = fake.client()
+        answers = [(await client._http.request("GET", "/settings")).json()["systems"] for client in (real, apps)]
+        assert answers[0] == answers[1] and [system["id"] for system in answers[0]] == [gate, home]
+        first = await apps.settings()
+        assert first.systems == (await real.settings()).systems and first.system(home).secret == "a-token"
+        fake.change_system(home, name="House")
+        second = await apps.settings()
+        assert second.system(home).name == "House" and second.version != first.version
+        fake.delete_system(gate)
+        assert (await apps.settings()).system(gate) is None
+        without = FakeVoiceApps("voice-xyz")
+        without.add_system("Home", "http://192.0.2.50:8123")
+        settings = await without.client().settings()
+        assert settings.systems == () and settings.version == FakeVoiceApps("voice-xyz").version
+
+    asyncio.run(ask())
 
 
 def test_the_stand_ins_menu_is_the_presets():

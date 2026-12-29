@@ -10,10 +10,12 @@
         return text(str(problem), 503)
 
     settings = await apps.settings()         # CUCM's address, certificate... (and the password, if it has the right)
+    settings.systems                         # the connected systems: Home Assistant... (if it has the right)
     asyncio.create_task(apps.watch(apply))   # `apply(settings)` at the start, then each time they change
 
 voiceapps_client.web has the pages' side of it (Starlette): the header and its menu, the checks of each page, Logout and
 the inactivity box. voiceapps_client.phones: CUCM's phones, read once for all the applications.
+voiceapps_client.systems: the connected systems, and how to ask them.
 voiceapps_client.testing: voice-apps' answers, for an application's tests.
 
 It asks voice-apps' service on this application's own Unix socket, /run/voice-apps.d/<application>/apps.sock: only its
@@ -34,6 +36,8 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 import httpx
+
+from voiceapps_client.systems import System
 
 __all__ = ["COOKIE", "App", "VoiceApps", "LoginNeeded", "Refused", "Session", "Settings", "Unavailable"]
 
@@ -123,21 +127,27 @@ class Settings:
     api_user: str = ""  # with the right cucm_password only
     password: str = field(default="", repr=False)
     timezone: str = ""
+    systems: tuple[System, ...] = ()  # the connected systems, by name; with the right connected_systems only
 
     @property
     def ready(self) -> bool:
         return bool(self.publisher)
 
+    def system(self, id: str) -> System | None:
+        """The connected system with this id, None when it was deleted."""
+        return next((s for s in self.systems if s.id == id), None)
+
     def dump(self) -> str:
-        """To keep them in the application's own database (it holds the password: readable by the application only), so
-        that it goes on when voice-apps does not answer."""
+        """To keep them in the application's own database (it holds the passwords and the tokens: readable by the
+        application only), so that it goes on when voice-apps does not answer."""
         return json.dumps(asdict(self))
 
     @classmethod
     def load(cls, text: str) -> Settings:
         """What dump() gave, perhaps by another version of this library."""
         known = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in json.loads(text).items() if k in known})
+        values = {k: v for k, v in json.loads(text).items() if k in known}
+        return cls(**{**values, "systems": tuple(System.load(s) for s in values.get("systems", ()))})
 
     def tls_context(self) -> ssl.SSLContext:
         """TLS for talking to CUCM. Certificates and host names are always verified; CUCM's self-signed certificates often
@@ -259,7 +269,8 @@ class VoiceApps:
             raise self._down(RuntimeError(f"HTTP {response.status_code}"))
         data = response.json()
         self._version = data["version"]
-        return Settings(version=data["version"], timezone=data["timezone"], **data["cucm"])
+        return Settings(version=data["version"], timezone=data["timezone"], **data["cucm"],
+                        systems=tuple(System.load(s) for s in data.get("systems", ())))
 
     async def watch(self, changed: Callable[[Settings], Awaitable[None]], known: Settings | None = None) -> None:
         """Until cancelled: `changed(settings)` with the settings now (unless they are the `known` ones, e.g. those kept

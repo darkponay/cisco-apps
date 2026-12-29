@@ -13,7 +13,9 @@ is in the application's group too. JSON over HTTP; the applications use it throu
     POST /logout           {"cookie", "csrf"}: end the session, in every application
                            200 {"login"}: ended, or none any more; 403 {"error"}: not this session's form token
     GET  /settings         {"version", "cucm": {"publisher", "axl_version", "ca_pem", "renewed_pem"}, "timezone"}, and
-                           for an application with the right cucm_password: "api_user" and "password" in "cucm"
+                           for an application with the right cucm_password: "api_user" and "password" in "cucm";
+                           for one with the right connected_systems: "systems", [{"id", "name", "kind", "address", "auth",
+                           "user", "check_certificate", "secret"}] (voiceapps_client.systems.System)
     POST /cucm-certificate {"pem"}: CUCM's new certificate, from the application that renewed it (right cucm_certificate)
     POST /phones           {"lists": {"phones": version the application has, or ""}, "max_age", "wait"}: CUCM's lists, for an
                            application with the right cucm_phones (readings.py). 200 {"publisher", "lists": {"phones":
@@ -26,7 +28,7 @@ is in the application's group too. JSON over HTTP; the applications use it throu
 
 Every one answers 503 {"text"} while the application's product file cannot be used: the application goes on with what it
 has. The session's cookie is the same for every application: any of them could use the others with it. This is what one login
-means; what each application gets beyond it (CUCM's password) is limited by its product file.
+means; what each application gets beyond it (CUCM's password, the connected systems) is limited by its product file.
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ import socket
 import ssl
 import struct
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -141,6 +144,10 @@ class Private:
         """This application's own form token: the same for the whole session, also after its restart."""
         return hmac.new(session.csrf.encode(), self.key.encode(), hashlib.sha256).hexdigest()
 
+    def _version(self, product: Product) -> int:
+        """The number of what this application gets from settings()."""
+        return self.state.store.settings_version(systems=product.connected_systems)
+
     async def session(self, request: Request, product: Product) -> Response:
         body = await _json(request)
         found = access.check(self.state, str(body.get("cookie") or ""), self.key, refresh=body.get("refresh") is not False)
@@ -160,7 +167,7 @@ class Private:
             "previous_login": found.previous_login,
             "timezone": self.state.cfg.web.timezone,
             "apps": access.menu(self.state),  # the Navigation menu, as on voice-apps' own pages
-            "settings": self.state.store.settings_version(),
+            "settings": self._version(product),
         })
 
     async def logout(self, request: Request, product: Product) -> Response:
@@ -178,12 +185,15 @@ class Private:
 
     async def settings(self, request: Request, product: Product) -> Response:
         state = self.state
-        version = state.store.settings_version()  # before the values: a change meanwhile is only asked for again
+        version = self._version(product)  # before the values: a change meanwhile is only asked for again
         c = state.cfg.cucm
         cucm = {"publisher": c.publisher, "axl_version": c.axl_version, "ca_pem": c.ca_pem, "renewed_pem": c.renewed_pem}
         if product.cucm_password and not state.setup_mode:
             cucm |= {"api_user": c.api_user, "password": state.password()}
-        return JSONResponse({"version": version, "cucm": cucm, "timezone": state.cfg.web.timezone})
+        given = {"version": version, "cucm": cucm, "timezone": state.cfg.web.timezone}
+        if product.connected_systems:
+            given["systems"] = [asdict(system) for system in state.store.systems_given()]
+        return JSONResponse(given)
 
     async def certificate(self, request: Request, product: Product) -> Response:
         """CUCM's new certificate, trusted from now on besides the ones before it. Only the first certificate given:
@@ -215,7 +225,7 @@ class Private:
             await asyncio.to_thread(state.store.set_settings, {RENEWED: "\n".join(kept)}, self.key)
             await state.apply()
             log.warning("CUCM's new certificate, given by %s, is trusted (SHA-256 %s)", self.key, info.sha256)
-        return JSONResponse({"version": state.store.settings_version()})
+        return JSONResponse({"version": self._version(product)})
 
     async def phones(self, request: Request, product: Product) -> Response:
         """CUCM's lists, read again first when they are older than the application wants."""
@@ -271,7 +281,7 @@ class _Server(uvicorn.Server):
 def may_connect(sock: socket.socket, key: str) -> bool:
     """Is it the application's own system user, or root, at the other end of this connection? The kernel says who asked
     for it. The folder's mode is not enough: Apache's user is in every application's group (it opens the application's own
-    socket), and an application with the right cucm_password is told CUCM's."""
+    socket), and an application with the right cucm_password is told CUCM's, one with connected_systems their tokens."""
     size = struct.calcsize("3i")
     _pid, uid, _gid = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, size))
     if uid == 0:

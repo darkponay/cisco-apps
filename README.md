@@ -22,6 +22,8 @@ applications to it.
 - **CUCM's own accounts**: you log in with your CUCM user ID and password. You choose which CUCM groups may log in.
 - **One CUCM configuration**, on the pages of Voice Apps Administration: the publisher, its certificate, the CUCM
   account, who may log in, the time zone. The applications get it from there, a change too.
+- **The systems beside CUCM**, such as Home Assistant: their addresses and their tokens are set once, for the
+  applications that use them.
 - **The installation of the applications**, and their upgrades: you paste a link on a page. A version that does not
   run is taken back, and the one before is put back.
 - **The server's preparation**: the Debian packages, Apache and its two sites, and CUCM's own images for the pages.
@@ -83,5 +85,5 @@ The pages have their own help: **Help > Contents**, and **Help > This Page**.
 
 ## Status
 
-> Voice Apps 1.4.1. It gives level 10 to the applications ([what a level is](docs/developers/contract.md#levels)).
+> Voice Apps 1.5.0. It gives level 11 to the applications ([what a level is](docs/developers/contract.md#levels)).
 > For Debian 13. See [what was not tested](docs/develop.md#not-tested).

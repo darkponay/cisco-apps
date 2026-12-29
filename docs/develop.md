@@ -41,12 +41,13 @@ modes, locks.
 | `src/voiceapps/` | the service: the login page, the pages, the applications' private sockets |
 | `src/voiceapps/config.py`, `store.py` | the settings, and the database |
 | `src/voiceapps/server.py` | the service's state: the settings in use, the administrators read from CUCM |
-| `src/voiceapps/private.py` | what an application asks: who is logged in, which CUCM, which certificate, which phones |
+| `src/voiceapps/private.py` | what an application asks: who is logged in, which CUCM, which certificate, which phones, which connected systems |
 | `src/voiceapps/readings.py` | CUCM's phones, read once for all the applications |
 | `src/voiceapps/products.py`, `installed.py` | the product files, and the applications installed |
 | `src/voiceapps/cli.py` | the command `voice-apps` |
 | `src/voiceapps/cucm/` | the requests to CUCM. `soap.py` keeps a refused password from being sent again |
 | `src/voiceapps/web/` | the pages: what is in them, and what their forms do. `sessions.py` holds the sessions and the count of wrong passwords |
+| `src/voiceapps/web/systems.py` | the connected systems. How to ask one is in the library, for every application: `client/voiceapps_client/systems.py` |
 | `src/voiceapps/web/templates/help/` | the online help, a file per topic. The table of contents is in `web/onlinehelp.py` |
 | `client/` | `voiceapps_client`, the library that each application installs. Its page kit draws the pages of every application, and those of Voice Apps |
 | `bin/voice-apps-update` | CUCM's images, the private sockets, the level |
@@ -122,5 +123,7 @@ It does what an installation from a link does, with the copy and the way back. I
 - **The "Enhanced Security Credential Policy".** What is written about it follows from its limits (3 wrong passwords
   in 15 minutes) and from the code. It was not tried.
 - **A server behind a proxy.** The way of [Network](reference.md#network) comes from reading the code.
+- **A real Home Assistant server.** What **Test Connection** asks and reads comes from Home Assistant's own
+  documentation. The tests have a stand-in.
 - **Very large repositories.** The page gives 18 seconds to read a link. The present applications need much less; the
   time of a big one is not known.

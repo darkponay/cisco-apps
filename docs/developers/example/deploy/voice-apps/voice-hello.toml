@@ -15,3 +15,5 @@ shared_login = true
 # cucm_password = true
 # Only for an application that needs CUCM's phones, their addresses or the end users: Voice Apps reads them for it.
 # cucm_phones = true
+# Only for an application that asks Home Assistant or other devices over HTTP: it is given all of them, with their tokens.
+# connected_systems = true

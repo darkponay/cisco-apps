@@ -27,7 +27,20 @@ column.
 
 The applications get the publisher, the AXL version, the certificates and the time zone. Only an application whose
 product file says `cucm_password = true` also gets the AXL account and its password. Today: PDM and PRC. Only one whose
-product file says `cucm_phones = true` gets CUCM's phones, with their users and their addresses.
+product file says `cucm_phones = true` gets CUCM's phones, with their users and their addresses. Only one whose product
+file says `connected_systems = true` gets the connected systems, with their passwords and tokens.
+
+**System > Connected Systems** keeps one entry for each system. They are not in `voice-apps settings`.
+
+| Field | Kind | Values |
+|---|---|---|
+| "Name" | both | 50 characters at most. Two systems cannot have the same name, whatever the case. Required |
+| "Address" | both | `http://` or `https://`, a name or an IP address, and the port if it is not the usual one. No path, no user. Required |
+| "Access Token" | Home Assistant | a long-lived access token, 2000 characters at most, never shown again. Required |
+| "Authentication" | HTTP | none; "User and Password" (HTTP Basic); "Token (Bearer)"; "Header" (a header of the device's own) |
+| "User or Header Name" | HTTP | the user, without ":"; or the header's name: letters, digits and "-" |
+| "Password, Token or Header Value" | HTTP | 2000 characters at most, never shown again. Required with an authentication |
+| "Check the Certificate" | both | yes by default, by the authorities that this server trusts. Always yes with `http://` |
 
 ## Configuration file
 
@@ -140,7 +153,7 @@ These copies are for a failed upgrade only: they are on the same disk. Your own 
 | `/usr/local/sbin/voice-apps-install` | the command that installs (a file of its own) |
 | `/etc/voice-apps/` | the two [configuration files](#configuration-file) |
 | `/etc/voice-apps.d/<application>.toml` | the installed applications' product files. An application is in the menu while its file is there. [What is in it](developers/contract.md#the-product-file) |
-| `/var/lib/voice-apps/voice-apps.db` | the database: the settings, the AXL account's password, the failed logins, the last login of each administrator. Its folder is the service's alone (mode 700) |
+| `/var/lib/voice-apps/voice-apps.db` | the database: the settings, the AXL account's password, the connected systems with their passwords and tokens, the failed logins, the last login of each administrator. Its folder is the service's alone (mode 700) |
 | `/var/lib/voice-apps/phones.db` | a copy of what was read of CUCM's phones, end users and application users for the applications: names, descriptions, numbers, languages. It is not in the [copies](#backups-and-the-way-back). With the service stopped, you may delete it: it is made again |
 | `/var/lib/voice-apps-install/state.json`, `log` | the last installation, as the page shows it |
 | `/var/backups/voice-apps/<application>/` | the [copies](#backups-and-the-way-back), root's alone (mode 700) |
@@ -167,6 +180,7 @@ or `.old` at its end.
 | the administrators' browsers | this server | TCP 80 | `/` and `/voice-apps/` are sent to HTTPS. The other paths are the applications': phones and servers may use them without HTTPS |
 | this server | the CUCM publisher | TCP 8443 | AXL (the groups, application users' passwords, the phones), UDS (end users' passwords), RisPort70 (the phones' addresses), the images |
 | this server | the CUCM publisher | TCP 443 | one image, `ciscologo.gif` |
+| this server | each connected system | the port of its address | **Test Connection**, and the applications that use it |
 | this server | GitHub (`github.com`) | TCP 443 | only when a link is read or something is installed |
 | this server | PyPI (`pypi.org`, `files.pythonhosted.org`) | TCP 443 | the Python libraries, during an installation |
 | this server | the Debian mirror | its own | only when the installer of Voice Apps misses a package |
@@ -201,7 +215,7 @@ It reads the phones only when an application asks for something younger than wha
   Then `systemctl restart voice-apps`. This was not tried on a server.
 
 In `voice-apps.service`, `no_proxy` must name the CUCM publisher as in **System > CUCM Settings**: else the
-connections to CUCM use the proxy too.
+connections to CUCM use the proxy too. The connected systems are always asked directly, without the proxy.
 
 ## The service and Apache
 
@@ -244,6 +258,12 @@ The rules that the applications follow there: [Apache](developers/contract.md#ap
   read by the system user `voice-apps` and by root only. No page and no command shows it. Copies of it: the backup of
   Voice Apps, and the databases of PDM and PRC, which keep the last settings so as to work without Voice Apps.
 - **CUCM's certificate** is always checked, name and dates included.
+- **The passwords and the tokens of the connected systems** are in the database too, as they are, because a device wants
+  them as they are. No page and no command shows them. Copies of them: the backup of Voice Apps, and the databases of
+  the applications that get them. Each such application gets all of them. With an `http://` address, they cross the
+  network without encryption.
+- **A connected system whose certificate is not checked** can be replaced by another machine of the network, which then
+  gets its token. Give each token as few rights as its use needs.
 - **Every administrator can install software** that runs as root, from the accounts of `install.toml` only. To forbid
   it: [The installations](use.md#the-installations).
 - **A session** is known by a cookie that scripts cannot read and that is sent by HTTPS only. Apache removes it from the

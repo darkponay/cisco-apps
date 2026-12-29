@@ -210,6 +210,31 @@ phone, its language, its address and its users. These messages come from it, fro
 | "reading the phones in CUCM: ...", or the lines, the languages, the "users' Controlled Devices", the "application users' Controlled Devices", the "end users" | CUCM refuses this list. The applications go on with the last one | The reason follows: see [The connection](#the-connection) |
 | "the copy of CUCM's lists, ..., cannot be used: ..." | The file `phones.db` is damaged | Nothing to do: it is made again |
 
+## The connected systems
+
+**Test Connection**, on the page of the system, says what is wrong. "..." stands for the name of the system.
+
+| What you see | Why | What to do |
+|---|---|---|
+| "... does not answer: its name is not known." | This server cannot find the name. Names that end with `.local` are often known to other computers only | Write the IP address, or add the name to your DNS |
+| "... does not answer: it refuses the connection.", "...: no connection could be made.", "...: no connection in 10 seconds." | It is off, the port is wrong, or a firewall is in between | Check the address and the port. Home Assistant's own port is 8123. From this server: `curl -v http://192.0.2.50:8123/` |
+| "... did not answer in 10 seconds." | It took the connection, and said nothing | Check the port, then the device |
+| "... does not answer: its certificate is not accepted (...)." | The certificate is out of date, has another name than the address, or nobody that this server trusts signed it | Correct it on the device, or remove the check mark of "Check the Certificate": [what this means](reference.md#passwords-and-security) |
+| "...: no secure connection could be made (is https right for this port?)." | The port answers without HTTPS. Or the device only knows an old HTTPS (TLS 1.0 or 1.1, old ciphers), which this server refuses | Write `http://`, or the port of HTTPS. For an old device: update it, or enable TLS 1.2 on it |
+| "... closed the connection without a whole answer." | Often, the port wants HTTPS and the address says `http://`. Or the system is restarting | Write `https://`, or check the port, then try again |
+| "... refuses the token (401 Unauthorized).", "... refuses the user or the password ...", "... refuses the header ..." | It is wrong, or it was deleted on the device | Make a new one there, and type it here |
+| "... asks for HTTP Digest, which is not possible here: only HTTP Basic is (401 Unauthorized)." | The password may be right: the device wants it in another way | A new password changes nothing. Choose HTTP Basic or a token on the device, if it has one |
+| "... asks for an authentication (401 Unauthorized)." | "Authentication" is "< None >" | Choose what the device wants |
+| "... answered 403 Forbidden." | The device does not allow this request: it got no password, token or header, or a wrong one, or this user may not do it. Home Assistant says it when it has banned this server's address after wrong tokens | Check "Authentication" and what is typed below it, then the device's own journal. For Home Assistant: the file `ip_bans.yaml` |
+| "... answered 404 Not Found.", or another number | 404: something else is at this address. 400: often, `http://` on a port of HTTPS; for Home Assistant, also a proxy that it does not trust. 502, 503: a proxy answers, and the system behind it does not | Check the address and the port, then the proxy, then the system |
+| "... answered with a redirection to ..., which is not followed." | The device sends to another address, often from http to https | Write that address, if it is the right one |
+| "... answers, but not as Home Assistant does: ..." | Something else is at this address | Check the address and the port |
+| "For another address, another authentication, or a certificate that is not checked, type the password or the token again: ..." | The one that is kept goes only where it was typed for | Type it again |
+| "... answered with more than 1024 KB: ...", "... answered in a compressed form ...: the answer was not read." | The system answers. What it answers there is not for this test | Nothing here: try it in the application |
+| "... was not asked: its user, its header or its token has a character that HTTP does not take." | A space or a line break came with a copy | Type it again |
+| "... The database refused the change." | The disk is full, or the database cannot be written | `df -h /var/lib`, `journalctl -u voice-apps -n 20` |
+| The test works, and the application still fails | The application learns a change within 30 seconds. Or this user of Home Assistant may not do what is asked | Wait, then that application's log |
+
 ## The settings pages
 
 After "Update failed.", nothing was saved.

@@ -9,6 +9,7 @@
       session, session/keepalive  the inactivity box (idle.js)
       admins                      who may log in (read from CUCM), read-only
       applications                “Installed Applications”
+      systems, systems/...        “Connected Systems”: Home Assistant... for all the applications (web/systems.py)
       software, software/...      Software Upgrades > Install/Upgrade, “Installation Status” (web/software.py)
       settings/<page>             CUCM Settings, Administrator Access, General Settings (web/settings.py)
       setup, setup/...            the setup wizard, opened by a one-time code (web/setup.py)
@@ -101,6 +102,7 @@ from voiceapps.web.settings import ACCESS_KEYS, ACCOUNT_COLUMNS, SettingsPages, 
 from voiceapps.web.settings import PAGES as SETTINGS_PAGES
 from voiceapps.web.setup import SETUP_PATH, SetupPages, Wizard
 from voiceapps.web.software import SOFTWARE_PATH, STATUS_PATH, Installer, SoftwarePages
+from voiceapps.web.systems import SYSTEM_FIELDS, SYSTEMS_PATH, SystemPages
 
 if TYPE_CHECKING:
     from voiceapps.server import State
@@ -114,8 +116,8 @@ COOKIE = "__Host-voice-apps"
 HTTPS_HEADER = "x-voice-apps-https"
 IDLE_SCRIPT = "/idle.js"
 # The pages, by the name that Related Links give them (go()).
-RELATED = {"admins": "/admins", "applications": "/applications", "software": SOFTWARE_PATH, "installation": STATUS_PATH,
-           **{f"settings_{name}": page.path for name, page in SETTINGS_PAGES.items()}}
+RELATED = {"admins": "/admins", "applications": "/applications", "systems": SYSTEMS_PATH, "software": SOFTWARE_PATH,
+           "installation": STATUS_PATH, **{f"settings_{name}": page.path for name, page in SETTINGS_PAGES.items()}}
 APPLICATION_COLUMNS = tuple(Column(key, word, sort=False) for key, word in (
     ("name", "Name"), ("address", "Address"), ("version", "Version"), ("service", "Service"), ("login", "Login")))
 
@@ -133,7 +135,7 @@ SESSION_RESTARTED = "Voice Apps was restarted. Please log in again."
 OWN_LOGIN = "{name} has its own login page: click Go."
 
 
-class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, PageKit):
+class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChecks, PageKit):
     help = HELP
     app_name = OWN_PAGES.name
 
@@ -160,6 +162,7 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, PageKit):
         self._sleep = sleep  # for the padding of refusals (tests replace it)
         self.installer = Installer()  # what installs the applications (web/software.py)
         self._asking = asyncio.Lock()  # one “Install” at a time
+        self.set_up_systems()
         self._started = state.sessions._clock()  # the sessions of before are lost (_login_shown)
         self.site = state.url  # https://svc.example.net
         self.base = state.url + ROOT
@@ -190,6 +193,14 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, PageKit):
             form(f"{SESSION_PATH}/keepalive", self.session_keepalive, size=SMALL_BODY),
             page("/admins", self.admins),
             page("/applications", self.applications),
+            page(SYSTEMS_PATH, self.systems),
+            form(f"{SYSTEMS_PATH}/delete", self.systems_delete),
+            page(f"{SYSTEMS_PATH}/new", self.system_new),
+            form(f"{SYSTEMS_PATH}/save", self.system_save),
+            page(f"{SYSTEMS_PATH}/{{id}}", self.system_view),
+            form(f"{SYSTEMS_PATH}/{{id}}/save", self.system_save),
+            page(f"{SYSTEMS_PATH}/{{id}}/delete", self.system_ask_delete),
+            form(f"{SYSTEMS_PATH}/{{id}}/delete", self.system_delete),
             page(SOFTWARE_PATH, self.software),
             form(f"{SOFTWARE_PATH}/check", self.software_check),
             form(f"{SOFTWARE_PATH}/install", self.software_install),
@@ -307,9 +318,10 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, PageKit):
         }
 
     def menus(self, session: Session) -> list[Menu]:
+        cucm, *others = (Entry(p.title, p.path) for p in SETTINGS_PAGES.values())
         return [
-            Menu("System", [Entry("Administrators", "/admins"), Entry("Installed Applications", "/applications"),
-                            *(Entry(p.title, p.path) for p in SETTINGS_PAGES.values())]),
+            Menu("System", [Entry("Administrators", "/admins"), Entry("Installed Applications", "/applications"), cucm,
+                            Entry("Connected Systems", SYSTEMS_PATH), *others]),
             Menu("Software Upgrades", [Entry("Install/Upgrade", SOFTWARE_PATH)]),  # Cisco Unified OS Administration's
         ]
 
@@ -324,7 +336,7 @@ class AdminViews(SetupPages, SettingsPages, SoftwarePages, CucmChecks, PageKit):
     def help_context(self, topic: str) -> dict[str, Any]:
         """The login limits, as the login page says them, and the settings, as their pages have them."""
         return {"user_failures": USER_FAILURES, "api_user_failures": API_USER_FAILURES, "ip_failures": IP_FAILURES,
-                "fields": FIELDS, "password": PASSWORD}
+                "fields": FIELDS, "password": PASSWORD, "system_fields": SYSTEM_FIELDS}
 
     # ----- who may see a page --------------------------------------------------------
 
