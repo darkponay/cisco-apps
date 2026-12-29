@@ -1,4 +1,4 @@
-"""CUCM's phones, their users and their addresses, as Voice Apps reads them once for every application (level 9; the
+"""CUCM's phones, their users and their addresses, as Voice Apps reads them once for every application (level 10; the
 right cucm_phones in the product file).
 
     phones = Phones(apps, lists=("phones", "users"))
@@ -146,7 +146,7 @@ class Phones:
         self._apps, self._refresh, self._clock = apps, refresh, clock
         self._expressways = {ip for ip in map(parse_ip, expressways) if ip is not None}
         self._trust_expressways = trust_expressways
-        self._publisher = ""  # the CUCM that all this is about
+        self.publisher = ""  # the CUCM that all this is about, in lower case; "": nothing was read yet
         self._lists: dict[str, _List] = {}
         self.phones: dict[str, Phone] = {}  # by name, in upper case
         self.people: dict[str, Person] = {}  # by user ID, casefolded; empty without the list "people"
@@ -198,14 +198,14 @@ class Phones:
         """Voice Apps' answer. When it is about another CUCM, what was known is forgotten first: the addresses of the
         other one's phones may be anybody's here."""
         while True:
-            before = self._publisher
+            before = self.publisher
             data = await self._apps.data(path, body, wait + ANSWER_MARGIN)
-            if data["publisher"] in ("", self._publisher):  # "": Voice Apps is not set up, and gives nothing
+            if data["publisher"] in ("", self.publisher):  # "": Voice Apps is not set up, and gives nothing
                 return data
-            if self._publisher == before:
-                self._publisher = data["publisher"]
+            if self.publisher == before:
+                self.publisher = data["publisher"]
                 if self._lists or self._addresses:
-                    log.warning("Voice Apps has another CUCM, %s: the phones of the other one are forgotten", self._publisher)
+                    log.warning("Voice Apps has another CUCM, %s: the phones of the other one are forgotten", self.publisher)
                     self._forget()
                 return data
             # Another request found another CUCM meanwhile: this answer may be from before.
@@ -267,7 +267,7 @@ class Phones:
 
     def _versions(self) -> dict[str, str]:
         """Another one when a list is another one, or is another CUCM's: two of them may have the same content."""
-        return {"publisher": self._publisher, **{n: r.version for n, r in self._lists.items()}} if self._lists else {}
+        return {"publisher": self.publisher, **{n: r.version for n, r in self._lists.items()}} if self._lists else {}
 
     def _late(self) -> list[str]:
         """The lists that were not read since somebody gave a name that is not in them."""
@@ -417,7 +417,7 @@ class Phones:
         does not answer. It names people: only the application may read it."""
         return json.dumps({
             "boot": _boot_id(),
-            "publisher": self._publisher,
+            "publisher": self.publisher,
             "lists": {name: {"value": r.value, "version": r.version, "asked_at": r.asked_at}
                       for name, r in self._lists.items()},
             "addresses": {key: asdict(a) for key, a in self._addresses.items()},
@@ -429,7 +429,7 @@ class Phones:
         data = json.loads(text)
         same = bool(data.get("boot")) and data["boot"] == _boot_id()
         now = self._clock()
-        self._publisher = data.get("publisher", "")
+        self.publisher = data.get("publisher", "")
         self._lists = {name: _List(r["value"], r["version"], min(r["asked_at"], now) if same else LONG_AGO)
                        for name, r in data["lists"].items() if name in self.lists}
         self._build()

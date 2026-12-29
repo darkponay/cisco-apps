@@ -25,7 +25,7 @@ The tables say how each rule is checked:
 1. The repository is public on GitHub, `https://github.com/<owner>/voice-xyz`. The server allows its owner.
 2. `pyproject.toml` holds `name = "voice-xyz"` and `version = "1.2.3"`.
 3. The tag `v1.2.3` is on the commit whose version is 1.2.3.
-4. `deploy/install.sh` holds the line `VOICE_APPS_LEVEL=9`. It asks nothing. It ends with 0 only when all is done, else
+4. `deploy/install.sh` holds the line `VOICE_APPS_LEVEL=10`. It asks nothing. It ends with 0 only when all is done, else
    with a line `error: ` and one sentence.
 5. It leaves the code in `/opt/voice-xyz/src` (a new folder), the Python environment in `/opt/voice-xyz/venv`, the
    service, two Apache files and the product file, each with its exact name.
@@ -98,9 +98,9 @@ Nothing else of the file is read. Python on the server is 3.11 or later.
 | Rule | Checked | When it is not kept |
 |---|---|---|
 | The file is there. Its mode does not matter | before | `This repository is not an application of this server: it has no deploy/install.sh.` |
-| It holds the line `VOICE_APPS_LEVEL=9`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
+| It holds the line `VOICE_APPS_LEVEL=10`, alone: no space before it, no quote, no comment, no `readonly` or `export` | before | As a level below 6, on the next line |
 | The level is 6 or more | before | `<name> 1.2.3 does not use this server's login: a newer version is needed.` |
-| The level is the server's or less | before | `<name> 1.2.3 needs voice-apps level 10: upgrade Voice Apps first.` |
+| The level is the server's or less | before | `<name> 1.2.3 needs voice-apps level 11: upgrade Voice Apps first.` |
 
 The first such line counts. What the level gives: [Levels](#levels).
 
@@ -126,7 +126,7 @@ removed a Python environment without `bin/pip`, and moved a `.git` out of `/opt/
 
 | Command | What it does |
 |---|---|
-| `voice-apps-update --require 9` | Ends with 0 when Voice Apps gives this level. Else with 1 and a reason. For `--require 10`: `error: this voice-apps gives level 9, level 10 is needed: update voice-apps` |
+| `voice-apps-update --require 10` | Ends with 0 when Voice Apps gives this level. Else with 1 and a reason. For `--require 11`: `error: this voice-apps gives level 10, level 11 is needed: update voice-apps` |
 | `voice-apps-update --site` | Prints `<site>`, the name of Apache's two sites. Never work it out yourself |
 | `voice-apps-update --host` | Prints the server's name: `svc.example.net` |
 | `voice-apps-update` | Makes the private socket's folder, fetches CUCM's missing images. Run it after writing the product file |
@@ -648,7 +648,9 @@ if not verdict.allowed:
 - **When Voice Apps is given another CUCM**, all that was known is forgotten at the next answer: at the next address
   asked for, or when `watch()` reads the lists. `keep()` is called, and `ready` is False until the new CUCM has given
   them: `verify()` then says `NO_DATA`. An address younger than 60 seconds can still be used meanwhile. If you send
-  something secret to the phones, call `await phones.read(900)` as soon as `apps.watch()` gives you new settings.
+  something secret to the phones, compare `phones.publisher` with the publisher of your own settings just before, and
+  send nothing when they differ. `await phones.read(900)`, when `apps.watch()` gives you new settings, makes them agree
+  sooner.
 - **When one list has a problem**, the others are still read. `phones.problems` says why.
 - **A server's restart** makes the addresses of `load()` worth nothing: they are asked for again.
 - It gives neither the Extension Mobility logins, nor the phones' services, nor the mobile and home numbers.
@@ -867,6 +869,7 @@ refused, or accepted for a phone registered through one with `trust_expressways=
 | `await read(max_age=0)` | Has the lists read again in CUCM when they are older than `max_age` seconds: once a minute at most, for all the applications together. Else gives the last ones. True when one is another one. Raises `Unavailable`, `Refused` |
 | `ready` | True when all your lists were read once, or loaded |
 | `asked_at(list)` | When CUCM was asked for this list, by `time.monotonic()`. `None`: not read yet, or kept from before the server restarted |
+| `publisher` | The CUCM that all of it is about, in lower case. Empty: nothing was read yet |
 | `phones` | Every `Phone`, by name in upper case |
 | `get(name)`, `of_user(userid)`, `users_of(name)` | A phone; an end user's phones; a phone's end users |
 | `of_app_user(userid)` | An application user's phones |
@@ -920,11 +923,12 @@ It differs from the real one in three things:
 
 ## Levels
 
-The level says what an application may rely on. Voice Apps gives level 9, and your application asks for it. The level is
-raised when Voice Apps gives something more, and nothing of a level goes away. `voice-apps-update --version` prints it.
+The level says what an application may rely on. Voice Apps gives level 10, and your application asks for it. The level
+is raised when Voice Apps gives something more, and nothing of a level goes away. `voice-apps-update --version` prints
+it.
 An application that does not use [CUCM's phones](#cucms-phones) may ask for level 8.
 
-Level 9 gives:
+Level 10 gives:
 
 - **Debian packages**, so that an application's installer installs none: `python3` (3.11 or later), `python3-venv`,
   `apache2`, `ssl-cert`, `git` (the repositories), `ca-certificates` (HTTPS to GitHub, PyPI and CUCM), `curl` and

@@ -655,6 +655,28 @@ def test_the_service_keeps_answering_and_says_what_was_read(web):
     assert "HTTP 403" in said["phones for the applications"]["problems"]["addresses"]
 
 
+def test_settings_that_cannot_be_put_in_service_leave_nothing_of_the_former_cucm(web):
+    apps, make = socket_of(web), web.state._connect
+    body = {"names": None, "version": "", "max_age": 900, "wait": 5}
+
+    def broken(cfg, password):
+        raise soap.CucmError("cannot load CUCM's certificate")
+
+    async def go():
+        assert (await apps.data("/addresses", body, 5))["addresses"]
+        web.store.set_settings({"cucm.publisher": "cucm2.example.test"})
+        web.state._connect = broken
+        with pytest.raises(soap.CucmError):
+            await web.state.apply()
+        given = await apps.data("/addresses", body, 5)
+        assert (given["publisher"], given["addresses"]) == ("", {}) and "not set up" in given["problem"]
+        web.state._connect = make
+        await web.state.apply()  # the same settings: they are tried again
+        assert (await apps.data("/addresses", body, 5))["publisher"] == "cucm2.example.test" and web.state.clients
+
+    run(go())
+
+
 def test_the_settings_in_service_are_the_ones_that_read(web):
     apps = socket_of(web)
     body = {"lists": {"phones": ""}, "max_age": 0, "wait": 5}
@@ -1060,10 +1082,11 @@ def test_another_cucm_makes_the_library_forget(fake, monkeypatch, caplog, first)
     clock = Clock(library.time.monotonic())
 
     async def go():
+        assert Phones(fake.client()).publisher == ""
         phones = await ready(fake, clock)
         clock.now = library.time.monotonic()
-        assert await phones.verify(PHONE, "192.0.2.51") is Verdict.OK
-        fake.set_cucm(publisher=OTHER_CUCM)
+        assert await phones.verify(PHONE, "192.0.2.51") is Verdict.OK and phones.publisher == PUBLISHER
+        fake.set_cucm(publisher=OTHER_CUCM.upper())
         fake.list_problems = dict.fromkeys([*library.LISTS, "addresses"], "the other CUCM is silent")
         clock.now += library.FRESH + 1
         if first == "read":
@@ -1072,6 +1095,7 @@ def test_another_cucm_makes_the_library_forget(fake, monkeypatch, caplog, first)
             assert await phones.addresses() == {}
         else:
             assert await phones.verify(PHONE, "192.0.2.51") is Verdict.NO_DATA
+        assert phones.publisher == OTHER_CUCM  # in lower case
         assert not phones.ready and phones.phones == phones.people == {} and phones.of_user("bjones") == ()
         assert phones.address(PHONE) is None and phones.asked_at("phones") is None
         assert await phones.verify(PHONE, "192.0.2.51") is Verdict.NO_DATA
@@ -1186,7 +1210,7 @@ def test_a_cucm_that_is_put_back_during_a_reading(fake, monkeypatch):
 
         monkeypatch.setattr(phones._apps, "data", held)
         assert not await phones.read()  # the same as before
-        assert phones._publisher == PUBLISHER and set(phones.phones) == {PHONE, OTHER_PHONE} and phones.of_user("bjones")
+        assert phones.publisher == PUBLISHER and set(phones.phones) == {PHONE, OTHER_PHONE} and phones.of_user("bjones")
 
     run(go())
 
@@ -1235,7 +1259,7 @@ def test_an_answer_from_before_does_not_bring_the_other_cucm_back(fake, monkeypa
 
         monkeypatch.setattr(phones._apps, "data", late)
         await phones.addresses()
-        assert phones._publisher == OTHER_CUCM and phones.address(PHONE).ips == ("192.0.2.77",)
+        assert phones.publisher == OTHER_CUCM and phones.address(PHONE).ips == ("192.0.2.77",)
 
     run(go())
 

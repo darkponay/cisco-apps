@@ -231,9 +231,9 @@ The server's preparation, as root for the two that write (the first two):
 voice-apps-update               # fetch the missing images of CUCM, make the applications' private sockets
 voice-apps-update --images      # fetch all of CUCM's images again
 voice-apps-update --check       # check the applications' product files and the images; writes nothing
-voice-apps-update --require 9   # exit status 0 if this voice-apps gives level 9 or later (for installers)
+voice-apps-update --require 10  # exit status 0 if this voice-apps gives level 10 or later (for installers)
 voice-apps-update --site        # svc: the name of the Apache sites
 voice-apps-update --host        # svc.example.net
 voice-apps-update --probe NAME  # "trusted" or "untrusted", then the SHA-256 of NAME's certificate (port 8443)
-voice-apps-update --version     # voice-apps 1.4.0 (level 9)
+voice-apps-update --version     # voice-apps 1.4.1 (level 10)
 ```

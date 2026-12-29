@@ -146,7 +146,7 @@ Four of these files tell others about your application. There is nothing else to
 |---|---|---|
 | [pyproject.toml](example/pyproject.toml) | Voice Apps | `name` and `version`, **before** the installation: the page shows them after **Next** |
 | | pip | Everything else, during the installation |
-| [deploy/install.sh](example/deploy/install.sh) | Voice Apps | The line `VOICE_APPS_LEVEL=9`, **before** the installation |
+| [deploy/install.sh](example/deploy/install.sh) | Voice Apps | The line `VOICE_APPS_LEVEL=10`, **before** the installation |
 | | bash, as root | All of it, during the installation |
 | [deploy/voice-apps/voice-hello.toml](example/deploy/voice-apps/voice-hello.toml) | Voice Apps | `name`, **before** the installation |
 | | Voice Apps | All of its copy in `/etc/voice-apps.d/`, all the time: the menu, the login page, the right to use the login |
@@ -545,7 +545,7 @@ back. A new setting belongs in the database, with a page.
 your application again to give it the new one.
 
 **Something that Voice Apps does not give**, such as a Debian package or another image of CUCM. Then Voice Apps changes,
-and its level is raised. Write the new level in your `VOICE_APPS_LEVEL=`. The example needs level 9. See
+and its level is raised. Write the new level in your `VOICE_APPS_LEVEL=`. The example needs level 10. See
 [Changing Voice Apps for an application](contract.md#changing-voice-apps-for-an-application) and
 [Levels](contract.md#levels).
 

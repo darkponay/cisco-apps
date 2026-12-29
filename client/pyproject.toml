@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "voice-apps-client"
-version = "1.4.0"
+version = "1.4.1"
 description = "For the applications of a voice-apps host: its common login, header and menu, and the CUCM settings they share"
 requires-python = ">=3.11"
 dependencies = ["httpx>=0.28,<1"]

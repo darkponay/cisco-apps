@@ -115,12 +115,18 @@ class State:
     # ----- the settings in service ----------------------------------------------
 
     def _reconnect(self) -> Clients | None:
-        """Make the connections the settings ask for; returns the ones they replace."""
-        old, self.clients = self.clients, None
-        self._password = self.store.secret(CUCM_PASSWORD)
-        if self.cfg.cucm_set and self._password:
-            self.clients = self._connect(self.cfg, self._password)
-            self.readings.connect(self.clients.axl, self.clients.ris, self.cfg.cucm.publisher)
+        """Make the connections the settings ask for; returns the ones they replace. When they cannot be made, nothing is
+        read with the former ones, and the next apply() tries again."""
+        old, self.clients, self._password = self.clients, None, None
+        try:
+            password = self.store.secret(CUCM_PASSWORD)
+            clients = self._connect(self.cfg, password) if self.cfg.cucm_set and password else None
+        except Exception:
+            self.readings.connect(None, None, "")
+            raise
+        self.clients, self._password = clients, password
+        if clients is not None:
+            self.readings.connect(clients.axl, clients.ris, self.cfg.cucm.publisher)
         else:
             self.readings.connect(None, None, "")
         self.problem, self.paused = None, False
