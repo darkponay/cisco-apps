@@ -1,7 +1,22 @@
 <h2>Installed Applications</h2>
-<p>System > Installed Applications lists the applications of this server. The page is read-only: applications
-are installed and upgraded in <a href="{{ help_url }}/software">Software Upgrades > Install/Upgrade</a>, and appear here and in
-Navigation at once. An application is removed on the server: its docs/setup.md, in its repository, gives the commands.</p>
+<p>System > Installed Applications lists the applications of this server, and Voice Apps itself: their versions, whether they
+run, and the newer versions that GitHub has. An application is installed in
+<a href="{{ help_url }}/software">Software Upgrades > Install/Upgrade</a>, and appears here and in Navigation at once. An
+application is removed on the server: its docs/setup.md, in its repository, gives the commands.</p>
+
+<h3>To upgrade an application</h3>
+<ol>
+  <li>Click Check for Upgrades. Voice Apps reads the repository of each application on GitHub, in a few seconds. Nothing is
+    installed.</li>
+  <li>Click the version in the column Available Upgrade.</li>
+  <li><a href="{{ help_url }}/software">Software Installation/Upgrade</a> opens and says what restarts meanwhile. Click
+    Install.</li>
+</ol>
+<p>Applications are upgraded one at a time. When one of them needs a newer Voice Apps, the Status box says so: upgrade Voice Apps
+first, then click Check for Upgrades again.</p>
+<p>GitHub is asked only when somebody clicks, never by itself. A click on a version reads its repository again: the page may then
+show a version that is newer still. The Status box says when the last check was. What it found is forgotten when Voice Apps
+restarts.</p>
 
 <h3>The list</h3>
 <dl>
@@ -9,14 +24,17 @@ Navigation at once. An application is removed on the server: its docs/setup.md, 
   <dd>The application, a link to its pages.</dd>
   <dt>Address</dt>
   <dd>Its path on this server.</dd>
-  <dt>Version</dt>
+  <dt>Installed Version</dt>
   <dd>The version installed.</dd>
+  <dt>Available Upgrade</dt>
+  <dd>What the last check found: the newer version, a link to the page that installs it; "None"; or "Unknown", and the Status
+    box says why. A version without a link cannot be installed now, and the Status box says why: most often, it needs a
+    newer Voice Apps first. "Not checked": no check was completed since Voice Apps started, or
+    since the application was installed. Only the version's number counts: a repository that changed under the same number gives
+    "None".</dd>
   <dt>Service</dt>
   <dd>Whether its service runs. If it does not, its log on the server says why (<code>journalctl -u</code> and the service's
     name).</dd>
-  <dt>Login</dt>
-  <dd>"This server's login": the login page of the server opens it, with the other applications. "Its own login page": it is
-    an older version that asks for a login of its own.</dd>
 </dl>
 <p>Related Links leads to Install/Upgrade and, once something was installed from the pages, to Installation Status: the last
 installation and its log.</p>

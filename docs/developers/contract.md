@@ -62,6 +62,9 @@ How the version is chosen:
 - The repository's link gives the tag with the highest number: `v0.10.0` comes after `v0.9.0`.
 - Without any tag of this form, it gives the default branch, whatever its name.
 - As soon as there is one such tag, no link leads to a branch any more. To publish is then to push a tag.
+- **Check for Upgrades** offers the version chosen in this way, when its number is higher than the installed one. A
+  change published under the same number is offered to nobody. A version whose level is refused is named,
+  without a link.
 - What is installed is the commit that was shown. If it changed meanwhile, nothing is installed:
   `This version changed on GitHub since it was shown.`
 

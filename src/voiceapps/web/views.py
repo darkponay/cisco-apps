@@ -8,7 +8,7 @@
       logout, go                  “Logout”; the "Navigation" and "Related Links" menus (fixed targets)
       session, session/keepalive  the inactivity box (idle.js)
       admins                      who may log in (read from CUCM), read-only
-      applications                “Installed Applications”
+      applications, applications/check   “Installed Applications”, and the upgrades that GitHub has (web/applications.py)
       systems, systems/...        “Connected Systems”: Home Assistant... for all the applications (web/systems.py)
       software, software/...      Software Upgrades > Install/Upgrade, “Installation Status” (web/software.py)
       settings/<page>             CUCM Settings, Administrator Access, User Access, General Settings (web/settings.py)
@@ -86,6 +86,7 @@ from voiceapps.products import OWN, Product
 from voiceapps.proxy import client_ip
 from voiceapps.web import access
 from voiceapps.web.access import OWN_PAGES, login_path
+from voiceapps.web.applications import CHECK_PATH, ApplicationPages
 from voiceapps.web.cucmcheck import CucmChecks, sent_key
 from voiceapps.web.fields import FIELDS, PASSWORD
 from voiceapps.web.onlinehelp import HELP, system
@@ -103,7 +104,14 @@ from voiceapps.web.sessions import (
 from voiceapps.web.settings import ACCESS_KEYS, ACCOUNT_COLUMNS, SettingsPages, account_cells, account_values
 from voiceapps.web.settings import PAGES as SETTINGS_PAGES
 from voiceapps.web.setup import SETUP_PATH, SetupPages, Wizard
-from voiceapps.web.software import SOFTWARE_PATH, STATUS_PATH, Installer, SoftwarePages
+from voiceapps.web.software import (
+    APPLICATIONS_PATH,
+    SOFTWARE_PATH,
+    STATUS_PATH,
+    UPGRADE_PATH,
+    Installer,
+    SoftwarePages,
+)
 from voiceapps.web.systems import SYSTEM_FIELDS, SYSTEMS_PATH, SystemPages
 
 if TYPE_CHECKING:
@@ -118,10 +126,8 @@ COOKIE = "__Host-voice-apps"
 HTTPS_HEADER = "x-voice-apps-https"
 IDLE_SCRIPT = "/idle.js"
 # The pages, by the name that Related Links give them (go()).
-RELATED = {"admins": "/admins", "applications": "/applications", "systems": SYSTEMS_PATH, "software": SOFTWARE_PATH,
+RELATED = {"admins": "/admins", "applications": APPLICATIONS_PATH, "systems": SYSTEMS_PATH, "software": SOFTWARE_PATH,
            "installation": STATUS_PATH, **{f"settings_{name}": page.path for name, page in SETTINGS_PAGES.items()}}
-APPLICATION_COLUMNS = tuple(Column(key, word, sort=False) for key, word in (
-    ("name", "Name"), ("address", "Address"), ("version", "Version"), ("service", "Service"), ("login", "Login")))
 
 # Login messages. A wrong password, an account that may not log in and a missing role get the same answer, so the page does
 # not tell who is an administrator, or a user.
@@ -140,7 +146,7 @@ SESSION_RESTARTED = "Voice Apps was restarted. Please log in again."
 OWN_LOGIN = "{name} has its own login page: click Go."
 
 
-class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChecks, PageKit):
+class AdminViews(SetupPages, SettingsPages, SystemPages, ApplicationPages, SoftwarePages, CucmChecks, PageKit):
     help = HELP
     app_name = OWN_PAGES.name
 
@@ -168,6 +174,7 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
         self.installer = Installer()  # what installs the applications (web/software.py)
         self._asking = asyncio.Lock()  # one “Install” at a time
         self.set_up_systems()
+        self.set_up_applications()
         self._started = state.sessions._clock()  # the sessions of before are lost (_login_shown)
         self.site = state.url  # https://svc.example.net
         self.base = state.url + ROOT
@@ -197,7 +204,8 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
             page(SESSION_PATH, self.session_left),
             form(f"{SESSION_PATH}/keepalive", self.session_keepalive, size=SMALL_BODY),
             page("/admins", self.admins),
-            page("/applications", self.applications),
+            page(APPLICATIONS_PATH, self.applications),
+            form(CHECK_PATH, self.applications_check, size=SMALL_BODY),
             page(SYSTEMS_PATH, self.systems),
             form(f"{SYSTEMS_PATH}/delete", self.systems_delete),
             page(f"{SYSTEMS_PATH}/new", self.system_new),
@@ -209,6 +217,7 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
             page(SOFTWARE_PATH, self.software),
             form(f"{SOFTWARE_PATH}/check", self.software_check),
             form(f"{SOFTWARE_PATH}/install", self.software_install),
+            page(UPGRADE_PATH, self.software_upgrade),
             page(STATUS_PATH, self.software_status),
             *(route for p in SETTINGS_PAGES.values() for route in (
                 page(p.path, self.settings_view), form(f"{p.path}/save", self.settings_save))),
@@ -325,7 +334,7 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
     def menus(self, session: Session) -> list[Menu]:
         cucm, *others = (Entry(p.title, p.path) for p in SETTINGS_PAGES.values())
         return [
-            Menu("System", [Entry("Administrators", "/admins"), Entry("Installed Applications", "/applications"), cucm,
+            Menu("System", [Entry("Administrators", "/admins"), Entry("Installed Applications", APPLICATIONS_PATH), cucm,
                             Entry("Connected Systems", SYSTEMS_PATH), *others]),
             Menu("Software Upgrades", [Entry("Install/Upgrade", SOFTWARE_PATH)]),  # Cisco Unified OS Administration's
         ]
@@ -740,7 +749,7 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
             about=[OWN_PAGES.notice], facts=[
                 f"System version: {voiceapps.__version__}",
                 f"Installation: {system()}, Python {platform.python_version()}, server {socket.gethostname()}",
-                f"Last Successful CUCM Read: {read}", f"Installed Applications: {len(state.installed.products())}"])
+                f"Last Successful CUCM Read: {read}", f"Installed Applications: {len(state.installed.products()) + 1}"])
 
     async def admins(self, request: Request) -> Response:
         """“Administrators”: who may log in, as last read from CUCM. Read-only: CUCM's access control groups decide."""
@@ -773,27 +782,6 @@ class AdminViews(SetupPages, SettingsPages, SystemPages, SoftwarePages, CucmChec
             messages=[*listing.result, read, *notes],
             groups=[Group("Administrator Information", [
                 Fact(FIELDS[key].label, names or "None", to=access_page if names else "") for key, names in named.items()])])
-
-    async def applications(self, request: Request) -> Response:
-        """“Installed Applications”: each application's version, whether its service runs, and its login."""
-        session, refused = await self._guard(request, post=False)
-        if refused is not None:
-            return refused
-        products = self.state.installed.products()
-        statuses = await asyncio.to_thread(self.state.installed.statuses, products)
-        installation = await asyncio.to_thread(self.installer.last)
-        service = {None: "Unknown", True: "Running", False: Cell("Not running", icon="error")}
-        listing = lists.listing({}, {}, "applications", path="/applications", columns=APPLICATION_COLUMNS)
-        rows = [ListRow([Cell(p.name, to=self.site + p.url), p.url, statuses[p.key].version or "Unknown",
-                         service[statuses[p.key].running], "This server's login" if p.shared_login else "Its own login page"])
-                for p in listing.show(products, {})]
-        return self.page(
-            "voiceapps/findlist.html", session, title="Installed Applications", topic="applications", listing=listing,
-            rows=rows, name="Installed Applications",
-            empty="No application is installed. Install one in Software Upgrades > Install/Upgrade.",
-            related=[*([("installation", "Installation Status")] if installation is not None else []),
-                     ("software", "Install/Upgrade")],
-            groups=[Group("Voice Apps Information", [Fact("Version", voiceapps.__version__), Fact("Level", voiceapps.LEVEL)])])
 
 
 __all__ = ["COOKIE", "IDLE_SECONDS", "AdminViews"]

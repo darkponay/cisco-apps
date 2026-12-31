@@ -254,15 +254,16 @@ If something is wrong: [Troubleshoot](troubleshoot.md).
 
 ## Upgrade
 
-The same as the installation, with the same link, for an application and for Voice Apps:
-**Software Upgrades > Install/Upgrade**, or `voice-apps-install <link>` as root on the server.
+For an application and for Voice Apps: **System > Installed Applications**, **Check for Upgrades**, then the version
+offered. [Step by step](use.md#the-installations). Or as for the installation, with the same link: **Software Upgrades >
+Install/Upgrade**, or `voice-apps-install <link>` as root on the server.
 
 - When an application's new version needs a newer Voice Apps, the page says so: upgrade Voice Apps first.
 - The version in service is copied first. If the new one does not run, the copy is put back by itself:
   [Backups and the way back](reference.md#backups-and-the-way-back).
 - An application is stopped for a few seconds. Its settings and its data stay.
 
-**Voice Apps itself**: `https://github.com/darkponay/voice-apps`
+**Voice Apps itself** (`https://github.com/darkponay/voice-apps`):
 
 - Its service restarts before the end: everybody is logged out of every application. The applications' work goes on.
   Log in again, the one who started it first: "Installation Status" opens and says how it ended.

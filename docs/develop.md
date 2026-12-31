@@ -48,6 +48,7 @@ modes, locks.
 | `src/voiceapps/cli.py` | the command `voice-apps` |
 | `src/voiceapps/cucm/` | the requests to CUCM. `soap.py` keeps a refused password from being sent again |
 | `src/voiceapps/web/` | the pages: what is in them, and what their forms do. `sessions.py` holds the sessions and the count of wrong passwords |
+| `src/voiceapps/web/applications.py`, `software.py` | the installed applications with their upgrades; the page that installs. Both only ask `bin/voice-apps-install` |
 | `src/voiceapps/web/systems.py` | the connected systems. How to ask one is in the library, for every application: `client/voiceapps_client/systems.py` |
 | `src/voiceapps/web/templates/help/` | the online help, a file per topic. The table of contents is in `web/onlinehelp.py` |
 | `client/` | `voiceapps_client`, the library that each application installs. Its page kit draws the pages of every application, and those of Voice Apps |

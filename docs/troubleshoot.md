@@ -297,6 +297,10 @@ Settings**: after a move to another CUCM, run the installer again with `--publis
 The message is under the field "Repository or Release Link", in the Status box, or after `error:` on the command line.
 Nothing was changed.
 
+After **Check for Upgrades**, on **System > Installed Applications**, these messages, and those of
+[The installation is refused](#the-installation-is-refused), tell why the upgrade of an application is "Unknown". They
+begin with its name, unless they are true for all of them.
+
 | What you see | Why | What to do |
 |---|---|---|
 | "Repository or Release Link - is Required. ...", "Give a link: ...", "This is not a link. ...", "This is not one link. ...", "This link names no repository. ..." | The field is empty, or holds something else than one link | Copy the address of the repository from the browser |
@@ -305,12 +309,15 @@ Nothing was changed.
 | "This repository is not an application of this server: ..." | It was not made for Voice Apps. The end of the message says what it lacks | Check the link. Those of the present applications: [The applications](setup.md#the-applications) |
 | "This server does not install software from .... The owners it allows are in /etc/voice-apps/install.toml, on the server." | That GitHub account is not allowed here | [What is accepted](reference.md#what-is-accepted) |
 | "This server allows no owner: /etc/voice-apps/install.toml is not there, or names none." | The file was removed or emptied | Write `owners = ["darkponay"]` in it |
-| "GitHub has no public repository at this address." | A typing error, or a private repository | Check the link |
+| "/etc/voice-apps/install.toml names no owner of GitHub." | `owners` holds something else than names of GitHub accounts: an address, for example | Write the name alone: `owners = ["darkponay"]` |
+| "GitHub has no public repository at this address." | A typing error, or a private repository. After **Check for Upgrades**: the repository that the application was installed from is not public any more or, when it is not known, no owner of `install.toml` has one of this name | Check the link. If the repository of an installed application has moved: install it once from the new link. If it has none: upgrade it from its folder (`voice-apps-install --folder`) |
 | "... has no release ...", "... has no release yet.", "... is not a release of an application: their names are of the form v1.2.3." | This release does not exist, or is not one of an application | Use the repository's own link |
 | "This repository is empty." | It holds nothing yet | Check the link |
 | "This server cannot reach github.com.", "GitHub did not answer in time. Try again later.", "GitHub is not answering yet. Nothing was changed. Try again later." | No connection from this server to GitHub | `curl -I https://github.com` on the server. Behind a proxy: [Network](reference.md#network) |
 | "GitHub refuses more requests of this server for now. Try again later." | GitHub limits what one address may ask | Wait, then try again |
 | "GitHub did not answer as expected (...)." | The reason is between the parentheses. Often a proxy or a firewall that answers in GitHub's place | `curl -I https://github.com` on the server |
+| "GitHub is not answering yet, and the check goes on. ..." | The answers take more than 20 seconds | Open **System > Installed Applications** again |
+| "What the last check found is not known any more. Click Check for Upgrades." | Since the page was opened, another check could not read this repository, or Voice Apps restarted | As it says |
 | "git is not installed on this server." | The package was removed | `apt-get install git` |
 | "This server cannot read the link (...)." | A fault of this server, such as a full disk | `df -h`, then try again |
 

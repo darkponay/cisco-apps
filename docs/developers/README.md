@@ -539,9 +539,10 @@ Every message of Voice Apps is in [contract.md](contract.md), beside its rule. T
 
 ## Later
 
-**A new version.** Raise the version in `pyproject.toml`, commit, make the tag, push both. On the server, the same link
-gives it. Voice Apps copies the version that runs, installs the new one, and watches it for 30 seconds. If it does not
-run, the old one comes back.
+**A new version.** Raise the version in `pyproject.toml`, commit, make the tag, push both. **Check for Upgrades**, on
+the page of the installed applications, then offers it: it compares the numbers, so a change published under the same
+number is offered to nobody. Voice Apps copies the version that runs, installs the new one, and watches it for 30
+seconds. If it does not run, the old one comes back.
 
 **A change of the tables.** Add an entry at the end of `MIGRATIONS`. The next start runs it, and raises a number in the
 database, `PRAGMA user_version`. Voice Apps reads this number. When a new version fails, the old database comes back

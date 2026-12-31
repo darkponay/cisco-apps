@@ -66,10 +66,13 @@ class Installed:
     # ----- the page “Installed Applications” (in a worker thread: it runs a command) -----
 
     def version(self, key: str) -> str:
-        """The version installed in the application's own Python environment."""
+        """The version installed in the application's own Python environment; "" when it cannot be read."""
         folders = [str(p) for p in (self.prefix / key / "venv" / "lib").glob("python3*/site-packages")]
         found = importlib.metadata.distributions(name=key, path=folders) if folders else ()
-        return next((d.version for d in found), "")
+        try:
+            return next((d.version or "" for d in found), "")  # None: its folder is there, and holds no version
+        except (OSError, LookupError, TypeError, ValueError):
+            return ""
 
     @staticmethod
     def running(keys: list[str]) -> dict[str, bool]:

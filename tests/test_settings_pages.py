@@ -430,15 +430,16 @@ def test_installed_applications(admin, monkeypatch, tmp_path):
 
     monkeypatch.setattr("voiceapps.installed.subprocess.run", systemctl)
     page = show(admin, "/voice-apps/applications")
-    assert page.headings == ["Name", "Address", "Version", "Service", "Login"]
+    assert page.headings == ["Name", "Address", "Installed Version", "Available Upgrade", "Service"]
     assert page.rows == [
-        ["PDM Administration", "/pdm/about", "1.2.3", "Running", "This server's login"],
-        ["CLM Administration", "/clm/ui/about", "Unknown", "Not running", "This server's login"],
-        ["Old Administration", "/old/", "Unknown", "Not running", "Its own login page"]]
+        ["Voice Apps Administration", "/voice-apps/about", voiceapps.__version__, "Not checked", "Running"],
+        ["PDM Administration", "/pdm/about", "1.2.3", "Not checked", "Running"],
+        ["CLM Administration", "/clm/ui/about", "Unknown", "Not checked", "Not running"],
+        ["Old Administration", "/old/", "Unknown", "Not checked", "Not running"]]
     assert page.link("PDM Administration") == SITE + "/pdm/about"
     assert page.values == {"Version": voiceapps.__version__, "Level": str(voiceapps.LEVEL)}
     monkeypatch.setattr("voiceapps.installed.subprocess.run", lambda *a, **k: SimpleNamespace(stdout=""))
-    assert show(admin, "/voice-apps/applications").rows[0][2:4] == ["1.2.3", "Unknown"]
+    assert show(admin, "/voice-apps/applications").rows[1][2:] == ["1.2.3", "Not checked", "Unknown"]
 
 
 def test_an_unusable_product_file_leaves_the_others(admin, caplog):
@@ -452,7 +453,7 @@ def test_an_unusable_product_file_leaves_the_others(admin, caplog):
 
 def test_about(admin):
     text = text_of(admin.browser.get("/voice-apps/about"))
-    assert f"System version: {voiceapps.__version__}" in text and "Installed Applications: 3" in text
+    assert f"System version: {voiceapps.__version__}" in text and "Installed Applications: 4" in text
     assert "Last Successful CUCM Read: 0 minutes ago" in text
 
 

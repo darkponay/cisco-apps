@@ -1,6 +1,6 @@
 """Voice Apps: the foundation of a host of applications for CUCM, with their common login and CUCM settings."""
 
-__version__ = "1.6.0"
+__version__ = "1.7.0"
 
 # What an application may rely on, raised when that changes (docs/developers/contract.md, "Levels"):
 # 1  Apache with proxy, proxy_http, headers, setenvif, ssl and alias; the host's sites with their .d folders, named by

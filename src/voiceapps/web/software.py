@@ -4,13 +4,16 @@ the one of Cisco Unified OS Administration, “Software Installation/Upgrade”;
     GET  /voice-apps/software           the link to install (to “Installation Status” while an installation runs)
     POST /voice-apps/software/check     “Next”: what is at this link, the version installed now, and what restarts
     POST /voice-apps/software/install   “Install”: asks for the installation, then “Installation Status”
+    GET  /voice-apps/software/upgrade   (?app=voice-pdm) from Installed Applications: the same as “Next”, for the upgrade
+                                        that the last check found (web/applications.py)
     GET  /voice-apps/software/status    “Installation Status”: the last installation, followed while it runs (?live=1: the
                                         page reads itself again, which is no use of the session)
 
 This service installs nothing, and has no right to: /usr/local/sbin/voice-apps-install does (bin/voice-apps-install), in a
-unit of its own, so that an upgrade of Voice Apps, which restarts this service, goes on. Installer asks it three things:
-what is at a link (“--show”, run as this service), to install it (a socket; systemd starts it as root), and how the last
-installation went (its files). It trusts nothing that comes from here: it reads the link, the owner and the commit again.
+unit of its own, so that an upgrade of Voice Apps, which restarts this service, goes on. Installer asks it four things:
+what is at a link (“--show”, run as this service), what the repositories of all that is installed give (“--upgrades”, the
+same), to install a link (a socket; systemd starts it as root), and how the last installation went (its files). It trusts
+nothing that comes from here: it reads the link, the owner and the commit again.
 """
 
 from __future__ import annotations
@@ -38,12 +41,14 @@ from voiceapps.clean import clean_text
 from voiceapps.products import OWN
 
 if TYPE_CHECKING:
+    from voiceapps.web.applications import Upgrades
     from voiceapps.web.sessions import Session
 
 log = logging.getLogger(__name__)
 
 SOFTWARE_PATH = "/software"
 STATUS_PATH = f"{SOFTWARE_PATH}/status"
+UPGRADE_PATH = f"{SOFTWARE_PATH}/upgrade"
 APPLICATIONS_PATH = "/applications"  # where “Cancel” and “Finish” go
 TITLE = "Software Installation/Upgrade"  # CUCM's
 STATUS_TITLE = "Installation Status"
@@ -70,6 +75,7 @@ GITHUB_SLOW = "GitHub is not answering yet. Nothing was changed. Try again later
 NO_INSTALLER = "The installer of this server does not answer ({what}). Nothing was changed."
 NO_ANSWER = ("The installer of this server did not say whether it started: look at “Installation Status” before you try "
              "again (Related Links of Installed Applications).")
+CHECK_AGAIN = "What the last check found is not known any more. Click Check for Upgrades."
 NOT_STARTED = "Your installation was not started."
 FOLLOWED = "The installation is in progress: this page follows it. It goes on if you leave."
 OTHER_SESSION = "Another session is installing software (started by {by}): this page follows it."
@@ -78,10 +84,11 @@ OWN_RESTART = "Voice Apps restarts before the end: the login page then opens. Lo
 
 @dataclass(frozen=True)
 class Refusal:
-    """What voice-apps-install refused: its code, and why in one sentence."""
+    """What voice-apps-install refused: its code, and why in one sentence; the version refused, when it says it."""
 
     code: str
     text: str
+    version: str = ""
 
 
 @dataclass(frozen=True)
@@ -244,22 +251,39 @@ class Installer:
 
     def show(self, link: str) -> Found | Refusal:
         """Nothing is installed, and nothing of the repository is run. After “--show”, nothing is an option."""
+        return self._found("--show", self._answer("--show", link))
+
+    def upgrades(self) -> dict[str, Found | Refusal] | Refusal:
+        """The same for the repository of each installed application, and for Voice Apps'."""
+        answer = self._answer("--upgrades")
+        apps = answer.get("apps")
+        if answer.get("ok") is not True or not isinstance(apps, dict):
+            return self._found("--upgrades", answer)
+        return {app: self._found("--upgrades", found if isinstance(found, dict) else {}) for app, found in apps.items()}
+
+    def _answer(self, *asked: str) -> dict[str, Any]:
+        """What the command prints; {} when it says nothing of use, which is in the log."""
         try:
-            done = subprocess.run([*self.command, "--show", link], stdin=subprocess.DEVNULL, capture_output=True,
+            done = subprocess.run([*self.command, *asked], stdin=subprocess.DEVNULL, capture_output=True,
                                   timeout=SHOW_SECONDS, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            log.error("voice-apps-install --show failed: %s", exc)
-            return Refusal("internal", NO_INSTALLER.format(what=self.command[-1]))
+            log.error("voice-apps-install %s failed: %s", asked[0], exc)
+            return {}
         answer = _object(done.stdout)
+        if answer.get("ok") is not True and not answer.get("error"):
+            log.error("voice-apps-install %s ended with status %s: %s", asked[0], done.returncode,
+                      clean_text(done.stderr.decode("utf-8", "replace"))[-300:])
+            return {}
+        return answer
+
+    def _found(self, asked: str, answer: dict[str, Any]) -> Found | Refusal:
         if answer.get("ok") is True:
             try:
                 return Found(**{f.name: answer[f.name] for f in fields(Found) if f.name in answer})
             except TypeError as exc:  # something is missing
-                log.error("voice-apps-install --show: %s", exc)
+                log.error("voice-apps-install %s: %s", asked, exc)
         elif answer.get("error"):
-            return Refusal(str(answer.get("code")), str(answer["error"]))
-        log.error("voice-apps-install --show ended with status %s: %s", done.returncode,
-                  clean_text(done.stderr.decode("utf-8", "replace"))[-300:])
+            return Refusal(str(answer.get("code")), str(answer["error"]), str(answer.get("version") or ""))
         return Refusal("internal", NO_INSTALLER.format(what=self.command[-1]))
 
     # ----- the installation ----------------------------------------------------------
@@ -351,6 +375,7 @@ class SoftwarePages:
     """The Software Upgrades menu (a mixin of AdminViews)."""
 
     installer: Installer
+    upgrades: Upgrades | None  # what the last check found (web/applications.py)
 
     def _software_page(self, session: Session, status: int = 200, *, link: str = "",
                        refusal: Refusal | None = None) -> Response:
@@ -399,6 +424,24 @@ class SoftwarePages:
         if not link:
             problem = typed.errors.get(LINK.key) or texts.required(LINK.label)
             return self._software_page(session, 400, link=typed.texts.get(LINK.key, ""), refusal=Refusal("link", problem))
+        return await self._what_is_at(session, link)
+
+    async def software_upgrade(self, request: Request) -> Response:
+        """A version of Installed Applications: what its repository gives now, which may be newer still."""
+        session, refused = await self._guard(request, post=False)
+        if refused is not None:
+            return refused
+        run = await asyncio.to_thread(self.installer.last)
+        if run is not None and run.running:
+            return self._redirect(STATUS_PATH)
+        found = self.upgrades.found.get(request.query_params.get("app", "")) if self.upgrades is not None else None
+        if not isinstance(found, Found):  # another check could not read it since, or Voice Apps restarted
+            session.flash.append(("info", CHECK_AGAIN))
+            return self._redirect(APPLICATIONS_PATH)
+        return await self._what_is_at(session, found.link)
+
+    async def _what_is_at(self, session: Session, link: str) -> Response:
+        """The second screen; or the first one again, which says why there is none."""
         found = await self.bounded(None, asyncio.to_thread(self.installer.show, link))
         if found is None:
             return self._software_page(session, 503, link=link, refusal=Refusal("network", GITHUB_SLOW))
@@ -469,4 +512,5 @@ class SoftwarePages:
         return run is not None and run.recent and run.started_by.casefold() == userid.casefold()
 
 
-__all__ = ["RUNNING", "SOFTWARE_PATH", "STATUS_PATH", "Found", "Installation", "Installer", "Refusal", "SoftwarePages"]
+__all__ = ["APPLICATIONS_PATH", "RUNNING", "SOFTWARE_PATH", "STATUS_PATH", "UPGRADE_PATH", "Found", "Installation",
+           "Installer", "Refusal", "SoftwarePages"]

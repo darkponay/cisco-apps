@@ -75,6 +75,10 @@ owners = ["darkponay"]
 - As the browser shows them, or without `https://`, with `www.` or `.git`. Capital letters do not matter in the names of
   the owner and of the repository.
 - A release is a tag of the form `vX.Y.Z`. The latest one has the highest number. Other tags are ignored.
+- **Check for Upgrades** reads the repository that each application was installed from, as `sources.json` keeps it. When
+  it does not name it (installed by hand, for example), or when its owner is not in `install.toml` any more, it is the
+  repository of its name, of the first owner in `install.toml` who has one.
+- An upgrade is a higher version number. A repository that changed under the same number offers nothing.
 - Every other link is refused, that of a branch or of a commit too. At a repository's address, GitHub also shows the
   commits of the copies (forks) that anybody makes of it.
 
@@ -100,6 +104,7 @@ versions: the commit shown does not name them.
 | Limit | Value |
 |---|---|
 | to read a link, on the page | 18 seconds |
+| to look for the upgrades of all that is installed | 16 seconds, four repositories at once |
 | to fetch the code, during the installation | 5 minutes |
 | for the application's own installer | 2 hours, then it is stopped |
 | for the new service to settle | it must answer for 30 seconds in a row, within 90 seconds |
@@ -158,6 +163,7 @@ These copies are for a failed upgrade only: they are on the same disk. Your own 
 | `/var/lib/voice-apps/voice-apps.db` | the database: the settings, the AXL account's password, the connected systems with their passwords and tokens, the failed logins, the last login of each account. Its folder is the service's alone (mode 700) |
 | `/var/lib/voice-apps/phones.db` | a copy of what was read of CUCM's phones, end users and application users for the applications: names, descriptions, numbers, languages. It is not in the [copies](#backups-and-the-way-back). With the service stopped, you may delete it: it is made again |
 | `/var/lib/voice-apps-install/state.json`, `log` | the last installation, as the page shows it |
+| `/var/lib/voice-apps-install/sources.json` | the repository of each application that was installed from a link |
 | `/var/backups/voice-apps/<application>/` | the [copies](#backups-and-the-way-back), root's alone (mode 700) |
 | `/var/www/voice-apps/cucm/` | CUCM's images. [Which ones](developers/contract.md#cucms-images) |
 | `/var/www/voice-apps/index.html`, `root.css` | the page shown while the service is stopped |
@@ -183,7 +189,7 @@ or `.old` at its end.
 | this server | the CUCM publisher | TCP 8443 | AXL (the groups, application users' passwords, the phones), UDS (end users' passwords), RisPort70 (the phones' addresses), the images |
 | this server | the CUCM publisher | TCP 443 | one image, `ciscologo.gif` |
 | this server | each connected system | the port of its address | **Test Connection**, and the applications that use it |
-| this server | GitHub (`github.com`) | TCP 443 | only when a link is read or something is installed |
+| this server | GitHub (`github.com`) | TCP 443 | only when a link is read, somebody clicks **Check for Upgrades**, or something is installed |
 | this server | PyPI (`pypi.org`, `files.pythonhosted.org`) | TCP 443 | the Python libraries, during an installation |
 | this server | the Debian mirror | its own | only when the installer of Voice Apps misses a package |
 

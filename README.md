@@ -13,7 +13,7 @@ Voice Apps has all of that once, for one Debian server. It is installed first. T
 the links of their repositories. It is for the network administrator who runs CUCM and wants to add these
 applications to it.
 
-![Installed Applications: the five applications, their versions, and their services running](docs/images/installed-applications.png)
+![Installed Applications: Voice Apps and the five applications, their versions, and the two upgrades that are available](docs/images/installed-applications.png)
 
 ## What it does
 
@@ -26,8 +26,9 @@ applications to it.
   account, who may log in, the time zone. The applications get it from there, a change too.
 - **The systems beside CUCM**, such as Home Assistant: their addresses and their tokens are set once, for the
   applications that use them.
-- **The installation of the applications**, and their upgrades: you paste a link on a page. A version that does not
-  run is taken back, and the one before is put back.
+- **The installation of the applications**: you paste a link on a page. A version that does not run is taken back.
+- **Their upgrades**: a button finds the newer versions on GitHub, for all of them and for Voice Apps, and you choose
+  what to install. If a new version does not run, the one before is put back.
 - **The server's preparation**: the Debian packages, Apache and its two sites, and CUCM's own images for the pages.
 - **Protection of CUCM's accounts**: it stops sending wrong passwords to CUCM after three.
 
@@ -87,5 +88,5 @@ The pages have their own help: **Help > Contents**, and **Help > This Page**.
 
 ## Status
 
-> Voice Apps 1.6.0. It gives level 12 to the applications ([what a level is](docs/developers/contract.md#levels)).
+> Voice Apps 1.7.0. It gives level 12 to the applications ([what a level is](docs/developers/contract.md#levels)).
 > For Debian 13. See [what was not tested](docs/develop.md#not-tested).

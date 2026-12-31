@@ -11,7 +11,7 @@ these pages:
 | Menu | What it is for |
 |---|---|
 | **System > Administrators** | who the administrators are, and through which group |
-| **System > Installed Applications** | the applications, their versions, and whether they run |
+| **System > Installed Applications** | the applications, their versions, the upgrades there are, and whether they run |
 | **System > CUCM Settings** | the publisher, the AXL account, its password, CUCM's certificate |
 | **System > Connected Systems** | Home Assistant, and the devices asked over HTTP |
 | **System > Administrator Access** | the CUCM groups and accounts that have every right |
@@ -245,8 +245,22 @@ The same system added again is another one for the applications.
 
 ## The installations
 
-**To install or upgrade** an application, or Voice Apps: [The applications](setup.md#the-applications) and
-[Upgrade](setup.md#upgrade).
+**To install** an application: [The applications](setup.md#the-applications).
+
+**To upgrade** what is installed, Voice Apps too:
+
+1. Open **System > Installed Applications** and click **Check for Upgrades**. Voice Apps reads every repository on
+   GitHub, in a few seconds. Nothing is installed.
+2. Under "Available Upgrade", click the version. For example, 0.4.0 beside Phone Directories Manager.
+3. The page says what restarts. Click **Install**. The rest is as for an [installation](setup.md#the-applications).
+
+- GitHub is asked only when somebody clicks. "Last Check" says when the last check was. What it found is forgotten when
+  Voice Apps restarts: "Not checked".
+- A click on a version reads its repository again: the page may show a version that is newer still.
+- One application at a time. A version without a link cannot be installed now, and the **Status** box says why. Most
+  often it needs a newer Voice Apps: begin with it.
+- "Unknown": the **Status** box says why. [What it means](troubleshoot.md#the-link-is-refused).
+- [What an upgrade does](setup.md#upgrade), and the way back.
 
 **To see the last installation again:** **System > Installed Applications**, then **Related Links: Installation
 Status**. All of them, with who asked: `journalctl -t voice-apps-install` on the server.
@@ -289,6 +303,7 @@ voice-apps-install LINK            # say what is at this link, ask, then install
 voice-apps-install LINK --yes      # the same without asking
 voice-apps-install --folder PATH   # the same from a folder of this server, before a version is published
 voice-apps-install --show LINK     # what is at this link, in JSON; installs nothing (any user may run it)
+voice-apps-install --upgrades      # the same for each installed application (as root)
 ```
 
 - It ends with 0 only when the installation is complete.
@@ -304,5 +319,5 @@ voice-apps-update --require 12  # exit status 0 if this voice-apps gives level 1
 voice-apps-update --site        # svc: the name of the Apache sites
 voice-apps-update --host        # svc.example.net
 voice-apps-update --probe NAME  # "trusted" or "untrusted", then the SHA-256 of NAME's certificate (port 8443)
-voice-apps-update --version     # voice-apps 1.6.0 (level 12)
+voice-apps-update --version     # voice-apps 1.7.0 (level 12)
 ```

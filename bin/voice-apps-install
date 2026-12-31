@@ -7,15 +7,17 @@
     voice-apps-install --folder PATH [--yes]  the same from a folder of this server, to try a version before it is
                                               published
     voice-apps-install --show LINK            any user: what the link gives, as one JSON object; installs nothing
+    voice-apps-install --upgrades             root, or the user voice-apps: what the repository of each installed
+                                              application gives, and voice-apps' own, as one JSON object; installs nothing
     voice-apps-install --socket               for systemd (voice-apps-install@.service): one request of the pages, on the
                                               socket given as the standard input
     --yes                                     do not ask
 
-Software Upgrades > Install/Upgrade, on the pages, uses --show and the socket. What is installed runs as root here, so
-this command trusts nothing of what the pages send: it reads the link again, takes the code from the owners of
-/etc/voice-apps/install.toml only, fetches it itself, and stops when it is not the commit that was shown. Only branches
-and tags are fetched, by their names, never a commit by its number: at a repository's address, GitHub also serves the
-commits of everybody's forks of it.
+Software Upgrades > Install/Upgrade, on the pages, uses --show and the socket; System > Installed Applications uses
+--upgrades. What is installed runs as root here, so this command trusts nothing of what the pages send: it reads the link
+again, takes the code from the owners of /etc/voice-apps/install.toml only, fetches it itself, and stops when it is not the
+commit that was shown. Only branches and tags are fetched, by their names, never a commit by its number: at a repository's
+address, GitHub also serves the commits of everybody's forks of it.
 
 An installation runs the application's own deploy/install.sh, from a copy of root's, without a terminal. Before it, the
 installed version is copied to /var/backups/voice-apps/<application>/ (one copy, the last version that ran). After it, the
@@ -23,8 +25,9 @@ service must run and answer for a while. A new version that does not is undone: 
 when the new version changed the database's format. A version that runs is never undone, even when its installer ended with
 an error: people and phones may be using it.
 
-/var/lib/voice-apps-install/ holds the last installation: state.json and log, which the pages show. The journal keeps one
-line for each start and each end. Exit status 0: the installation is complete.
+/var/lib/voice-apps-install/ holds the last installation: state.json and log, which the pages show; and sources.json: the
+repository each application was installed from. The journal keeps one line for each start and each end. Exit status 0: the
+installation is complete.
 
 Python's standard library only, and nothing of /opt/voice-apps is imported: this file is a copy of its own in
 /usr/local/sbin, and goes on working while voice-apps itself is replaced, or broken.
@@ -55,6 +58,7 @@ import time
 import tomllib
 import traceback
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -75,12 +79,15 @@ PRODUCTS = "/etc/voice-apps.d"
 LEVEL_FILE = "/opt/voice-apps/src/src/voiceapps/__init__.py"
 UPDATE = "/usr/local/sbin/voice-apps-update"
 STATE = "/var/lib/voice-apps-install"
+SOURCES = f"{STATE}/sources.json"
 BACKUPS = "/var/backups/voice-apps"
 APACHE = "/etc/apache2"
 ASTERISK = "/opt/voice-stm/asterisk"  # STM's: up to an hour to compile again
 
 LOWEST_LEVEL = 6  # the first level of the shared login: an older version of an application has its own login page
 SHOW_SECONDS = 18  # to show what a link gives: the page waits 20 s
+UPGRADES_SECONDS = 16  # the same, for all the repositories together
+AT_ONCE = 4  # repositories read together: each one takes a git of its own, on a small server
 FETCH_SECONDS = 300
 INSTALL_SECONDS = 2 * 3600  # compiling Asterisk takes up to an hour on a small server
 STEADY_SECONDS, STEADY_FOR = 90, 30
@@ -102,15 +109,17 @@ COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 LEVEL_RE = re.compile(r"^VOICE_APPS_LEVEL=([0-9]{1,4})\s*$", re.MULTILINE)
 ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")  # a terminal's colors
 LOGIN = "login (voice-apps)"  # in the applications' /health
+LATE = "GitHub did not answer in time. Try again later."
 APACHE_DOWN = "Apache does not start: no application can be reached (on the server: systemctl status apache2)"
 
 
 class Refused(Exception):
-    """Why nothing is installed, in one plain sentence; code: what the pages make of it."""
+    """Why nothing is installed, in one plain sentence; code: what the pages make of it; version: the one refused, when it
+    is known."""
 
-    def __init__(self, code: str, sentence: str) -> None:
+    def __init__(self, code: str, sentence: str, version: str = "") -> None:
         super().__init__(sentence)
-        self.code = code
+        self.code, self.version = code, version
 
 
 def words(err: Exception) -> str:
@@ -459,11 +468,15 @@ def parse(text: str) -> Link:
     return Link(owner, app, tag)
 
 
-def check_owner(host: Host, link: Link) -> None:
+def allowed_owners(host: Host) -> list[str]:
     owners = read_toml(host.path(OWNERS)).get("owners")
     if not isinstance(owners, list) or not owners:
         raise Refused("owner", f"This server allows no owner: {OWNERS} is not there, or names none.")
-    if link.owner not in [owner.lower() for owner in owners if isinstance(owner, str)]:
+    return [owner.lower() for owner in owners if isinstance(owner, str)]
+
+
+def check_owner(host: Host, link: Link) -> None:
+    if link.owner not in allowed_owners(host):
         raise Refused("owner", f"This server does not install software from {link.owner}. The owners it allows are in "
                                f"{OWNERS}, on the server.")
 
@@ -508,7 +521,7 @@ class Repository:
         if done.code == 127:
             raise Refused("internal", "git is not installed on this server.")
         if done.late or "Operation too slow" in error or "timed out" in error:
-            raise Refused("network", "GitHub did not answer in time. Try again later.")
+            raise Refused("network", LATE)
         if "Could not resolve host" in error or "Failed to connect" in error or "Couldn't connect" in error:
             raise Refused("network", "This server cannot reach github.com.")
         if "could not read Username" in error or "not found" in error.lower():  # git asks for a login: private, or not there
@@ -620,9 +633,9 @@ def look(host: Host, source: Repository | Folder) -> Found:
         given = LEVEL_RE.search(script)
         needed = int(given[1]) if given else 0
         if needed < LOWEST_LEVEL:
-            raise Refused("level", f"{name} {version} does not use this server's login: a newer version is needed.")
+            raise Refused("level", f"{name} {version} does not use this server's login: a newer version is needed.", version)
         if needed > level:
-            raise Refused("level", f"{name} {version} needs voice-apps level {needed}: upgrade Voice Apps first.")
+            raise Refused("level", f"{name} {version} needs voice-apps level {needed}: upgrade Voice Apps first.", version)
     installed = installed_version(host, app)
     new, old = numbers(version), numbers(installed)
     change = "new" if not installed else "newer" if new > old else "same" if new == old else "older"
@@ -1081,6 +1094,8 @@ class Installation:
         refused = self._check_apache()
         if settled:
             backup.finish()
+            if isinstance(self.origin, Link):
+                remember_source(host, self.origin)
         if settled and not done.code and not refused:
             self.save(notes=self._notes(found.name))
             self._end("complete")
@@ -1392,18 +1407,82 @@ def find(host: Host, origin: Link | Path, seconds: float) -> Found:
         return look(host, Repository(host, origin, Path(folder), seconds))
 
 
-def show(host: Host, text: str) -> int:
-    """--show: one JSON object, whatever happens."""
+def gives(host: Host, link: Callable[[], Link], seconds: float) -> dict:
+    """What a link gives, or why it gives nothing, as the pages read it."""
     try:
-        answer = {"ok": True, **vars(find(host, parse(text), SHOW_SECONDS))}
+        return {"ok": True, **vars(find(host, link(), seconds))}
     except Refused as err:
-        answer = {"ok": False, "code": err.code, "error": str(err)}
+        return {"ok": False, "code": err.code, "error": str(err), **({"version": err.version} if err.version else {})}
     except Exception as err:
         traceback.print_exc()
-        error = f"This server cannot read the link ({words(err)})."
-        answer = {"ok": False, "code": "internal", "error": error}
-    print(json.dumps(answer))
-    return 0 if answer["ok"] else 1
+        return {"ok": False, "code": "internal", "error": f"This server cannot read the link ({words(err)})."}
+
+
+def show(host: Host, text: str) -> int:
+    """--show: one JSON object, whatever happens."""
+    found = gives(host, lambda: parse(text), SHOW_SECONDS)
+    print(json.dumps(found))
+    return 0 if found["ok"] else 1
+
+
+# ----- the upgrades there are ---------------------------------------------------------------------
+
+
+def sources(host: Host) -> dict:
+    """The repository each application was installed from, as its link; {} before the first installation from a link."""
+    try:
+        data = json.loads(host.path(SOURCES).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = None
+    return data if isinstance(data, dict) else {}
+
+
+def remember_source(host: Host, link: Link) -> None:
+    """What runs now came from this repository: its upgrades are looked for there."""
+    with contextlib.suppress(OSError):  # no more than a help: the installation is complete without it
+        known = {**sources(host), link.app: str(Link(link.owner, link.app))}
+        write(host.path(SOURCES), json.dumps(known, indent=1).encode(), 0o640, host.share)
+
+
+def repositories(host: Host, app: str) -> list[Link]:
+    """Where to look for this application's upgrades: the repository it was installed from while its owner is allowed; else
+    (it was installed by hand, or before this was kept) the one of its name of each allowed owner, in their order."""
+    owners = allowed_owners(host)
+    try:
+        known = parse(str(sources(host).get(app, "")))
+    except Refused:
+        known = None
+    if known is not None and known.app == app and known.owner in owners:
+        return [known]
+    return [Link(owner, app) for owner in owners if OWNER_RE.fullmatch(owner)]
+
+
+def upgrade(host: Host, app: str, until: float) -> dict:
+    """What the application's repository gives. An owner who has none of this name is not the one."""
+    found = {"ok": False, "code": "owner", "error": f"{OWNERS} names no owner of GitHub."}
+    try:
+        links = repositories(host, app)
+    except Refused as err:
+        return {"ok": False, "code": err.code, "error": str(err)}
+    for link in links:
+        left = until - time.monotonic()
+        if left <= 0:
+            return {"ok": False, "code": "network", "error": LATE}
+        found = gives(host, lambda link=link: link, left)
+        if found.get("code") != "missing":
+            break
+    return found
+
+
+def upgrades(host: Host) -> int:
+    """--upgrades: one JSON object, by application: voice-apps, and those of the menu."""
+    apps = [OWN, *sorted(path.stem for path in host.path(PRODUCTS).glob("*.toml")
+                         if APP_RE.fullmatch(path.stem) and path.stem != OWN)]
+    until = time.monotonic() + UPGRADES_SECONDS
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        found = dict(zip(apps, pool.map(lambda app: upgrade(host, app, until), apps), strict=True))
+    print(json.dumps({"ok": True, "apps": found}))
+    return 0
 
 
 def read_request(connection: socket.socket) -> tuple[Link, str, str]:
@@ -1524,15 +1603,19 @@ def main(argv: list[str] | None = None, host: Host | None = None) -> int:
     argv, host = sys.argv[1:] if argv is None else argv, host or Host()
     if argv[:1] == ["--show"]:  # before argparse: what was pasted may look like an option
         return show(host, " ".join(argv[1:]))
+    if argv == ["--upgrades"]:
+        return upgrades(host)
     parser = argparse.ArgumentParser(prog="voice-apps-install", usage="voice-apps-install (LINK | --folder PATH) [--yes]",
                                      description="Installs or upgrades an application of this server from its repository.")
     parser.add_argument("link", nargs="?", metavar="LINK", help=FORM)
     parser.add_argument("--folder", type=Path, metavar="PATH", help="a folder of this server instead of a link")
     parser.add_argument("--yes", action="store_true", help="do not ask")
     parser.add_argument("--show", metavar="LINK", help="say what the link gives (JSON), install nothing")
+    parser.add_argument("--upgrades", action="store_true",
+                        help="alone: say what the installed applications' repositories give (JSON), install nothing")
     parser.add_argument("--socket", action="store_true", help="for systemd: one request of the pages")
     args = parser.parse_args(argv)
-    if (args.link is not None) + (args.folder is not None) + args.socket != 1:
+    if (args.link is not None) + (args.folder is not None) + args.socket != 1 or args.upgrades:
         parser.error("give a link, or --folder")
     if hasattr(os, "geteuid") and os.geteuid() != 0:
         print("error: run as root (su - or sudo -i first)", file=sys.stderr)

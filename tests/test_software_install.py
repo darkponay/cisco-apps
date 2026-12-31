@@ -264,6 +264,123 @@ def test_what_is_missing_in_the_code_is_said(host):
             cai.look(host, cai.Folder(folder))
 
 
+# ----- the upgrades there are ----------------------------------------------------------------------------
+
+
+def upgrades(host, capsys):
+    """What --upgrades says, by application."""
+    assert cai.main(["--upgrades"], host) == 0
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["ok"] is True and set(answer) == {"ok", "apps"}
+    return answer["apps"]
+
+
+def test_the_repositories_of_all_that_is_installed_are_read_together(hub, monkeypatch, capsys):
+    asked, upgrade = [], cai.upgrade
+    monkeypatch.setattr(cai, "upgrade", lambda host, app, until: asked.append(app) or upgrade(host, app, until))
+    hub.install("voice-pdm", "0.9.0")
+    hub.install("voice-umb", "0.2.1")
+    hub.install("voice-none", "0.1.0")  # its repository is no application
+    put(hub.path("/etc/voice-apps.d"), {"voice-old.toml.bak": "", "voice-Odd_One.toml": "", "voice-apps.toml": ""})
+    before = sorted(hub.root.rglob("*"))
+    found = upgrades(hub, capsys)
+    assert list(found) == ["voice-apps", "voice-none", "voice-pdm", "voice-umb"]
+    assert sorted(asked) == list(found)  # each one once
+    assert found["voice-pdm"] == show(hub, PDM, capsys)  # the same words, for the same page
+    assert {app: one.get("change") for app, one in found.items()} == {
+        "voice-apps": "newer", "voice-pdm": "newer", "voice-umb": "same", "voice-none": None}
+    assert (found["voice-none"]["ok"], found["voice-none"]["code"]) == (False, "notapp")
+    # Any user may ask: nothing is installed, run, or written.
+    assert not hub.installers and sorted(hub.root.rglob("*")) == before
+
+
+def test_an_upgrade_that_needs_a_newer_voice_apps_says_its_version(host, monkeypatch, capsys):
+    """The page tells that there is one, and what to do first."""
+    folder = put(host.root / "new", tree("voice-pdm", "0.4.0", level=LEVEL + 1))
+    monkeypatch.setattr(cai, "Repository", lambda host, link, *more: cai.Folder(folder))
+    host.install("voice-pdm", "0.3.0")
+    found = upgrades(host, capsys)["voice-pdm"]
+    assert (found["code"], found["version"]) == ("level", "0.4.0") and "upgrade Voice Apps first" in found["error"]
+    assert "version" not in show(host, "https://github.com/somebody/voice-pdm", capsys)
+
+
+@pytest.mark.parametrize("link", [PDM, f"{PDM}/releases/tag/v0.10.0"])
+def test_the_repository_of_an_installation_is_remembered(hub, link):
+    put(hub.path("/var/lib/voice-apps-install"), {"sources.json": '{"voice-umb": "https://github.com/x/voice-umb"}'})
+    commit = hub.commits["voice-pdm"]["v0.10.0"]
+    assert cai.Installation(hub, cai.parse(link), "voice-pdm", commit, "admin").run()
+    assert cai.sources(hub) == {"voice-umb": "https://github.com/x/voice-umb", "voice-pdm": PDM}
+
+
+def test_only_what_runs_now_is_remembered(hub):
+    """A version that is taken back says nothing of where the one in service came from; a folder neither."""
+    hub.install("voice-pdm", "0.2.0")
+    hub.goes = "pip"
+    assert not cai.Installation(hub, cai.parse(PDM), "voice-pdm", hub.commits["voice-pdm"]["v0.10.0"], "admin").run()
+    assert hub.state()["put_back"] and hub.version("voice-pdm") == "0.2.0" and cai.sources(hub) == {}
+    hub.goes = "well"
+    assert install(hub, tree("voice-pdm", "0.3.0"))["state"] == "complete" and cai.sources(hub) == {}
+
+
+def test_where_the_upgrades_are_looked_for(host):
+    def links(app="voice-pdm"):
+        return [str(link) for link in cai.repositories(host, app)]
+
+    kept = host.path("/var/lib/voice-apps-install/sources.json")
+    put(host.root, {"etc/voice-apps/install.toml": 'owners = ["DarkPonay", "example", "not one", 7]\n'})
+    every = [PDM, "https://github.com/example/voice-pdm"]
+    assert links() == every  # installed by hand, or before the first version that remembers
+    kept.write_text('{"voice-pdm": "https://github.com/example/voice-pdm"}')
+    assert links() == every[1:] and links("voice-umb") == [f"https://github.com/{owner}/voice-umb"
+                                                           for owner in ("darkponay", "example")]
+    # Not allowed any more, of another application, or not a link: as if nothing was kept.
+    for text in ('{"voice-pdm": "https://github.com/gone/voice-pdm"}', '{"voice-pdm": "https://github.com/example/voice-umb"}',
+                 '{"voice-pdm": 7}', '["voice-pdm"]', "{", '{"voice-pdm": "https://evil.example/example/voice-pdm"}'):
+        kept.write_text(text)
+        assert links() == every, text
+
+
+def test_the_next_owner_is_asked_only_when_the_first_has_no_such_repository(host, monkeypatch, capsys):
+    put(host.root, {"etc/voice-apps/install.toml": 'owners = ["one", "two", "three"]\n'})
+    asked, codes = [], {"one": "missing", "two": "network"}
+
+    def find(host, link, seconds):
+        asked.append(link.owner)
+        raise cai.Refused(codes.get(link.owner, "missing"), f"{link.owner} says no.")
+
+    monkeypatch.setattr(cai, "find", find)
+    assert upgrades(host, capsys)["voice-apps"]["error"] == "two says no." and asked == ["one", "two"]
+    codes["two"] = "missing"
+    assert upgrades(host, capsys)["voice-apps"]["code"] == "missing" and asked[2:] == ["one", "two", "three"]
+
+
+def test_nobody_is_allowed_or_the_time_is_over(host, monkeypatch, capsys):
+    assert cai.UPGRADES_SECONDS + 2 < cai.SHOW_SECONDS + 2 <= 20  # what the page waits
+    put(host.root, {"etc/voice-apps/install.toml": "owners = []\n"})
+    assert upgrades(host, capsys)["voice-apps"]["code"] == "owner"
+    put(host.root, {"etc/voice-apps/install.toml": 'owners = ["not one"]\n'})
+    assert upgrades(host, capsys)["voice-apps"]["code"] == "owner"
+    put(host.root, {"etc/voice-apps/install.toml": 'owners = ["darkponay"]\n'})
+    monkeypatch.setattr(cai, "UPGRADES_SECONDS", 0)  # those that wait for their turn do not start after the end
+    assert upgrades(host, capsys)["voice-apps"] == {"ok": False, "code": "network", "error": cai.LATE}
+    assert not host.commands
+
+
+def test_an_unexpected_fault_of_one_leaves_the_others(hub, monkeypatch, capsys):
+    hub.install("voice-pdm", "0.9.0")
+    look = cai.look
+    monkeypatch.setattr(cai, "look", lambda host, source: look(host, source) if source.app != "voice-pdm" else 1 / 0)
+    found = upgrades(hub, capsys)
+    assert found["voice-pdm"]["code"] == "internal" and found["voice-apps"]["ok"]
+
+
+def test_the_question_takes_nothing_else(host, capsys):
+    for more in (["--upgrades", PDM], [PDM, "--upgrades"], ["--upgrades", "--yes"]):
+        with pytest.raises(SystemExit) as stopped:
+            cai.main(more, host)
+        assert stopped.value.code == 2 and not host.commands
+
+
 def test_the_name_is_the_menus_then_the_repositorys(host):
     assert cai.name_of(host, "voice-umb") == "voice-umb"
     assert cai.name_of(host, "voice-umb", 'name = "From the repository"\n') == "From the repository"

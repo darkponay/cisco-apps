@@ -566,7 +566,7 @@ def test_version(capsys):
 
 def test_require_level(capsys):
     """Applications' installers stop unless voice-apps gives the level they need."""
-    assert (cau.VERSION, cau.LEVEL) == ("1.6.0", 12)  # the applications that use the page kit require 8
+    assert (cau.VERSION, cau.LEVEL) == ("1.7.0", 12)  # the applications that use the page kit require 8
     for level in ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"):
         assert cau.main(["--require", level]) == 0, level
     assert capsys.readouterr().err == ""

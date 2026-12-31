@@ -36,7 +36,9 @@ SCRIPT = """\
 import json, pathlib, sys
 here = pathlib.Path(__file__).parent
 (here / "asked.json").write_text(json.dumps(sys.argv[1:]))
-answer = (here / "answer.json").read_text()
+with (here / "times").open("a") as file:
+    file.write(sys.argv[1] + "\\n")
+answer = (here / ("upgrades.json" if sys.argv[1] == "--upgrades" else "answer.json")).read_text()
 print(answer)
 sys.exit(0 if '"ok": true' in answer else 1)
 """
@@ -57,6 +59,16 @@ class FakeInstaller(Installer):
     def finds(self, answer) -> None:
         """What “--show” prints."""
         (self.here / "answer.json").write_text(answer if isinstance(answer, str) else json.dumps(answer))
+
+    def gives(self, answer) -> None:
+        """What “--upgrades” prints: a text, or what each application's repository gives."""
+        said = answer if isinstance(answer, str) else json.dumps({"ok": True, "apps": answer})
+        (self.here / "upgrades.json").write_text(said)
+
+    def times(self) -> list[str]:
+        """What was asked, each time."""
+        file = self.here / "times"
+        return file.read_text().split() if file.exists() else []
 
     def asked(self) -> list[str]:
         return json.loads((self.here / "asked.json").read_text())
@@ -543,12 +555,13 @@ def test_durations_and_names_without_everything():
 
 def test_the_pages_say_where_applications_are_installed(admin):
     page = show(admin, "/voice-apps/applications")
-    assert ("software", "Install/Upgrade") in page.related and len(page.rows) == 3
+    assert ("software", "Install/Upgrade") in page.related and len(page.rows) == 4  # Voice Apps too
     for file in admin.installed.folder.iterdir():
         file.unlink()
     admin.clock[0] += 60
     empty = show(admin, "/voice-apps/applications")
-    assert empty.rows == [] and "Software Upgrades > Install/Upgrade" in empty.root.text
+    assert [row[0] for row in empty.rows] == ["Voice Apps Administration"]
+    assert empty.status == [("info", "No application is installed. Install one in Software Upgrades > Install/Upgrade.")]
     assert ("software", "Install/Upgrade") in empty.related
 
 

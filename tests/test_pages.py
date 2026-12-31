@@ -21,7 +21,7 @@ SHEET = (ROOT / "client" / "voiceapps_client" / "static" / "voiceapps.css").read
 PAGES = (
     ("/about", "", "about", []),  # CUCM's has an empty title bar
     ("/admins", "Find and List Administrators", "administrators", []),
-    ("/applications", "Installed Applications", "applications", []),
+    ("/applications", "Installed Applications", "applications", ["Check for Upgrades"]),
     ("/settings/cucm", "CUCM Settings", "cucm-settings", ["Save", "Test Connection"]),
     ("/systems", "Find and List Connected Systems", "systems", ["Add New"]),
     ("/systems/new", "Add a New Connected System", "systems", ["Next"]),
